@@ -8,7 +8,12 @@ export default defineConfig(async () => {
       cloudflareTest({
         wrangler: { configPath: "./wrangler.toml" },
         miniflare: {
-          bindings: { INGEST_TOKEN: "token-de-prueba", TEST_MIGRATIONS: migraciones },
+          bindings: {
+            INGEST_TOKEN: "token-de-prueba",
+            TEST_MIGRATIONS: migraciones,
+            APP_ORIGIN: "https://rp13588-eng.github.io",
+            RP_ID: "rp13588-eng.github.io",
+          },
         },
       }),
     ],
