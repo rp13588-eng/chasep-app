@@ -7,6 +7,7 @@ import { pedir } from "./api.js";
 import { vistaBloqueo } from "./bloqueo.js";
 import { vistaAlta } from "./alta.js";
 import { vistaBandeja } from "./bandeja.js";
+import { vistaDetalle } from "./detalle.js";
 
 const PESTANAS = [
   { ruta: "bandeja", etiqueta: "Bandeja", trazos: ["M3 13l3-8h12l3 8", "M3 13v6h18v-6h-5l-2 3h-4l-2-3z"] },
@@ -38,7 +39,7 @@ function fijarSoloLectura(valor) {
   banda.hidden = !valor;
 }
 
-// 7.4 y 7.5 reemplazan estas vistas; por ahora la tarjeta, Historial y Ajustes son marcadores.
+// 7.5 reemplaza estas vistas; por ahora Historial y Ajustes son marcadores.
 function vistaMarcador(ruta) {
   return h("section", { class: "vista" },
     h("header", { class: "encabezado" },
@@ -76,9 +77,9 @@ const MAC = "(min-width: 1024px)";
 let paneles = null; // { raiz, detalle }
 let scrollBandeja = 0;
 
-/** Punto de montaje del detalle (7.4): lo que va en el panel derecho, `#detalle`. */
+/** Lo que va en el panel derecho, `#detalle`: el detalle de la tarjeta o, en la bandeja, el marcador. */
 function crearDetalle(ruta) {
-  if (ruta.nombre === "tarjeta") return vistaMarcador(ruta);
+  if (ruta.nombre === "tarjeta") return vistaDetalle({ id: ruta.id, soloLectura });
   return h("div", { class: "panel panel-vacio" }, h("p", { class: "texto-suave" }, "Elige una tarjeta para verla aquí"));
 }
 
@@ -94,6 +95,7 @@ function mostrarPaneles(ruta) {
   if (antes === "bandeja" && ruta.nombre === "tarjeta") scrollBandeja = window.scrollY;
   paneles.raiz.dataset.ruta = ruta.nombre;
   paneles.detalle.replaceChildren(crearDetalle(ruta));
+  paneles.detalle.scrollTop = 0; // en la Mac el panel derecho tiene su propio scroll
   // En la Mac la bandeja no se mueve; en el iPhone, al regresar, vuelve a donde se dejó.
   if (nuevos) window.scrollTo(0, 0);
   else if (!matchMedia(MAC).matches) {

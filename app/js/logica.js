@@ -145,6 +145,11 @@ const fmtSemanaLarga = new Intl.DateTimeFormat("es-MX", { timeZone: ZONA, weekda
 /** El destino que guarda el Worker cuando un tipo no tiene destinos. */
 export const SIN_DESTINO = "Elegir al reenviar";
 
+/** Cómo se muestra un destino: el marcador del Worker se lee igual en la cuadrícula, el panel, la lista y el detalle. */
+export function nombreDestino(destino) {
+  return destino === SIN_DESTINO ? "Eliges el grupo al reenviar" : destino;
+}
+
 /** La tarjeta del panel navy: la `por_reenviar` de `fecha` más reciente; si no hay, la más reciente. */
 export function tarjetaPanel(cards) {
   let reciente = null;
@@ -194,7 +199,7 @@ export function pieTarjeta(card, ahora = new Date()) {
     return { estado: "reenviado", texto: "Reenviado", cuando: textoDia(ultima, ahora) };
   }
   if (p.hechos > 0) return { estado: "parcial", texto: p.texto, cuando };
-  const texto = p.total > 1 ? `${p.total} grupos` : (destinos[0]?.destino ?? "");
+  const texto = p.total > 1 ? `${p.total} grupos` : nombreDestino(destinos[0]?.destino ?? "");
   return { estado: "pendiente", texto, cuando };
 }
 
@@ -203,7 +208,7 @@ export function textoDestinos(card, prefijo) {
   if (card.estado === "aviso") return "Solo para ti";
   const nombres = (card.destinos ?? []).map((d) => d.destino);
   if (!nombres.length) return "";
-  if (nombres.length === 1 && nombres[0] === SIN_DESTINO) return "Eliges el grupo al reenviar";
+  if (nombres.length === 1 && nombres[0] === SIN_DESTINO) return nombreDestino(SIN_DESTINO);
   return `${prefijo} ${nombres.join(", ")}`;
 }
 
@@ -250,4 +255,75 @@ export function accionReenviar({ destinos, detalle, precarga }) {
   if (detalle !== "listo") return "esperar";
   if (precarga?.archivos) return "compartir";
   return precarga?.fallo ? "respaldo" : "esperar";
+}
+
+// --- Detalle y Reenviar ---
+
+/**
+ * Texto de la hoja de respaldo: `n` archivos que se descargan y `copiado` (true, false o null mientras no se sabe).
+ * Solo dice que el pie quedó copiado si de verdad se copió.
+ */
+export function textoRespaldo(n, copiado) {
+  const base = "No se abrió el menú Compartir";
+  const archivos = n === 1 ? "se descarga el archivo" : n > 1 ? `se descargan los ${n} archivos` : "";
+  if (copiado === true) return `${base}: ${archivos ? `${archivos} y ` : ""}el pie queda copiado.`;
+  const inicio = archivos ? `${base}: ${archivos}.` : `${base}.`;
+  return copiado === false ? `${inicio} El pie no se copió: usa Copiar pie.` : inicio;
+}
+
+/** "Hoy 18:38" | "Ayer 21:43" | "lun 18:46" | "9 nov 18:20": como `textoFecha`, pero siempre con la hora de CDMX. */
+export function textoFechaHora(iso, ahora = new Date()) {
+  const texto = textoFecha(iso, ahora);
+  return /\d:\d\d$/.test(texto) ? texto : `${texto} ${textoHora(iso)}`;
+}
+
+/** Progreso arriba de los destinos: "1 de 3"; con un solo destino no hace falta (""). */
+export function progresoDetalle(card) {
+  const { hechos, total } = progresoDestinos(card);
+  return total > 1 ? `${hechos} de ${total}` : "";
+}
+
+/** "imagen" | "pdf" | "html" | "texto" | "otro", por tipo MIME y, si no alcanza, por extensión. */
+export function clasificarArchivo({ nombre = "", mime = "" } = {}) {
+  const m = String(mime).toLowerCase();
+  const i = String(nombre).lastIndexOf(".");
+  const ext = i > 0 ? String(nombre).slice(i + 1).toLowerCase() : "";
+  if (m.startsWith("image/")) return "imagen";
+  if (m === "application/pdf" || ext === "pdf") return "pdf";
+  if (m.startsWith("text/html") || ext === "html" || ext === "htm") return "html";
+  if (m.startsWith("text/plain") || ext === "txt") return "texto";
+  return "otro";
+}
+
+/**
+ * Visor: las imágenes en una tira y lo demás en filas, en el orden de la tarjeta.
+ * La miniatura de la tarjeta acompaña al primer PDF solo si no hay imágenes: el watcher la saca
+ * de la primera imagen y, si no hay, del primer PDF.
+ */
+export function visorArchivos(card) {
+  const lista = card?.lista_archivos ?? [];
+  const imagenes = lista.filter((a) => clasificarArchivo(a) === "imagen");
+  let miniatura = imagenes.length ? null : card.miniatura ?? null;
+  const filas = lista.filter((a) => clasificarArchivo(a) !== "imagen").map((archivo) => {
+    const tipo = clasificarArchivo(archivo);
+    const fila = { archivo, tipo, miniatura: tipo === "pdf" ? miniatura : null };
+    if (tipo === "pdf") miniatura = null;
+    return fila;
+  });
+  return { imagenes, filas };
+}
+
+/** El link de la tarjeta si es http(s); cualquier otro esquema (javascript:, data:…) no se muestra. */
+export function enlaceSeguro(link) {
+  try {
+    const u = new URL(String(link ?? "").trim());
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** ¿Es el mismo pie? Se compara en NFC, como lo guarda el Worker. */
+export function mismoPie(a, b) {
+  return String(a ?? "").normalize("NFC") === String(b ?? "").normalize("NFC");
 }

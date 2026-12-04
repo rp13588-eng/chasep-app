@@ -10,22 +10,37 @@ globalThis.dispatchEvent = et.dispatchEvent.bind(et);
 const almacen = new Map([["chasep.sesion", JSON.stringify({ token: "t", expira: "2099-01-01T00:00:00Z" })]]);
 globalThis.sessionStorage = { getItem: (k) => almacen.get(k) ?? null, setItem: (k, v) => almacen.set(k, v), removeItem: (k) => almacen.delete(k) };
 globalThis.Node = class {};
-const nodo = () => Object.assign(new globalThis.Node(), {
-  hijos: [], setAttribute() {}, addEventListener() {}, append(...n) { this.hijos.push(...n); }, remove() {}, click() {},
+let clics = []; // enlaces de descarga tocados
+const nodo = (etiqueta) => Object.assign(new globalThis.Node(), {
+  etiqueta, hijos: [], attrs: {}, oyentes: {},
+  setAttribute(k, v) { this.attrs[k] = v; },
+  addEventListener(tipo, f) { (this.oyentes[tipo] ??= []).push(f); },
+  append(...n) { for (const x of n) if (x instanceof globalThis.Node) x.padre = this; this.hijos.push(...n); },
+  remove() { if (this.padre) this.padre.hijos = this.padre.hijos.filter((x) => x !== this); },
+  click() { clics.push(this); },
 });
-globalThis.document = { querySelector: () => null, createElement: nodo, createTextNode: (t) => ({ t }), body: nodo() };
+globalThis.document = { querySelector: () => null, createElement: nodo, createTextNode: (t) => ({ t }), body: nodo("body") };
 // El aviso de "✓ Marcado" también va a body: se cuentan solo las hojas de respaldo.
-const hojasRespaldo = () => document.body.hijos.filter((n) => n.className === "hoja-respaldo").length;
+const hojas = () => document.body.hijos.filter((n) => n.className === "hoja-respaldo");
+const hojasRespaldo = () => hojas().length;
+const textoDe = (n) => n.textContent ?? n.t ?? (n.hijos ?? []).map(textoDe).join("");
+const buscar = (n, clase) => (n.className === clase ? n : (n.hijos ?? []).map((x) => buscar(x, clase)).find(Boolean));
+const ultimoAviso = () => textoDe(document.body.hijos.filter((n) => n.className === "aviso").at(-1) ?? {});
+const descargados = () => clics.filter((n) => n.attrs.download).map((n) => n.attrs.download);
+// Cerrar la hoja de respaldo como al cambiar de pantalla.
+const cerrarHojas = () => globalThis.dispatchEvent(new Event("hashchange"));
 
 let llamadas;
 let peticiones;
-function preparar({ compartir = () => Promise.resolve(), puede = true } = {}) {
+// `copiar(n)`: resultado del n-ésimo writeText (0, 1…); por omisión, siempre se copia.
+function preparar({ compartir = () => Promise.resolve(), puede = true, copiar = () => Promise.resolve() } = {}) {
   llamadas = [];
   peticiones = [];
+  clics = [];
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
     value: {
-      clipboard: { writeText: (t) => { llamadas.push(["copiar", t]); return Promise.resolve(); } },
+      clipboard: { writeText: (t) => { llamadas.push(["copiar", t]); return copiar(llamadas.filter((l) => l[0] === "copiar").length - 1); } },
       canShare: () => puede,
       share: (datos) => { llamadas.push(["share", datos]); return compartir(); },
     },
@@ -141,4 +156,107 @@ test("reenviar: si share lanza al llamarse, va al respaldo y no deja Reenviar bl
   preparar();
   await reenviar(card, "Grupo Norte", []);
   assert.equal(llamadas.filter((l) => l[0] === "share").length, 1);
+});
+
+const dosArchivos = {
+  id: "r1", pie: "Pie del corte", destinos: [{ destino: "Grupo Norte", marcado_en: null }],
+  lista_archivos: [
+    { nombre: "a.pdf", mime: "application/pdf", bytes: 5, url: "http://localhost:8787/f/tok-a" },
+    { nombre: "b.png", mime: "image/png", bytes: 5, url: "http://localhost:8787/f/tok-b" },
+  ],
+};
+
+test("respaldo: sin hoja de compartir descarga cada archivo, copia el pie y lo dice", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar({ puede: false });
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  await reenviar(dosArchivos, "Grupo Norte", []);
+  assert.deepEqual(peticiones.map((p) => p.url), ["http://localhost:8787/f/tok-a?descargar=1", "http://localhost:8787/f/tok-b?descargar=1"]);
+  assert.deepEqual(descargados(), ["a.pdf", "b.png"]);
+  assert.equal(hojasRespaldo(), 1);
+  assert.equal(textoDe(buscar(hojas()[0], "hoja-texto")),
+    "No se abrió el menú Compartir: se descargan los 2 archivos y el pie queda copiado.");
+  assert.equal(llamadas.filter((l) => l[0] === "copiar").length, 1, "el pie se copió una sola vez");
+  cerrarHojas();
+  assert.equal(hojasRespaldo(), 0);
+});
+
+test("respaldo: si el pie no se pudo copiar, la hoja no dice que quedó copiado", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar({ puede: false, copiar: () => Promise.reject(new DOMException("sin foco", "NotAllowedError")) });
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  await reenviar(dosArchivos, "Grupo Norte", []);
+  const texto = textoDe(buscar(hojas()[0], "hoja-texto"));
+  assert.equal(texto, "No se abrió el menú Compartir: se descargan los 2 archivos. El pie no se copió: usa Copiar pie.");
+  cerrarHojas();
+});
+
+test("respaldo: un doble toque sin hoja de compartir descarga una sola vez", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar({ puede: false });
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  const p1 = reenviar(dosArchivos, "Grupo Norte", []);
+  const p2 = reenviar(dosArchivos, "Grupo Norte", []);
+  await Promise.all([p1, p2]);
+  assert.equal(peticiones.filter((p) => p.url.includes("descargar=1")).length, 2, "dos archivos, una vez cada uno");
+  assert.deepEqual(descargados(), ["a.pdf", "b.png"]);
+  assert.equal(hojasRespaldo(), 1);
+  // cerrada la hoja, otro toque vuelve a descargar
+  cerrarHojas();
+  await reenviar(dosArchivos, "Grupo Norte", []);
+  assert.equal(peticiones.filter((p) => p.url.includes("descargar=1")).length, 4);
+  cerrarHojas();
+});
+
+test("respaldo: un error de share que no es cancelar descarga los precargados y respeta el pie ya copiado", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // Como en iOS: el pie se copia dentro del toque; fuera de él, copiar otra vez fallaría.
+  preparar({
+    compartir: () => Promise.reject(new DOMException("no permitido", "NotAllowedError")),
+    copiar: (n) => (n === 0 ? Promise.resolve() : Promise.reject(new DOMException("sin gesto", "NotAllowedError"))),
+  });
+  const { reenviar, precargar } = await import("../../app/js/reenviar.js");
+  const archivos = await precargar(dosArchivos);
+  peticiones = [];
+  await reenviar(dosArchivos, "Grupo Norte", archivos);
+  assert.equal(llamadas.filter((l) => l[0] === "share").length, 1);
+  assert.equal(hojasRespaldo(), 1);
+  assert.deepEqual(peticiones, [], "usa los archivos ya en memoria");
+  assert.deepEqual(descargados(), ["a.pdf", "b.png"]);
+  assert.equal(textoDe(buscar(hojas()[0], "hoja-texto")),
+    "No se abrió el menú Compartir: se descargan los 2 archivos y el pie queda copiado.");
+  cerrarHojas();
+});
+
+test("marcar: si el PATCH falla no avisa a las vistas, devuelve null y lo dice", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { marcar } = await import("../../app/js/reenviar.js");
+  let eventos = 0;
+  const contar = () => eventos++;
+  globalThis.addEventListener("chasep:tarjeta", contar);
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "falla" }), { status: 500 });
+  assert.equal(await marcar("c1", "Grupo Norte", true), null);
+  assert.equal(ultimoAviso(), "No se pudo guardar la marca");
+  globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  assert.equal(await marcar("c1", "Grupo Norte", false), null);
+  assert.equal(ultimoAviso(), "Sin conexión: no se guardó la marca");
+  assert.equal(eventos, 0);
+  globalThis.removeEventListener("chasep:tarjeta", contar);
+});
+
+test("precargar: la memoria guarda 4 tarjetas y suelta la que se usó hace más tiempo", async () => {
+  preparar();
+  const { precargar } = await import("../../app/js/reenviar.js");
+  const tarjeta = (id) => ({ ...card, id, lista_archivos: [{ ...card.lista_archivos[0], url: `http://localhost:8787/f/${id}` }] });
+  const bajadas = () => peticiones.map((p) => p.url.split("/").at(-1));
+  for (const id of ["m1", "m2", "m3", "m4"]) await precargar(tarjeta(id));
+  await precargar(tarjeta("m1")); // usada otra vez: pasa al final
+  assert.deepEqual(bajadas(), ["m1", "m2", "m3", "m4"]);
+  await precargar(tarjeta("m5")); // sale m2, la usada hace más tiempo
+  await precargar(tarjeta("m1"));
+  await precargar(tarjeta("m3"));
+  assert.deepEqual(bajadas(), ["m1", "m2", "m3", "m4", "m5"]);
+  await precargar(tarjeta("m2"));
+  assert.deepEqual(bajadas(), ["m1", "m2", "m3", "m4", "m5", "m2"]);
 });

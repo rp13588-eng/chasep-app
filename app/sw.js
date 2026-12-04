@@ -24,6 +24,7 @@ const ARCHIVOS_SHELL = [
   "js/bandeja.js",
   "js/bloqueo.js",
   "js/config.js",
+  "js/detalle.js",
   "js/logica.js",
   "js/reenviar.js",
   "js/rutas.js",

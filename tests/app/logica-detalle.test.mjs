@@ -1,0 +1,94 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  SIN_DESTINO, nombreDestino, pieTarjeta, textoDestinos, textoRespaldo, textoFechaHora, progresoDetalle,
+  clasificarArchivo, visorArchivos, enlaceSeguro, mismoPie,
+} from "../../app/js/logica.js";
+
+// 3-dic-2026 19:00 en CDMX (UTC-6)
+const ahora = new Date("2026-12-04T01:00:00Z");
+
+test("sin destino: la cuadrícula, el panel y la lista dicen lo mismo", () => {
+  const card = { fecha: "2026-12-04T00:38:00Z", estado: "por_reenviar", destinos: [{ destino: SIN_DESTINO, marcado_en: null }] };
+  assert.equal(nombreDestino(SIN_DESTINO), "Eliges el grupo al reenviar");
+  assert.equal(nombreDestino("Grupo Norte"), "Grupo Norte");
+  assert.deepEqual(pieTarjeta(card, ahora), { estado: "pendiente", texto: "Eliges el grupo al reenviar", cuando: "Hoy 18:38" });
+  assert.equal(textoDestinos(card, "Va para"), "Eliges el grupo al reenviar");
+});
+
+test("textoRespaldo: solo dice que el pie quedó copiado si se copió", () => {
+  assert.equal(textoRespaldo(2, true), "No se abrió el menú Compartir: se descargan los 2 archivos y el pie queda copiado.");
+  assert.equal(textoRespaldo(1, true), "No se abrió el menú Compartir: se descarga el archivo y el pie queda copiado.");
+  assert.equal(textoRespaldo(0, true), "No se abrió el menú Compartir: el pie queda copiado.");
+  assert.equal(textoRespaldo(2, false), "No se abrió el menú Compartir: se descargan los 2 archivos. El pie no se copió: usa Copiar pie.");
+  assert.equal(textoRespaldo(0, false), "No se abrió el menú Compartir. El pie no se copió: usa Copiar pie.");
+  // mientras no se sabe, no promete nada
+  assert.equal(textoRespaldo(2, null), "No se abrió el menú Compartir: se descargan los 2 archivos.");
+  assert.equal(textoRespaldo(0, null), "No se abrió el menú Compartir.");
+});
+
+test("textoFechaHora: siempre con la hora de CDMX", () => {
+  assert.equal(textoFechaHora("2026-12-04T00:38:00Z", ahora), "Hoy 18:38");
+  assert.equal(textoFechaHora("2026-12-03T03:43:00Z", ahora), "Ayer 21:43");
+  assert.equal(textoFechaHora("2026-12-01T00:46:00Z", ahora), "lun 18:46");
+  // una importada marca con su `generado`: 9-nov 18:20 CDMX (10-nov en UTC)
+  assert.equal(textoFechaHora("2026-11-10T00:20:18Z", ahora), "9 nov 18:20");
+  // una fecha futura (la de un evento) también lleva la hora
+  assert.equal(textoFechaHora("2026-12-06T02:00:00Z", ahora), "5 dic 20:00");
+});
+
+test("progresoDetalle: 'h de t' con varios destinos; con uno, nada", () => {
+  const con = (marcas) => ({ destinos: marcas.map((m, i) => ({ destino: `G${i}`, marcado_en: m })) });
+  assert.equal(progresoDetalle(con(["x", null, null])), "1 de 3");
+  assert.equal(progresoDetalle(con([null, null, null])), "0 de 3");
+  assert.equal(progresoDetalle(con(["x", "y", "z"])), "3 de 3");
+  assert.equal(progresoDetalle(con([null])), "");
+  assert.equal(progresoDetalle(con([])), "");
+});
+
+test("clasificarArchivo: por tipo MIME y, si no, por extensión", () => {
+  assert.equal(clasificarArchivo({ nombre: "V3.png", mime: "image/png" }), "imagen");
+  assert.equal(clasificarArchivo({ nombre: "corte.pdf", mime: "application/pdf" }), "pdf");
+  assert.equal(clasificarArchivo({ nombre: "CORTE.PDF", mime: "application/octet-stream" }), "pdf");
+  assert.equal(clasificarArchivo({ nombre: "tablero.html", mime: "text/html" }), "html");
+  assert.equal(clasificarArchivo({ nombre: "nota.txt", mime: "text/plain; charset=utf-8" }), "texto");
+  assert.equal(clasificarArchivo({ nombre: "datos.xlsx", mime: "application/vnd.ms-excel" }), "otro");
+  assert.equal(clasificarArchivo({ nombre: "pdf", mime: "" }), "otro");
+});
+
+test("visorArchivos: imágenes en tira; la miniatura va con el primer PDF solo si no hay imágenes", () => {
+  const a = (nombre, mime) => ({ nombre, mime, bytes: 1, url: `http://localhost:8787/f/${nombre}` });
+  const conImagenes = visorArchivos({
+    miniatura: "http://localhost:8787/f/mini",
+    lista_archivos: [a("1.png", "image/png"), a("2.png", "image/png"), a("c.pdf", "application/pdf"), a("t.html", "text/html")],
+  });
+  assert.deepEqual(conImagenes.imagenes.map((x) => x.nombre), ["1.png", "2.png"]);
+  assert.deepEqual(conImagenes.filas.map((f) => [f.archivo.nombre, f.tipo, f.miniatura]), [["c.pdf", "pdf", null], ["t.html", "html", null]]);
+
+  const soloPdf = visorArchivos({
+    miniatura: "http://localhost:8787/f/mini",
+    lista_archivos: [a("a.pdf", "application/pdf"), a("b.pdf", "application/pdf"), a("n.txt", "text/plain")],
+  });
+  assert.deepEqual(soloPdf.filas.map((f) => [f.archivo.nombre, f.tipo, f.miniatura]), [
+    ["a.pdf", "pdf", "http://localhost:8787/f/mini"], ["b.pdf", "pdf", null], ["n.txt", "texto", null],
+  ]);
+  assert.deepEqual(visorArchivos({ miniatura: null, lista_archivos: [a("a.pdf", "application/pdf")] }).filas[0].miniatura, null);
+  assert.deepEqual(visorArchivos({}), { imagenes: [], filas: [] });
+});
+
+test("enlaceSeguro: solo http y https", () => {
+  assert.equal(enlaceSeguro("https://ejemplo.github.io/tablero/"), "https://ejemplo.github.io/tablero/");
+  assert.equal(enlaceSeguro("  http://ejemplo.com/a?b=1 "), "http://ejemplo.com/a?b=1");
+  assert.equal(enlaceSeguro("javascript:alert(1)"), null);
+  assert.equal(enlaceSeguro("data:text/html,hola"), null);
+  assert.equal(enlaceSeguro("no es un link"), null);
+  assert.equal(enlaceSeguro(""), null);
+  assert.equal(enlaceSeguro(null), null);
+});
+
+test("mismoPie: compara en NFC, como lo guarda el Worker", () => {
+  assert.equal(mismoPie("Corte del día", "Corte del día"), true);
+  assert.equal(mismoPie("Mañana", "Mañana"), true);
+  assert.equal(mismoPie("Corte", "Corte "), false);
+  assert.equal(mismoPie(null, ""), true);
+});

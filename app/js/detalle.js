@@ -1,0 +1,435 @@
+// Detalle de una tarjeta: encabezado, visor de archivos, pie editable, texto aparte, link y Reenviar por destino.
+// En ≥1024 px vive en el panel derecho (#detalle), junto a la bandeja; en el iPhone es una vista completa.
+// Cada cambio guardado se avisa con `chasep:tarjeta`, y la bandeja se actualiza.
+import { pedir, SinConexion, ErrorApi } from "./api.js";
+import { obtener } from "./sesion.js";
+import {
+  SIN_DESTINO, accionReenviar, enlaceSeguro, mismoPie, nombreDestino, nombreTipo, partirKpi, precargaTras,
+  progresoDetalle, resumenArchivos, textoDestinos, textoFechaHora, visorArchivos,
+} from "./logica.js";
+import { h, icono, aviso } from "./ui.js";
+import { precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto } from "./reenviar.js";
+
+const ESPERA_PIE_MS = 1000;
+const MAX_TEXTO = 20000; // caracteres de un .txt que se muestran en el visor
+const SOLO_LECTURA = "Sin conexión: solo lectura";
+const TRAZOS = {
+  regresar: ["M15 6l-6 6 6 6"],
+  reenviar: ["M12 3v12", "M7 8l5-5 5 5", "M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"],
+  copiar: ["M11 9h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z", "M5 15V5a2 2 0 0 1 2-2h10"],
+  abrir: ["M14 4h6v6", "M20 4l-9 9", "M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"],
+  documento: ["M7 3h7l5 5v13H7z", "M14 3v5h5"],
+  check: ["M5 12.5l4.5 4.5L19 7.5"],
+};
+
+/**
+ * Guardado del pie: manda `enviar(texto)` 1 s después de la última tecla y solo si cambió respecto a lo
+ * guardado (en NFC), una petición a la vez; lo escrito mientras viaja se manda al terminar.
+ * `ahora()` lo manda sin esperar (al salir de la vista o al pasar a segundo plano).
+ * `enviar` resuelve con el pie que guardó el servidor.
+ * `alEstado(estado, error)`: "pendiente" | "limpio" | "guardando" | "guardado" | "error".
+ */
+export function guardadoPie({ guardado, enviar, alEstado = () => {}, esperaMs = ESPERA_PIE_MS }) {
+  let base = guardado ?? ""; // lo último que tiene el servidor
+  let texto = base; // lo que hay en el cuadro
+  let temporizador = null;
+  let enVuelo = null;
+  const cambio = () => !mismoPie(texto, base);
+  const soltar = () => {
+    clearTimeout(temporizador);
+    temporizador = null;
+  };
+
+  function escribir(nuevo) {
+    texto = nuevo;
+    soltar();
+    if (cambio()) {
+      temporizador = setTimeout(ahora, esperaMs);
+      alEstado("pendiente");
+    } else if (!enVuelo) alEstado("limpio");
+  }
+
+  function ahora() {
+    soltar();
+    if (enVuelo) return enVuelo; // al terminar se revisa si quedó algo por mandar
+    if (!cambio()) return Promise.resolve();
+    const mandado = texto;
+    alEstado("guardando");
+    enVuelo = enviar(mandado).then(
+      (pie) => {
+        enVuelo = null;
+        base = typeof pie === "string" ? pie : mandado;
+        // Si el servidor guardó otro texto, mandar lo mismo otra vez sería un bucle: solo cuenta lo escrito después.
+        if (mismoPie(texto, mandado)) texto = base;
+        if (!cambio()) alEstado("guardado");
+        else if (!temporizador) ahora();
+      },
+      (err) => {
+        enVuelo = null;
+        alEstado("error", err);
+      },
+    );
+    return enVuelo;
+  }
+
+  /** El pie del servidor reemplaza al del cuadro solo si no hay nada sin guardar: devuelve el texto o null. */
+  function servidor(pie) {
+    if (enVuelo || cambio()) return null;
+    base = pie ?? "";
+    texto = base;
+    return base;
+  }
+
+  return { escribir, ahora, servidor, soltar, pendiente: () => Boolean(enVuelo) || cambio() };
+}
+
+const abrir = (url) => window.open(url, "_blank", "noopener");
+/** replaceChildren con listas y huecos (null), como los hijos de `h()`: el DOM pondría "null" o "[object …]". */
+const poner = (el, ...hijos) => el.replaceChildren(...hijos.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
+const emitir = (detalle) => globalThis.dispatchEvent(new CustomEvent("chasep:tarjeta", { detail: detalle }));
+const claveArchivos = (c) => (c.lista_archivos ?? []).map((a) => a.url).join("\n");
+const extension = (nombre) => (nombre.includes(".") ? nombre.slice(nombre.lastIndexOf(".") + 1).toUpperCase() : "");
+
+/** ctx: { id, soloLectura } — sin conexión no hay sesión: todo lo que modifica queda desactivado. */
+export function vistaDetalle({ id, soloLectura = false }) {
+  const ruta = `/cards/${encodeURIComponent(id)}`;
+  let card = null; // DetalleCard
+  let tipos = null;
+  let pie = null; // guardadoPie (sin él en solo lectura)
+  let precarga = null; // { archivos, fallo }; null mientras baja
+  let clavePrecarga = null;
+  let precargando = false;
+  let confirmando = null; // destino con "¿Quitar la marca?" abierto
+  const marcando = new Set(); // destinos con un PATCH en curso
+  let vivo = true;
+  let turno = 0;
+
+  const cabecera = h("header", { class: "detalle-cabecera" });
+  const visor = h("section", { class: "panel detalle-seccion", "aria-label": "Archivos" });
+  const areaPie = h("textarea", { class: "pie-area", rows: 6, maxlength: 4000, "aria-label": "Pie", readonly: soloLectura });
+  const estadoPie = h("span", { class: "pie-estado", role: "status" });
+  const extra = h("div", { class: "detalle-extra" });
+  const destinos = h("section", { class: "panel detalle-seccion", "aria-label": "Destinos" });
+  const contenido = h("div", { class: "detalle-contenido" }, mensaje("Cargando…"));
+  const vista = h("section", { class: "vista detalle" },
+    h("a", { class: "regresar", href: "#/bandeja", "aria-label": "Regresar a la bandeja" }, icono(TRAZOS.regresar, 18), "Bandeja"),
+    contenido);
+
+  async function cargar() {
+    const t = ++turno;
+    try {
+      const [d, config] = await Promise.all([pedir(ruta), tipos ? null : pedir("/config").catch(() => null)]);
+      if (!vivo || t !== turno) return;
+      if (config?.tipos) tipos = config.tipos;
+      if (card) aplicar(d);
+      else construir(d);
+    } catch (err) {
+      // Si ya se ve la tarjeta, un fallo al actualizarla no la quita.
+      if (vivo && t === turno && !card) contenido.replaceChildren(mensajeError(err));
+    }
+  }
+
+  function construir(d) {
+    card = d;
+    areaPie.value = d.pie;
+    if (!soloLectura) {
+      pie = guardadoPie({ guardado: d.pie, enviar: enviarPie, alEstado: alEstadoPie });
+      areaPie.addEventListener("input", () => pie.escribir(areaPie.value));
+    }
+    contenido.replaceChildren(cabecera, visor, seccionPie(), extra, destinos);
+    pintar();
+    iniciarPrecarga();
+    // Al abrir una tarjeta nueva se marca como vista; si falla, sigue como nueva.
+    if (d.nuevo && !soloLectura) pedir(ruta, { metodo: "PATCH", cuerpo: { visto: true } }).then(emitir, () => {});
+  }
+
+  /** Lo nuevo del servidor (una marca, el pie guardado, otra vista): sin pisar lo que se está escribiendo. */
+  function aplicar(d) {
+    card = d;
+    const texto = pie ? pie.servidor(d.pie) : d.pie;
+    if (texto !== null && areaPie.value !== texto) areaPie.value = texto;
+    if (confirmando && !d.destinos.some((x) => x.destino === confirmando && x.marcado_en)) confirmando = null;
+    pintar();
+    iniciarPrecarga();
+  }
+
+  function pintar() {
+    pintarCabecera();
+    pintarVisor();
+    pintarExtra();
+    pintarDestinos();
+  }
+
+  /**
+   * Vuelve a pintar `el` solo si `clave` cambió. Al volver a la app se recarga la tarjeta: sin cambios,
+   * los botones no se reemplazan (no se pierde el foco ni un toque a medias) y las imágenes no se recargan.
+   */
+  const claves = new Map();
+  function repintar(el, clave, pintarlo) {
+    if (claves.get(el) === clave) return;
+    claves.set(el, clave);
+    pintarlo();
+  }
+
+  function pintarCabecera() {
+    const kpi = partirKpi(card.kpi);
+    const textos = [nombreTipo(card.tipo, tipos), card.titulo, textoFechaHora(card.fecha), textoDestinos(card, "Va para")];
+    repintar(cabecera, JSON.stringify([textos, kpi]), () => poner(cabecera,
+      h("span", { class: "tipo" }, textos[0]),
+      h("h1", { class: "titulo detalle-titulo" }, textos[1]),
+      h("p", { class: "detalle-sub" }, textos[2]),
+      textos[3] ? h("p", { class: "detalle-sub" }, textos[3]) : null,
+      kpi ? h("p", { class: "detalle-kpi" },
+        h("span", { class: "kpi-principal" }, kpi.principal),
+        kpi.resto ? h("span", { class: "kpi-resto" }, kpi.resto) : null) : null));
+  }
+
+  // --- Visor ---
+
+  function pintarVisor() {
+    repintar(visor, `${claveArchivos(card)}|${card.miniatura ?? ""}`, () => pintarArchivos());
+  }
+
+  function pintarArchivos() {
+    const { imagenes, filas } = visorArchivos(card);
+    visor.hidden = !imagenes.length && !filas.length;
+    poner(visor,
+      h("div", { class: "detalle-seccion-arriba" },
+        h("h2", { class: "detalle-seccion-titulo" }, "Archivos"),
+        h("span", { class: "detalle-seccion-nota" }, resumenArchivos(card.archivos?.por_tipo))),
+      imagenes.length ? h("div", { class: "tira-imagenes" }, imagenes.map((a) =>
+        h("button", { class: "boton-imagen", type: "button", "aria-label": `Abrir ${a.nombre}`, onclick: () => abrir(a.url) },
+          h("img", { src: a.url, alt: "", loading: "lazy" })))) : null,
+      filas.map(filaArchivo));
+  }
+
+  function filaArchivo({ archivo: a, tipo, miniatura }) {
+    const fila = h("div", { class: "fila-archivo" },
+      miniatura ? h("img", { class: "archivo-mini", src: miniatura, alt: "", width: 52, height: 68 })
+        : h("span", { class: "archivo-icono", "aria-hidden": "true" }, icono(TRAZOS.documento, 20)),
+      h("span", { class: "archivo-textos" },
+        h("span", { class: "archivo-nombre" }, a.nombre),
+        h("span", { class: "archivo-tipo" }, extension(a.nombre))),
+      h("button", { class: "boton-chico", type: "button", onclick: () => abrir(a.url) },
+        icono(TRAZOS.abrir, 16), tipo === "pdf" ? "Abrir PDF" : "Abrir"));
+    if (tipo !== "texto") return fila;
+    const caja = h("pre", { class: "visor-texto" }, "Cargando el texto…");
+    cargarTexto(a, caja);
+    return [fila, caja];
+  }
+
+  async function cargarTexto(a, caja) {
+    try {
+      const r = await fetch(a.url);
+      if (!r.ok) throw new Error(String(r.status));
+      const t = await r.text();
+      caja.textContent = t.length > MAX_TEXTO ? `${t.slice(0, MAX_TEXTO)}…` : t;
+    } catch {
+      caja.textContent = "No se pudo cargar el texto.";
+    }
+  }
+
+  // --- Pie, texto aparte y link ---
+
+  function seccionPie() {
+    return h("section", { class: "panel detalle-seccion", "aria-label": "Pie" },
+      h("div", { class: "detalle-seccion-arriba" }, h("h2", { class: "detalle-seccion-titulo" }, "Pie"), estadoPie),
+      areaPie,
+      h("button", { class: "boton boton-claro boton-icono", type: "button", onclick: () => copiarPie({ pie: areaPie.value }) },
+        icono(TRAZOS.copiar, 18), "Copiar pie"));
+  }
+
+  function enviarPie(texto) {
+    // Sin sesión (la app se bloqueó) no se manda: el 401 volvería a bloquear.
+    if (!obtener()) return Promise.reject(new Error("sin sesión"));
+    return pedir(ruta, { metodo: "PATCH", cuerpo: { pie: texto } }).then((d) => {
+      emitir(d);
+      return d.pie;
+    });
+  }
+
+  function alEstadoPie(estado, err) {
+    estadoPie.classList.toggle("error", estado === "error");
+    if (estado !== "error") {
+      estadoPie.textContent = estado === "guardando" ? "Guardando…" : estado === "guardado" ? "Guardado" : "";
+      return;
+    }
+    const texto = err instanceof SinConexion ? "Sin conexión: el pie no se guardó" : "No se pudo guardar el pie";
+    estadoPie.textContent = texto;
+    if (!vivo) aviso(texto); // ya se salió de la vista: que se vea igual
+  }
+
+  function pintarExtra() {
+    const link = enlaceSeguro(card.link);
+    repintar(extra, JSON.stringify([card.texto_extra ?? "", link]), () => {
+      poner(extra,
+        card.texto_extra ? h("section", { class: "panel detalle-seccion", "aria-label": "Texto aparte" },
+          h("div", { class: "detalle-seccion-arriba" },
+            h("h2", { class: "detalle-seccion-titulo" }, "Texto aparte"),
+            h("button", { class: "boton-chico", type: "button", onclick: copiarExtra }, icono(TRAZOS.copiar, 16), "Copiar")),
+          h("p", { class: "texto-aparte" }, card.texto_extra)) : null,
+        link ? h("a", { class: "boton boton-claro boton-icono enlace-dashboard", href: link, target: "_blank", rel: "noopener" },
+          icono(TRAZOS.abrir, 18), "Abrir dashboard") : null);
+      extra.hidden = extra.childElementCount === 0;
+    });
+  }
+
+  function copiarExtra() {
+    copiarTexto(card.texto_extra).then((ok) => aviso(ok ? "Texto copiado" : "No se pudo copiar el texto"));
+  }
+
+  // --- Destinos y Reenviar ---
+
+  function pintarDestinos() {
+    // Los tipos de solo lectura (avisos) no tienen Reenviar ni destinos.
+    const oculto = card.estado === "aviso" || !card.destinos.length;
+    const progreso = progresoDetalle(card);
+    const filas = card.destinos.map((d) => [d.destino, d.marcado_en && textoFechaHora(d.marcado_en)]);
+    const clave = JSON.stringify([oculto, progreso, filas, confirmando, [...marcando], accionDestino()]);
+    repintar(destinos, clave, () => {
+      destinos.hidden = oculto;
+      if (oculto) return destinos.replaceChildren();
+      poner(destinos,
+        h("div", { class: "detalle-seccion-arriba" },
+          h("h2", { class: "detalle-seccion-titulo" }, "Destinos"),
+          progreso ? h("span", { class: "detalle-progreso" }, progreso) : null),
+        card.destinos.map(filaDestino));
+    });
+  }
+
+  function filaDestino(d) {
+    const nombre = nombreDestino(d.destino);
+    const ocupado = marcando.has(d.destino);
+    if (d.marcado_en && confirmando === d.destino) {
+      return h("div", { class: "fila-destino confirmar", role: "group", "aria-label": "Quitar la marca" },
+        h("p", { class: "confirmar-texto" }, `¿Quitar la marca de ${nombre}? Volverá a quedar por reenviar.`),
+        h("div", { class: "confirmar-botones" },
+          h("button", { class: "boton boton-quitar", type: "button", onclick: () => quitarMarca(d.destino) }, "Quitar marca"),
+          h("button", { class: "boton boton-claro", type: "button", onclick: () => confirmar(null) }, "Cancelar")));
+    }
+    if (d.marcado_en) {
+      const cuando = textoFechaHora(d.marcado_en);
+      const boton = h("button", {
+        class: "boton-marca", type: "button", disabled: soloLectura || ocupado,
+        "aria-label": `Reenviado a ${nombre}, ${cuando}. Quitar la marca`, onclick: () => confirmar(d.destino),
+      }, icono(TRAZOS.check, 16), cuando);
+      if (soloLectura) boton.title = SOLO_LECTURA;
+      return h("div", { class: "fila-destino hecho" }, h("span", { class: "destino-nombre" }, nombre), boton);
+    }
+    const preparando = !soloLectura && accionDestino() === "esperar";
+    const boton = h("button", {
+      class: "boton boton-destino", type: "button", disabled: soloLectura || preparando || ocupado,
+      onclick: () => tocarReenviar(d.destino),
+    }, icono(TRAZOS.reenviar, 18),
+    h("span", {}, preparando ? "Preparando archivos…" : d.destino === SIN_DESTINO ? "Reenviar" : `Reenviar a ${d.destino}`));
+    if (soloLectura) boton.title = SOLO_LECTURA;
+    return h("div", { class: "fila-destino" }, boton);
+  }
+
+  /** "compartir" | "respaldo" | "esperar": la misma máquina de estados que el panel navy, destino por destino. */
+  const accionDestino = () => accionReenviar({ destinos: 1, detalle: "listo", precarga });
+
+  function tocarReenviar(destino) {
+    if (soloLectura || !card) return;
+    const conPie = { ...card, pie: areaPie.value };
+    const accion = accionDestino();
+    // Dentro del toque y sin esperar nada: Safari solo abre la hoja de compartir así.
+    if (accion === "compartir") reenviar(conPie, destino, precarga.archivos);
+    else if (accion === "respaldo") respaldo(conPie, destino);
+    pie?.ahora(); // el pie editado también se guarda, ya con la hoja abierta
+  }
+
+  function confirmar(destino) {
+    if (soloLectura) return;
+    const fila = card.destinos.findIndex((d) => d.destino === (destino ?? confirmando));
+    confirmando = destino;
+    pintarDestinos();
+    // El foco va a "Cancelar" (lo seguro) y, al cancelar, regresa al ✓ de ese destino.
+    destinos.querySelectorAll(".fila-destino")[fila]?.querySelector(destino ? ".boton-claro" : ".boton-marca")?.focus();
+  }
+
+  async function quitarMarca(destino) {
+    if (soloLectura || marcando.has(destino)) return;
+    confirmando = null;
+    marcando.add(destino);
+    pintarDestinos();
+    await marcar(card.id, destino, false); // al salir bien, `chasep:tarjeta` trae la tarjeta nueva
+    marcando.delete(destino);
+    if (vivo) pintarDestinos();
+  }
+
+  /** Precarga los archivos si queda algún destino por reenviar (y otra vez si la lista cambió o falló). */
+  function iniciarPrecarga() {
+    if (soloLectura || card.estado === "aviso" || !card.destinos.some((d) => !d.marcado_en)) return;
+    const clave = claveArchivos(card);
+    if (clave !== clavePrecarga) {
+      clavePrecarga = clave;
+      precarga = null;
+    } else if (precargando || precarga?.archivos) return;
+    precargando = true;
+    precargar(card).then((archivos) => archivos, () => null).then((archivos) => {
+      if (clavePrecarga !== clave) return; // la lista cambió mientras bajaba: manda la precarga nueva
+      precargando = false;
+      if (!vivo) return;
+      precarga = precargaTras(precarga, archivos);
+      pintarDestinos();
+    });
+  }
+
+  // --- Mensajes ---
+
+  function mensaje(texto, reintentar = false) {
+    return h("div", { class: "panel panel-mensaje" },
+      h("p", { class: "texto-suave" }, texto),
+      reintentar ? h("button", {
+        class: "boton", type: "button",
+        onclick: () => { contenido.replaceChildren(mensaje("Cargando…")); cargar(); },
+      }, "Reintentar") : null);
+  }
+
+  function mensajeError(err) {
+    if (err instanceof ErrorApi && err.estado === 404) return mensaje("Esta tarjeta ya no existe.");
+    if (err instanceof SinConexion) return mensaje("Sin conexión y sin copia guardada de esta tarjeta.", true);
+    return mensaje("No se pudo cargar la tarjeta.", true);
+  }
+
+  // --- Ciclo de vida: se sale de la vista con cualquier cambio de ruta ---
+
+  function alCambiarTarjeta(e) {
+    if (!vista.isConnected) return salir();
+    if (card && e.detail?.id === id) aplicar(e.detail);
+  }
+  function alCambiarRuta() {
+    if (!vista.isConnected) salir();
+  }
+  function alCambiarVisibilidad() {
+    if (!vista.isConnected) return salir();
+    // Al irse (p. ej. a WhatsApp) lo escrito se guarda ya: iOS puede suspender la página.
+    if (document.hidden) return pie?.ahora();
+    // Al volver: si la app se bloqueó ya no hay sesión y no se pide nada.
+    if (!card || (!soloLectura && !obtener())) return;
+    cargar();
+    if (precarga?.fallo) iniciarPrecarga();
+  }
+  function alOcultarPagina() {
+    pie?.ahora();
+  }
+  function salir() {
+    if (!vivo) return;
+    vivo = false;
+    turno++;
+    pie?.ahora(); // sin perder lo escrito: lo que falte se manda ya
+    pie?.soltar();
+    globalThis.removeEventListener("chasep:tarjeta", alCambiarTarjeta);
+    globalThis.removeEventListener("hashchange", alCambiarRuta);
+    globalThis.removeEventListener("pagehide", alOcultarPagina);
+    document.removeEventListener("visibilitychange", alCambiarVisibilidad);
+  }
+  globalThis.addEventListener("chasep:tarjeta", alCambiarTarjeta);
+  globalThis.addEventListener("hashchange", alCambiarRuta);
+  globalThis.addEventListener("pagehide", alOcultarPagina);
+  document.addEventListener("visibilitychange", alCambiarVisibilidad);
+
+  cargar();
+  return vista;
+}
