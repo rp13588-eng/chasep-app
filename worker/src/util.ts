@@ -32,5 +32,16 @@ export function nfc(s: string): string {
 
 /** Para búsquedas: NFD, sin diacríticos y en minúsculas. */
 export function plegar(s: string): string {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+/** Content-Disposition con fallback ASCII (filename) y nombre real en UTF-8 (filename*). */
+export function disposicion(nombre: string, modo: "inline" | "attachment"): string {
+  const ascii = nombre
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\x20-\x7e]/g, "_")
+    .replace(/["\\]/g, "_");
+  const utf8 = encodeURIComponent(nombre).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  return `${modo}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
 }

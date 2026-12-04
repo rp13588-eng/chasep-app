@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import { env } from "cloudflare:workers";
+import { conToken, pedir, subirArchivo } from "./ayudas";
+import { sha256Hex } from "../src/util";
+
+const NOMBRE_ACENTOS = "Radiografía (dashboard, contraste).pdf";
+
+async function shaDe(texto: string): Promise<string> {
+  return sha256Hex(texto);
+}
+
+function put(sha: string, cuerpo: string | Uint8Array, mime = "text/plain", headers: Record<string, string> = conToken()) {
+  const largo = typeof cuerpo === "string" ? new TextEncoder().encode(cuerpo).byteLength : cuerpo.byteLength;
+  return pedir(`/ingest/archivos/${sha}`, {
+    method: "PUT",
+    headers: { ...headers, "Content-Type": mime, "Content-Length": String(largo) },
+    body: cuerpo,
+  });
+}
+
+/** Inserta una tarjeta con un archivo y devuelve el token de su URL. */
+async function tarjetaConArchivo(id: string, nombre: string, sha: string, mime: string, bytes: number): Promise<string> {
+  const token = `tok-${id}`;
+  const ahora = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO cards (id, tipo, titulo, fecha, generado, estado, creado, actualizado) VALUES (?, 'otros', 't', ?, ?, 'por_reenviar', ?, ?)",
+    ).bind(id, ahora, ahora, ahora, ahora),
+    env.DB.prepare(
+      "INSERT INTO card_archivos (card_id, nombre, sha256, mime, bytes, r2_key, token_url, orden) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
+    ).bind(id, nombre, sha, mime, bytes, `archivos/${sha}`, token),
+  ]);
+  return token;
+}
+
+describe("archivos", () => {
+  it("PUT con sha correcto guarda y HEAD responde 200", async () => {
+    const sha = await shaDe("hola uno");
+    const r = await put(sha, "hola uno");
+    expect(r.status).toBe(201);
+    const h = await pedir(`/ingest/archivos/${sha}`, { method: "HEAD", headers: conToken() });
+    expect(h.status).toBe(200);
+  });
+
+  it("PUT repetido responde 200 con existe:true", async () => {
+    const sha = await shaDe("hola dos");
+    expect((await put(sha, "hola dos")).status).toBe(201);
+    const r = await put(sha, "hola dos");
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ existe: true });
+  });
+
+  it("PUT con sha que no coincide responde 422 y no guarda", async () => {
+    const sha = await shaDe("lo que dice ser");
+    const r = await put(sha, "otra cosa distinta");
+    expect(r.status).toBe(422);
+    const h = await pedir(`/ingest/archivos/${sha}`, { method: "HEAD", headers: conToken() });
+    expect(h.status).toBe(404);
+  });
+
+  it("PUT y HEAD sin token responden 401", async () => {
+    const sha = await shaDe("sin token");
+    expect((await put(sha, "sin token", "text/plain", {})).status).toBe(401);
+    expect((await pedir(`/ingest/archivos/${sha}`, { method: "HEAD" })).status).toBe(401);
+    const mal = { Authorization: "Bearer otro" };
+    expect((await put(sha, "sin token", "text/plain", mal)).status).toBe(401);
+  });
+
+  it("PUT de 9 MB funciona", async () => {
+    const datos = new Uint8Array(9 * 1024 * 1024);
+    for (let i = 0; i < datos.length; i += 4096) datos[i] = (i / 4096) % 251;
+    const sha = await sha256Hex(datos.slice().buffer);
+    const r = await put(sha, datos, "application/pdf");
+    expect(r.status).toBe(201);
+    const h = await pedir(`/ingest/archivos/${sha}`, { method: "HEAD", headers: conToken() });
+    expect(h.status).toBe(200);
+  });
+
+  it("GET /f/:token sirve el archivo con su Content-Type y CORS", async () => {
+    const sha = await subirArchivo("contenido de prueba", "text/plain");
+    const token = await tarjetaConArchivo("c-sirve", "nota.txt", sha, "text/plain", 19);
+    const r = await pedir(`/f/${token}`, { headers: { Origin: "https://rp13588-eng.github.io" } });
+    expect(r.status).toBe(200);
+    expect(await r.text()).toBe("contenido de prueba");
+    expect(r.headers.get("Content-Type")).toBe("text/plain");
+    expect(r.headers.get("Access-Control-Allow-Origin")).toBe("https://rp13588-eng.github.io");
+    expect(r.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
+    expect(r.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
+  it("Content-Disposition con acentos y paréntesis", async () => {
+    const sha = await subirArchivo("pdf falso", "application/pdf");
+    const token = await tarjetaConArchivo("c-acentos", NOMBRE_ACENTOS, sha, "application/pdf", 9);
+    const r = await pedir(`/f/${token}`);
+    expect(r.headers.get("Content-Disposition")).toBe(
+      `inline; filename="Radiografia (dashboard, contraste).pdf"; filename*=UTF-8''Radiograf%C3%ADa%20%28dashboard%2C%20contraste%29.pdf`,
+    );
+  });
+
+  it("?descargar=1 usa attachment", async () => {
+    const sha = await subirArchivo("pdf falso 2", "application/pdf");
+    const token = await tarjetaConArchivo("c-descarga", "informe.pdf", sha, "application/pdf", 11);
+    const r = await pedir(`/f/${token}?descargar=1`);
+    expect(r.headers.get("Content-Disposition")).toMatch(/^attachment; filename="informe\.pdf"/);
+  });
+
+  it("un HTML se sirve con Content-Security-Policy: sandbox allow-scripts allow-popups", async () => {
+    const sha = await subirArchivo("<h1>hola</h1>", "text/html");
+    const token = await tarjetaConArchivo("c-html", "tablero.html", sha, "text/html", 13);
+    const r = await pedir(`/f/${token}`);
+    expect(r.headers.get("Content-Security-Policy")).toBe("sandbox allow-scripts allow-popups");
+  });
+
+  it("GET /f/ con token desconocido responde 404", async () => {
+    const r = await pedir("/f/no-existe");
+    expect(r.status).toBe(404);
+  });
+});
