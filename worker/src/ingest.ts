@@ -95,15 +95,16 @@ type Entrada = {
   reemplaza: string[];
 };
 
-/** Lo que ya hay en D1 de una tarjeta que se actualiza. */
+/**
+ * Lo que ya hay en D1 de una tarjeta que se actualiza. Solo sirve para decidir (201/200, tipo,
+ * visto_en, búsqueda): el lote nunca reescribe con estos valores lo que la app pudo cambiar.
+ */
 type Previa = {
   tipo: string;
   pie: string;
   pie_editado: number;
   texto_extra: string | null;
-  miniatura_sha: string | null;
-  miniatura_token: string | null;
-  archivos: { nombre: string; sha256: string; token_url: string }[];
+  shas: string[];
   destinos: string[];
 };
 
@@ -191,16 +192,15 @@ async function faltantes(db: D1Database, shas: string[]): Promise<string[]> {
 async function leerPrevia(db: D1Database, id: string): Promise<Previa | null> {
   const fila = await db
     .prepare(
-      `SELECT tipo, pie, pie_editado, texto_extra, miniatura_sha, miniatura_token,
-         (SELECT json_group_array(json_object('nombre', nombre, 'sha256', sha256, 'token_url', token_url))
-            FROM card_archivos WHERE card_id = cards.id) AS archivos,
+      `SELECT tipo, pie, pie_editado, texto_extra,
+         (SELECT json_group_array(sha256) FROM card_archivos WHERE card_id = cards.id) AS shas,
          (SELECT json_group_array(destino) FROM card_destinos WHERE card_id = cards.id) AS destinos
        FROM cards WHERE id = ?`,
     )
     .bind(id)
-    .first<Omit<Previa, "archivos" | "destinos"> & { archivos: string; destinos: string }>();
+    .first<Omit<Previa, "shas" | "destinos"> & { shas: string; destinos: string }>();
   if (!fila) return null;
-  return { ...fila, archivos: JSON.parse(fila.archivos), destinos: JSON.parse(fila.destinos) };
+  return { ...fila, shas: JSON.parse(fila.shas), destinos: JSON.parse(fila.destinos) };
 }
 
 /**
@@ -221,9 +221,13 @@ export function recalcularEstado(db: D1Database, id: string): D1PreparedStatemen
     .bind(id);
 }
 
-const conjuntoSha = (lista: { sha256: string }[]) => [...new Set(lista.map((a) => a.sha256))].sort().join(",");
+const conjuntoSha = (shas: string[]) => [...new Set(shas)].sort().join(",");
 
-/** Todas las escrituras de un POST /ingest, para un solo DB.batch: de 4 a 7 sentencias. */
+/**
+ * Todas las escrituras de un POST /ingest, para un solo DB.batch: de 4 a 7 sentencias. Lo que la
+ * app puede cambiar entre las lecturas y el lote (pie editado, ✓, filas que siguen) se decide en
+ * SQL al escribir, nunca con valores leídos antes.
+ */
 function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | null, ahora: string): D1PreparedStatement[] {
   // El tipo no cambia al actualizar; uno desconocido se guarda como "otros".
   const tipo = tipos.find((t) => t.id === (previa?.tipo ?? e.tipo)) ?? tipos.find((t) => t.id === "otros");
@@ -233,15 +237,11 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
   let destinos = e.destinos ?? (previa ? null : tipo.destinos);
   if (destinos?.length === 0 && !tipo.solo_lectura) destinos = [SIN_DESTINOS];
 
-  // La fila con el mismo nombre y el mismo SHA conserva su token; lo que cambió lleva uno nuevo.
-  const tokens = new Map(previa?.archivos.map((a) => [a.sha256 + a.nombre, a.token_url]));
-  const filas = e.archivos.map((a) => ({ ...a, token: tokens.get(a.sha256 + a.nombre) ?? tokenAleatorio() }));
-  const miniaturaToken =
-    e.miniatura === null ? null
-    : e.miniatura === previa?.miniatura_sha && previa.miniatura_token ? previa.miniatura_token
-    : tokenAleatorio();
+  // Cada archivo lleva un token nuevo; solo lo usan las filas que se insertan.
+  const filas = JSON.stringify(e.archivos.map((a) => ({ ...a, token: tokenAleatorio() })));
+  const miniaturaToken = e.miniatura === null ? null : tokenAleatorio();
 
-  // Al actualizar, el pie solo cambia si no está editado y el payload trae uno.
+  // Para la búsqueda. En la base, el pie se decide en SQL (abajo), con el pie_editado del momento.
   const pie = previa
     ? (previa.pie_editado === 0 && e.pie !== null ? e.pie : previa.pie)
     : (e.pie ?? renderizarPie(tipo.pie, e.variables));
@@ -255,18 +255,30 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
 
   const lote: D1PreparedStatement[] = [];
   if (previa) {
-    const cambioSha = conjuntoSha(previa.archivos) !== conjuntoSha(e.archivos);
+    const cambioSha = conjuntoSha(previa.shas) !== conjuntoSha(e.archivos.map((a) => a.sha256));
     lote.push(
       db
         .prepare(
-          `UPDATE cards SET titulo = ?, fecha = ?, kpi = ?, link = ?, texto_extra = ?, confirmacion = ?,
-             miniatura_sha = ?, miniatura_token = ?, pie = ?, busqueda = ?, actualizado = ?,
-             visto_en = CASE WHEN ? = 1 THEN NULL ELSE visto_en END
-           WHERE id = ?`,
+          `UPDATE cards SET titulo = ?2, fecha = ?3, kpi = ?4, link = ?5, texto_extra = COALESCE(?6, texto_extra),
+             confirmacion = ?7,
+             miniatura_token = CASE WHEN miniatura_sha IS ?8 AND miniatura_token IS NOT NULL THEN miniatura_token ELSE ?9 END,
+             miniatura_sha = ?8,
+             pie = CASE WHEN pie_editado = 0 THEN COALESCE(?10, pie) ELSE pie END,
+             busqueda = ?11, actualizado = ?12,
+             visto_en = CASE WHEN ?13 = 1 THEN NULL ELSE visto_en END
+           WHERE id = ?1`,
         )
-        .bind(e.titulo, e.fecha, e.kpi, e.link, textoExtra, e.confirmacion ? 1 : 0, e.miniatura, miniaturaToken,
-          pie, busqueda, ahora, cambioSha ? 1 : 0, e.id),
-      db.prepare("DELETE FROM card_archivos WHERE card_id = ?").bind(e.id),
+        .bind(e.id, e.titulo, e.fecha, e.kpi, e.link, e.texto_extra, e.confirmacion ? 1 : 0, e.miniatura, miniaturaToken,
+          e.pie, busqueda, ahora, cambioSha ? 1 : 0),
+      // Se borra solo lo que ya no viene igual (mismo nombre y mismo SHA); lo que sigue no se toca.
+      db
+        .prepare(
+          `DELETE FROM card_archivos WHERE card_id = ?1 AND NOT EXISTS (
+             SELECT 1 FROM json_each(?2) AS j
+             WHERE json_extract(j.value, '$.nombre') = card_archivos.nombre
+               AND json_extract(j.value, '$.sha256') = card_archivos.sha256)`,
+        )
+        .bind(e.id, filas),
     );
   } else {
     lote.push(
@@ -281,6 +293,7 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
           busqueda, ahora, ahora),
     );
   }
+  // Las filas que siguen conservan su SHA, su r2_key y su token_url; del payload solo toman orden, mime y bytes.
   lote.push(
     db
       .prepare(
@@ -288,12 +301,14 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
          SELECT ?1, json_extract(value, '$.nombre'), json_extract(value, '$.sha256'), json_extract(value, '$.mime'),
                 json_extract(value, '$.bytes'), 'archivos/' || json_extract(value, '$.sha256'),
                 json_extract(value, '$.token'), key
-         FROM json_each(?2)`,
+         FROM json_each(?2) WHERE true
+         ON CONFLICT (card_id, nombre) DO UPDATE SET mime = excluded.mime, bytes = excluded.bytes, orden = excluded.orden`,
       )
-      .bind(e.id, JSON.stringify(filas)),
+      .bind(e.id, filas),
   );
   if (destinos) {
-    // Se quitan los que ya no vienen; los que siguen conservan su ✓ y toman el orden nuevo.
+    // Se quitan los que ya no vienen y entran los nuevos. A los que siguen el lote solo les cambia
+    // el orden (del payload): su ✓ nunca se reescribe, así sobrevive un PATCH que llegue en medio.
     if (previa) {
       lote.push(
         db

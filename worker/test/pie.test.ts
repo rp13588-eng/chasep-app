@@ -15,4 +15,10 @@ describe("renderizarPie", () => {
   it("un valor que trae <...> no borra su línea", () => {
     expect(renderizarPie("<nombre>", { nombre: "Corte <final>.pdf" })).toBe("Corte <final>.pdf");
   });
+
+  it("una sola pasada: un valor que trae otra <clave> no se vuelve a sustituir", () => {
+    expect(renderizarPie("<nombre> · <fecha>", { nombre: "Corte <fecha>.pdf", fecha: "1 dic 2026" })).toBe(
+      "Corte <fecha>.pdf · 1 dic 2026",
+    );
+  });
 });

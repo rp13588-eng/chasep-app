@@ -362,6 +362,30 @@ describe("POST /ingest", () => {
     expect(await destinos("fusion")).toEqual(esperado);
   });
 
+  it("lo que se escribe entre las lecturas y el batch no se pierde", async () => {
+    const pdf = await archivo("informe.pdf", "informe que no cambia");
+    await ingestar({ id: "carrera", tipo: "hycite", archivos: [pdf], pie: "Pie del watcher" });
+    const real = env.DB.batch.bind(env.DB);
+    // Justo antes del lote: un PATCH de la app (pie editado y ✓) y un cambio en la fila del archivo que sigue.
+    const espia = vi.spyOn(env.DB, "batch").mockImplementationOnce(async (sentencias: D1PreparedStatement[]) => {
+      await real([
+        env.DB.prepare("UPDATE cards SET pie = 'Pie del usuario', pie_editado = 1 WHERE id = 'carrera'"),
+        env.DB.prepare("UPDATE card_destinos SET marcado_en = ?, marcado_por = 'app' WHERE card_id = 'carrera'").bind(MARCA),
+        env.DB.prepare("UPDATE card_archivos SET token_url = 'token-escrito-en-medio' WHERE card_id = 'carrera'"),
+      ]);
+      return real(sentencias);
+    });
+    try {
+      const entrada = { id: "carrera", tipo: "hycite", archivos: [pdf], pie: "Pie nuevo del watcher", destinos: ["Reporte HyCite"] };
+      expect((await ingestar(entrada)).status).toBe(200);
+    } finally {
+      espia.mockRestore();
+    }
+    expect.soft(await card("carrera")).toMatchObject({ pie: "Pie del usuario", pie_editado: 1, estado: "reenviada" });
+    expect.soft(await destinos("carrera")).toEqual([{ destino: "Reporte HyCite", marcado_en: MARCA, marcado_por: "app" }]);
+    expect.soft((await archivos("carrera"))[0].token_url).toBe("token-escrito-en-medio");
+  });
+
   it("al actualizar se reemplazan los campos del envío, salvo un texto aparte null", async () => {
     const mini1 = await subirArchivo("miniatura 1", "image/png");
     const mini2 = await subirArchivo("miniatura 2", "image/png");
