@@ -92,3 +92,17 @@ test("mismoPie: compara en NFC, como lo guarda el Worker", () => {
   assert.equal(mismoPie("Corte", "Corte "), false);
   assert.equal(mismoPie(null, ""), true);
 });
+
+test("textosMarca: la fila sin grupo ya reenviada dice «Reenviado» y su pregunta se lee bien", async () => {
+  const { textosMarca } = await import("../../app/js/logica.js");
+  assert.deepEqual(textosMarca(SIN_DESTINO, "Hoy 18:38"), {
+    nombre: "Reenviado",
+    etiqueta: "Reenviado, Hoy 18:38. Quitar la marca",
+    pregunta: "¿Quitar la marca de este envío? Volverá a quedar por reenviar.",
+  });
+  assert.deepEqual(textosMarca("Grupo Norte", "Ayer 21:43"), {
+    nombre: "Grupo Norte",
+    etiqueta: "Reenviado a Grupo Norte, Ayer 21:43. Quitar la marca",
+    pregunta: "¿Quitar la marca de Grupo Norte? Volverá a quedar por reenviar.",
+  });
+});

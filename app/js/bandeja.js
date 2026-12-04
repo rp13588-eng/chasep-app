@@ -6,14 +6,16 @@ import { analizar, ir, irABuscar } from "./rutas.js";
 import { obtener } from "./sesion.js";
 import {
   diaCDMX, mensajeFiltro, resumenArchivos, textoFecha, tarjetaPanel, textoEncabezado, pieTarjeta, textoDestinos, nombreTipo,
-  partirKpi, textoAvisos, limiteRecarga, precargaTras, accionReenviar, controlPintado, panelYaMarcado, textoErrorCarga,
+  partirKpi, textosFilaAvisos, limiteRecarga, precargaTras, accionReenviar, controlPintado, panelYaMarcado, textoErrorCarga,
+  TEXTO_FALTA_MARCA,
 } from "./logica.js";
 import { h, icono } from "./ui.js";
-import { precargar, reenviar, respaldo, copiarPie, envioEnCurso } from "./reenviar.js";
+import { precargar, reenviar, respaldo, copiarPie, envioEnCurso, guardarMarcaPendiente, marcaPendiente } from "./reenviar.js";
 import { listaPorDia, botonCargarMas, mensajePanel, miniatura, rutaTarjeta, TRAZOS_LISTA } from "./lista.js";
 
 const CLAVE_VISTA = "chasep.vista";
 const RECARGA_MS = 60000;
+const FALLO = Symbol("fallo"); // la petición de avisos falló: no es lo mismo que "no hay avisos"
 const FILTROS = [
   { id: "todo", etiqueta: "Todo" },
   { id: "por_reenviar", etiqueta: "Por reenviar" },
@@ -47,6 +49,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   let siguiente = null;
   let porReenviar = null;
   let avisos = null; // { n, hayMas, ultimo }
+  let avisosFallo = false; // la última petición de avisos falló (la fila nunca dice "Sin avisos" por eso)
   let panelExtra = null; // la por_reenviar más reciente cuando no vino en la primera página
   let tipos = null;
   let cargando = true;
@@ -96,14 +99,18 @@ export function vistaBandeja({ soloLectura = false } = {}) {
         : `/cards?vista=bandeja&filtro=${f}&limite=${limiteRecarga(cards.length)}`;
       const [r, av, config] = await Promise.all([
         pedir(ruta),
-        extras ? pedir("/cards?vista=bandeja&filtro=avisos&limite=100").catch(() => null) : null,
+        extras ? pedir("/cards?vista=bandeja&filtro=avisos&limite=100").catch(() => FALLO) : null,
         tipos ? null : pedir("/config").catch(() => null),
       ]);
       if (t !== turno) return;
       cards = mas ? cards.concat(r.cards) : r.cards;
       siguiente = r.siguiente;
       porReenviar = r.por_reenviar;
-      if (av) avisos = { n: av.cards.length, hayMas: Boolean(av.siguiente), ultimo: av.cards[0] ?? null };
+      if (av === FALLO) avisosFallo = true;
+      else if (av) {
+        avisos = { n: av.cards.length, hayMas: Boolean(av.siguiente), ultimo: av.cards[0] ?? null };
+        avisosFallo = false;
+      }
       if (config?.tipos) tipos = config.tipos;
       // La por_reenviar más reciente puede estar más allá de lo cargado ("Cargar más" la conserva).
       if (!mas) panelExtra = null;
@@ -118,10 +125,12 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     } catch (err) {
       if (t !== turno) return;
       error = err;
+      if (extras) avisosFallo = true; // tampoco se sabe de los avisos
     }
     cargando = false;
     cargandoMas = false;
-    const nueva = JSON.stringify([diaCDMX(new Date()), filtro, modo, cards, siguiente, porReenviar, avisos, panelExtra, tipos, error?.name, reintentos]);
+    const nueva = JSON.stringify([diaCDMX(new Date()), filtro, modo, cards, siguiente, porReenviar, avisos, avisosFallo, panelExtra,
+      tipos, error?.name, reintentos]);
     if (pintado.alTerminar(nueva)) pintar();
     const p = panelActual();
     if (p && !error) cargarDetallePanel(p.id, t);
@@ -164,22 +173,31 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   /** ¿Va en camino la marca del destino al que comparte el panel? (solo con un destino se comparte directo) */
   // También cuenta la marca ya guardada: el detalle nuevo llega antes de que la recarga repinte la tarjeta.
   const enEnvio = (c) => panelYaMarcado(detallePanel, c) || (c.destinos.length === 1 && envioEnCurso(c.id, c.destinos[0].destino));
+  /** ¿Ya se compartió el envío del panel y falta guardar su marca? Entonces el botón solo hace el PATCH. */
+  const faltaMarca = (c) => c.destinos.length === 1 && !c.destinos[0].marcado_en && marcaPendiente(c.id, c.destinos[0].destino);
 
   function actualizarBotones() {
     if (!botonesPanel) return;
     const { card: c, reenviar: br, etiqueta, copiar } = botonesPanel;
     copiar.disabled = !(detallePanel?.id === c.id && !detallePanel.fallo);
-    if (soloLectura) return;
+    const falta = faltaMarca(c);
+    // Sin sesión no se guarda nada: el botón sigue apagado, pero dice que el envío ya salió.
+    if (soloLectura) {
+      if (falta) etiqueta.textContent = TEXTO_FALTA_MARCA;
+      return;
+    }
     const esperar = accionPanel(c) === "esperar";
     // Con la marca en camino la tarjeta aún dice "por reenviar": el botón se ve ocupado y no abre otra hoja.
     const enviando = enEnvio(c);
-    br.disabled = esperar || enviando;
-    etiqueta.textContent = enviando ? "Guardando marca…" : esperar ? "Preparando archivos…" : "Reenviar";
+    br.disabled = (esperar && !falta) || enviando;
+    etiqueta.textContent = enviando ? "Guardando marca…" : falta ? TEXTO_FALTA_MARCA : esperar ? "Preparando archivos…" : "Reenviar";
   }
 
   function tocarReenviar() {
     const c = botonesPanel?.card;
     if (!c || soloLectura || enEnvio(c)) return;
+    // Ya se compartió: solo se guarda la marca, sin abrir otra hoja.
+    if (faltaMarca(c)) return guardarMarcaPendiente(c.id, c.destinos[0].destino);
     const accion = accionPanel(c);
     // Con varios destinos (o sin detalle) se reenvía desde el detalle, destino por destino.
     if (accion === "detalle") return ir(rutaTarjeta(c.id));
@@ -237,11 +255,12 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   }
 
   function filaAvisos() {
+    const textos = textosFilaAvisos(avisos, avisosFallo);
     return h("button", { class: "fila-avisos", type: "button", onclick: () => elegirFiltro("avisos") },
       h("span", { class: "fila-avisos-icono", "aria-hidden": "true" }, icono(TRAZOS.campana, 18)),
       h("span", { class: "fila-avisos-textos" },
-        h("span", { class: "fila-avisos-titulo" }, avisos ? textoAvisos(avisos.n, avisos.hayMas) : "Avisos para mí"),
-        h("span", { class: "fila-avisos-ultimo" }, avisos?.ultimo?.titulo ?? mensajeFiltro("avisos"))),
+        h("span", { class: "fila-avisos-titulo" }, textos.titulo),
+        h("span", { class: "fila-avisos-ultimo" }, textos.ultimo)),
       icono(TRAZOS.flecha, 18));
   }
 

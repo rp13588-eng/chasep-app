@@ -10,6 +10,7 @@ import { vistaBandeja } from "./bandeja.js";
 import { vistaDetalle } from "./detalle.js";
 import { vistaHistorial } from "./historial.js";
 import { vistaAjustes } from "./ajustes.js";
+import { reintentarMarcas, vigilarMarcasPendientes } from "./reenviar.js";
 
 const PESTANAS = [
   { ruta: "bandeja", etiqueta: "Bandeja", trazos: ["M3 13l3-8h12l3 8", "M3 13v6h18v-6h-5l-2 3h-4l-2-3z"] },
@@ -49,6 +50,7 @@ function dibujarBarra(ruta) {
 
 function entrar() {
   fijarSoloLectura(false);
+  reintentarMarcas(); // al desbloquear ya hay sesión: las marcas que quedaron pendientes se guardan
   ir("#/bandeja");
 }
 
@@ -139,6 +141,10 @@ document.addEventListener("visibilitychange", () => {
 });
 
 iniciar(mostrar);
+
+// Marcas ✓ que no se guardaron al compartir: se reintentan al volver la red, al volver a la app y ahora.
+vigilarMarcasPendientes();
+reintentarMarcas();
 
 // Una sesión que quedó guardada puede haber vencido: si el Worker responde 401, `pedir` bloquea la app.
 if (obtener() && !enLocal) pedir("/salud-sesion").catch(() => {});

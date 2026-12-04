@@ -255,7 +255,8 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
 .fila-lado { align-self: flex-start; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding-top: 4px; }
 .fila-hora { font-size: 12px; color: var(--plata); }
 .fila-lado .punto { width: 10px; height: 10px; border-radius: 5px; }
-.fila.roja .punto { background: var(--rojo); }
+.fila.roja .fila-lado .punto { background: var(--rojo); }
+.fila-arriba { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .verde { display: flex; color: var(--verde); }
 
 .boton-mas {
@@ -346,6 +347,10 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
   border: 1px solid var(--verde); border-radius: 12px; background: var(--panel); color: var(--verde); font-size: 13px; font-weight: 700;
 }
 .boton-marca:disabled { opacity: 0.55; cursor: default; }
+/* Ya se compartió y falta guardar la marca ✓: "Guardar marca" solo hace el PATCH */
+.destino-textos { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.destino-estado { font-size: 13px; font-weight: 600; color: var(--plata); }
+.boton-chico:disabled { opacity: 0.55; cursor: default; }
 .confirmar { flex-direction: column; align-items: stretch; }
 .confirmar-texto { margin: 0; font-size: 14px; font-weight: 600; color: var(--navy); }
 .confirmar-botones { display: flex; gap: 8px; }

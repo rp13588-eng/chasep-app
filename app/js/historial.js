@@ -8,11 +8,16 @@ import { listaPorDia, botonCargarMas, mensajePanel } from "./lista.js";
 
 const ESPERA_TEXTO_MS = 350; // lo que se espera tras la última letra antes de buscar
 
+// Lo último del Historial: app.js arma la vista en cada visita, y al abrir una tarjeta y volver sigue donde se
+// dejó (filtros y páginas cargadas). Vive lo que la página. { filtros, consulta, cards, siguiente, tipos }
+let memoria = null;
+
 /** Historial no modifica nada, así que la vista no cambia en solo lectura. */
 export function vistaHistorial() {
   let tipos = null;
   let cards = [];
   let siguiente = null;
+  let consulta = null; // los filtros de la búsqueda que trajo `cards` y `siguiente`: "Cargar más" sigue esa
   let cargando = true;
   let cargandoMas = false;
   let error = null; // error de la primera página
@@ -49,6 +54,7 @@ export function vistaHistorial() {
 
   function programar() {
     clearTimeout(espera);
+    recordarFiltros(); // si se sale antes de que busque, al volver sigue lo escrito
     espera = setTimeout(() => { if (vista.isConnected) buscar(); }, ESPERA_TEXTO_MS);
   }
 
@@ -61,22 +67,29 @@ export function vistaHistorial() {
     campoTipo.value = [...campoTipo.options].some((o) => o.value === actual) ? actual : "todos";
   }
 
-  /** Primera página con los filtros de hoy (o la siguiente, con `mas`). Una búsqueda nueva descarta la anterior. */
+  /**
+   * Primera página con los filtros de hoy, o con `mas` la siguiente de la búsqueda que trajo el cursor (aunque
+   * ya se haya escrito otra cosa: esa sale a su tiempo y no se cancela). Una búsqueda nueva descarta la anterior.
+   */
   async function cargar({ mas = false } = {}) {
-    clearTimeout(espera);
     if (mas && (!siguiente || cargandoMas)) return;
-    const mensajeRango = errorRango(campoDesde.value, campoHasta.value);
-    errorFiltro.hidden = !mensajeRango;
-    errorFiltro.textContent = mensajeRango ?? "";
-    if (mensajeRango) {
-      turno++;
-      cards = [];
-      siguiente = null;
-      cargando = false;
-      cargandoMas = false;
-      error = null;
-      return pintar();
+    if (!mas) {
+      clearTimeout(espera);
+      const mensajeRango = errorRango(campoDesde.value, campoHasta.value);
+      errorFiltro.hidden = !mensajeRango;
+      errorFiltro.textContent = mensajeRango ?? "";
+      if (mensajeRango) {
+        turno++;
+        cards = [];
+        siguiente = null;
+        consulta = null;
+        cargando = false;
+        cargandoMas = false;
+        error = null;
+        return pintar();
+      }
     }
+    const pedida = mas ? consulta : filtros();
     const t = ++turno;
     if (mas) {
       cargandoMas = true;
@@ -93,14 +106,16 @@ export function vistaHistorial() {
     pintar();
     try {
       const [r, config] = await Promise.all([
-        pedir(consultaHistorial({ ...filtros(), cursor: mas ? siguiente : "" })),
+        pedir(consultaHistorial({ ...pedida, cursor: mas ? siguiente : "" })),
         tipos ? null : pedir("/config").catch(() => null),
       ]);
       if (t !== turno) return;
       cards = mas ? cards.concat(r.cards) : r.cards;
       siguiente = r.siguiente;
+      consulta = pedida;
       if (config?.tipos) ponerTipos(config.tipos);
       reintentos = 0;
+      recordar();
     } catch (err) {
       if (t !== turno) return;
       if (mas) errorMas = err;
@@ -117,7 +132,16 @@ export function vistaHistorial() {
 
   function buscar() {
     reintentos = 0;
+    recordarFiltros();
     cargar();
+  }
+
+  function recordar() {
+    memoria = { filtros: filtros(), consulta, cards, siguiente, tipos };
+  }
+
+  function recordarFiltros() {
+    memoria = { ...memoria, filtros: filtros() };
   }
 
   function reintentar() {
@@ -149,6 +173,18 @@ export function vistaHistorial() {
   const punteroFino = typeof matchMedia === "function" && matchMedia("(hover: hover) and (pointer: fine)").matches;
   if (debeEnfocarBusqueda({ pedido, punteroFino })) queueMicrotask(() => campoTexto.focus());
 
-  cargar();
+  // Al volver: los mismos filtros y, si son los de lo cargado, las mismas páginas sin volver a pedirlas.
+  if (memoria) {
+    if (memoria.tipos) ponerTipos(memoria.tipos);
+    campoTexto.value = memoria.filtros.q;
+    campoTipo.value = memoria.filtros.tipo;
+    campoDesde.value = memoria.filtros.desde;
+    campoHasta.value = memoria.filtros.hasta;
+  }
+  if (memoria?.consulta && consultaHistorial(memoria.consulta) === consultaHistorial(filtros())) {
+    ({ cards, siguiente, consulta } = memoria);
+    cargando = false;
+    pintar();
+  } else cargar();
   return vista;
 }

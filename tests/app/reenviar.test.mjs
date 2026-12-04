@@ -19,7 +19,16 @@ const nodo = (etiqueta) => Object.assign(new globalThis.Node(), {
   remove() { if (this.padre) this.padre.hijos = this.padre.hijos.filter((x) => x !== this); },
   click() { clics.push(this); },
 });
-globalThis.document = { querySelector: () => null, createElement: nodo, createTextNode: (t) => ({ t }), body: nodo("body") };
+// Los eventos del documento (visibilitychange) van aparte de los globales (online, chasep:*).
+const eventosDocumento = new EventTarget();
+globalThis.document = {
+  querySelector: () => null, createElement: nodo, createTextNode: (t) => ({ t }), body: nodo("body"), hidden: false,
+  addEventListener: eventosDocumento.addEventListener.bind(eventosDocumento),
+  removeEventListener: eventosDocumento.removeEventListener.bind(eventosDocumento),
+  dispatchEvent: eventosDocumento.dispatchEvent.bind(eventosDocumento),
+};
+const almacenLocal = new Map();
+globalThis.localStorage = { getItem: (k) => almacenLocal.get(k) ?? null, setItem: (k, v) => almacenLocal.set(k, String(v)), removeItem: (k) => almacenLocal.delete(k) };
 // El aviso de "✓ Marcado" también va a body: se cuentan solo las hojas de respaldo.
 const hojas = () => document.body.hijos.filter((n) => n.className === "hoja-respaldo");
 const hojasRespaldo = () => hojas().length;
@@ -27,6 +36,16 @@ const textoDe = (n) => n.textContent ?? n.t ?? (n.hijos ?? []).map(textoDe).join
 const buscar = (n, clase) => (n.className === clase ? n : (n.hijos ?? []).map((x) => buscar(x, clase)).find(Boolean));
 const ultimoAviso = () => textoDe(document.body.hijos.filter((n) => n.className === "aviso").at(-1) ?? {});
 const descargados = () => clics.filter((n) => n.attrs.download).map((n) => n.attrs.download);
+const compartidas = () => llamadas.filter((l) => l[0] === "share").length;
+const marcasPedidas = () => peticiones.filter((p) => p.metodo === "PATCH").length;
+const esperar = () => new Promise((r) => setImmediate(r));
+/** Ir a otra app y volver: `visibilitychange` oculto y luego visible. */
+function irYVolver() {
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+}
 // Cerrar la hoja de respaldo como al cambiar de pantalla.
 const cerrarHojas = () => globalThis.dispatchEvent(new Event("hashchange"));
 
@@ -319,4 +338,135 @@ test("envioEnCurso: es verdadero mientras viaja la marca y avisa con chasep:envi
   assert.equal(envioEnCurso("c1", "Grupo Norte"), false);
   assert.deepEqual(eventos, [true, false]);
   globalThis.removeEventListener("chasep:envio", oyente);
+});
+
+// --- Ola final de arreglos ---
+
+test("copiarPie: sin pie no copia nada y lo dice (en vez de «Pie copiado»)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { copiarPie } = await import("../../app/js/reenviar.js");
+  await copiarPie({ pie: "  " });
+  assert.deepEqual(llamadas, []);
+  assert.equal(ultimoAviso(), "No hay pie que copiar");
+  await copiarPie({ pie: "Pie del corte" });
+  assert.equal(ultimoAviso(), "Pie copiado");
+});
+
+test("marca pendiente: si el PATCH falla tras compartir queda guardada; «Guardar marca» no abre otra hoja; `online` la guarda y la borra", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar, marcaPendiente, guardarMarcaPendiente, reintentarMarcas, vigilarMarcasPendientes } =
+    await import("../../app/js/reenviar.js");
+  const guardadas = () => JSON.parse(localStorage.getItem("chasep.marcas-pendientes") ?? "[]");
+  let conSenal = false; // al volver de WhatsApp, sin señal
+  globalThis.fetch = async (url, op = {}) => {
+    peticiones.push({ url: String(url), metodo: op.method ?? "GET", cuerpo: op.body ? JSON.parse(op.body) : null });
+    if (!conSenal) throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify({ id: "c1", estado: "reenviada" }), { status: 200 });
+  };
+  vigilarMarcasPendientes();
+  const antes = hojasRespaldo();
+
+  await reenviar(card, "Grupo Norte", []);
+  assert.equal(compartidas(), 1);
+  assert.equal(marcasPedidas(), 1);
+  assert.equal(marcaPendiente("c1", "Grupo Norte"), true, "ya se mandó: falta guardar la marca");
+  assert.deepEqual(guardadas(), [{ id: "c1", destino: "Grupo Norte" }]);
+  assert.equal(reenviar(card, "Grupo Norte", []), null, "Reenviar no invita a mandarlo otra vez");
+
+  // «Guardar marca»: solo el PATCH, sin la hoja de compartir ni la de respaldo.
+  await guardarMarcaPendiente("c1", "Grupo Norte");
+  assert.equal(compartidas(), 1);
+  assert.equal(hojasRespaldo(), antes);
+  assert.equal(marcasPedidas(), 2);
+  assert.equal(marcaPendiente("c1", "Grupo Norte"), true, "sigue sin señal: sigue pendiente");
+
+  // En solo lectura (sin sesión) no se reintenta.
+  conSenal = true;
+  const sesion = sessionStorage.getItem("chasep.sesion");
+  sessionStorage.removeItem("chasep.sesion");
+  globalThis.dispatchEvent(new Event("online"));
+  await reintentarMarcas();
+  assert.equal(marcasPedidas(), 2);
+  sessionStorage.setItem("chasep.sesion", sesion);
+
+  // Vuelve la red: se guarda sola, se borra y las vistas reciben la tarjeta nueva.
+  let evento = null;
+  globalThis.addEventListener("chasep:tarjeta", (e) => { evento = e.detail; }, { once: true });
+  globalThis.dispatchEvent(new Event("online"));
+  await reintentarMarcas();
+  assert.equal(marcasPedidas(), 3);
+  assert.deepEqual(peticiones.at(-1).cuerpo, { destino: { nombre: "Grupo Norte", marcado: true } });
+  assert.equal(marcaPendiente("c1", "Grupo Norte"), false);
+  assert.deepEqual(guardadas(), []);
+  assert.equal(evento?.estado, "reenviada");
+});
+
+test("marca pendiente: también se reintenta al volver a la app", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar, marcaPendiente, reintentarMarcas, vigilarMarcasPendientes } = await import("../../app/js/reenviar.js");
+  let conSenal = false;
+  globalThis.fetch = async (url, op = {}) => {
+    peticiones.push({ url: String(url), metodo: op.method ?? "GET", cuerpo: op.body ? JSON.parse(op.body) : null });
+    if (!conSenal) return new Response(JSON.stringify({ error: "falla" }), { status: 503 });
+    return new Response(JSON.stringify({ id: "c1", estado: "reenviada" }), { status: 200 });
+  };
+  vigilarMarcasPendientes();
+  await reenviar(card, "Grupo Norte", []);
+  assert.equal(marcaPendiente("c1", "Grupo Norte"), true);
+  conSenal = true;
+  irYVolver();
+  await reintentarMarcas();
+  assert.equal(marcaPendiente("c1", "Grupo Norte"), false);
+});
+
+test("reenviar: una hoja que nunca termina suelta la guarda a los 60 s, sin abrir el respaldo mientras siga viva", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let cerrarPrimera = null;
+  preparar({
+    // iOS: la primera promesa de share nunca termina; mientras siga viva, otro share se rechaza.
+    compartir: () => (cerrarPrimera
+      ? Promise.reject(new DOMException("ya hay una hoja abierta", "InvalidStateError"))
+      : new Promise((_, rechazar) => { cerrarPrimera = () => rechazar(new DOMException("cerrada", "AbortError")); })),
+  });
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  const antes = hojasRespaldo();
+  const p1 = reenviar(card, "Grupo Norte", []);
+  assert.equal(reenviar(card, "Grupo Norte", []), null, "con la hoja abierta otro toque no hace nada");
+  t.mock.timers.tick(59999);
+  assert.equal(reenviar(card, "Grupo Norte", []), null);
+  t.mock.timers.tick(1);
+  // Ya suelta, Reenviar vuelve a responder; el navegador rechaza el share porque la primera sigue viva…
+  const p2 = reenviar(card, "Grupo Norte", []);
+  assert.notEqual(p2, null);
+  assert.equal(compartidas(), 2);
+  await p2;
+  // …y eso no abre el respaldo (sería otra hoja) ni marca.
+  assert.equal(hojasRespaldo(), antes);
+  assert.deepEqual(peticiones, []);
+  cerrarPrimera();
+  await p1;
+});
+
+test("reenviar: al volver a la app la guarda se suelta (tras 3 s) y lo que diga tarde la primera hoja no abre el respaldo", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let fallarPrimera = null;
+  preparar({
+    compartir: () => (fallarPrimera ? Promise.resolve() : new Promise((_, rechazar) => { fallarPrimera = rechazar; })),
+  });
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  const antes = hojasRespaldo();
+  const p1 = reenviar(card, "Grupo Norte", []);
+  irYVolver(); // se fue a otra app y volvió: la hoja no terminó
+  assert.equal(reenviar(card, "Grupo Norte", []), null, "justo al volver todavía no: la hoja suele terminar sola");
+  t.mock.timers.tick(3000);
+  const p2 = reenviar(card, "Grupo Norte", []);
+  assert.equal(compartidas(), 2);
+  await p2;
+  assert.equal(marcasPedidas(), 1, "la segunda sí se mandó: se marca");
+  fallarPrimera(new DOMException("no permitido", "NotAllowedError"));
+  await p1;
+  assert.equal(hojasRespaldo(), antes, "un fallo que llega tarde no abre el respaldo");
 });

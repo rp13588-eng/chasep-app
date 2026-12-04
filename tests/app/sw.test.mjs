@@ -60,8 +60,8 @@ class RequestSw extends Request {
   }
 }
 
-/** Carga sw.js en un contexto aislado y devuelve sus oyentes. */
-function cargarSw(codigo, { caches, red }) {
+/** Carga sw.js en un contexto aislado y devuelve sus oyentes. `globales`: lo que se quiera agregar (AbortSignal…). */
+function cargarSw(codigo, { caches, red, globales = {} }) {
   const oyentes = {};
   const self = {
     location: new URL(`${APP}/sw.js`),
@@ -71,6 +71,7 @@ function cargarSw(codigo, { caches, red }) {
   };
   const contexto = vm.createContext({
     self, caches, fetch: (...a) => red.f(...a), Request: RequestSw, Response, Headers, URL, Blob, DOMException, console,
+    ...globales,
   });
   vm.runInContext(codigo, contexto);
   return oyentes;
@@ -331,4 +332,69 @@ test("el shell precarga cada módulo de app/js (un módulo fuera de la lista no 
   const modulos = (await readdir(new URL("../../app/js/", import.meta.url))).filter((n) => n.endsWith(".js"));
   const faltan = modulos.filter((n) => !fuente.includes(`"js/${n}"`));
   assert.deepEqual(faltan, []);
+});
+
+// --- Ola final de arreglos ---
+
+test("sw: con mala señal la red primero se rinde antes que la página (api.js: 10 s) y contesta con la copia", async () => {
+  const { caches } = crearCaches();
+  const limites = [];
+  let vencer = null;
+  const AbortSignalFalso = {
+    timeout: (ms) => {
+      limites.push(ms);
+      const c = new AbortController();
+      vencer = () => c.abort(new DOMException("Tiempo agotado", "TimeoutError"));
+      return c.signal;
+    },
+  };
+  const red = { f: async () => json({ id: "c1", pie: "guardado" }) };
+  const oyentes = cargarSw(publicada, { caches, red, globales: { AbortSignal: AbortSignalFalso } });
+  const primera = pedirAlSw(oyentes, new Request(`${API}/cards/c1`));
+  await (await primera.respuesta).json();
+  await primera.terminar();
+
+  // La red ya no contesta (una barra de señal): solo la corta la señal.
+  red.f = (_req, op) => new Promise((_, rechazar) => {
+    op?.signal?.addEventListener("abort", () => rechazar(op.signal.reason));
+  });
+  const lenta = pedirAlSw(oyentes, new Request(`${API}/cards/c1`));
+  assert.ok(limites.at(-1) < 10000, `límite de la red primero: ${limites.at(-1)} ms`);
+  vencer();
+  assert.equal((await (await lenta.respuesta).json()).pie, "guardado");
+});
+
+test("sw: no guarda el Historial, las búsquedas ni las páginas siguientes (api-v1 no crece sin tope)", async () => {
+  const { caches, puts, almacen } = crearCaches();
+  const red = { f: async () => json({ cards: [], siguiente: null }) };
+  const oyentes = cargarSw(publicada, { caches, red });
+  const noSeGuardan = [
+    `${API}/cards?vista=historial&limite=30`,
+    `${API}/cards?vista=historial&limite=30&q=radiograf%C3%ADa`,
+    `${API}/cards?vista=bandeja&filtro=todo&limite=30&cursor=abc`,
+    `${API}/cards?vista=bandeja&filtro=todo&limite=30&q=budget`,
+  ];
+  const seGuardan = [
+    `${API}/cards?vista=bandeja&filtro=todo&limite=30`,
+    `${API}/cards?vista=bandeja&filtro=avisos&limite=100`,
+    `${API}/cards/c1`,
+    `${API}/config`,
+  ];
+  for (const u of [...noSeGuardan, ...seGuardan]) {
+    const p = pedirAlSw(oyentes, new Request(u));
+    assert.equal((await p.respuesta).status, 200, u);
+    await p.terminar();
+  }
+  assert.deepEqual(puts.map((p) => p.url), seGuardan);
+  // Sin red, una búsqueda no tiene copia (falla) y la bandeja sí.
+  red.f = sinRed;
+  await assert.rejects(pedirAlSw(oyentes, new Request(noSeGuardan[1])).respuesta);
+  assert.equal((await pedirAlSw(oyentes, new Request(seGuardan[0])).respuesta).status, 200);
+
+  // Lo que guardó una versión anterior se borra al activar la nueva.
+  await (await caches.open("api-v1")).put(new Request(noSeGuardan[0]), json({ cards: [] }));
+  const pendientes = [];
+  oyentes.activate({ waitUntil: (p) => pendientes.push(p) });
+  await Promise.all(pendientes);
+  assert.deepEqual([...almacen.get("api-v1").keys()], seGuardan);
 });

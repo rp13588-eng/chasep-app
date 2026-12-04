@@ -1,7 +1,8 @@
 // Reenviar: la hoja de compartir del sistema con los archivos ya precargados y el pie en el portapapeles.
 // Safari solo abre la hoja dentro del toque, así que `reenviar` no espera nada antes de `share`.
 // La app no envía nada: el usuario elige el chat en la hoja. Nunca links wa.me.
-import { pedir, SinConexion } from "./api.js";
+import { pedir, SinConexion, ErrorApi } from "./api.js";
+import { obtener } from "./sesion.js";
 import { clasificarErrorCompartir, SIN_DESTINO, textoRespaldo } from "./logica.js";
 import { h, aviso } from "./ui.js";
 
@@ -43,13 +44,41 @@ export function copiarTexto(texto) {
   }
 }
 
-/** "Copiar pie": copia y lo avisa. */
+/** "Copiar pie": copia y lo avisa. Sin pie no copia nada (diría "Pie copiado" sin haber nada). */
 export function copiarPie(card) {
+  if (!String(card.pie ?? "").trim()) {
+    aviso("No hay pie que copiar");
+    return Promise.resolve();
+  }
   return copiarTexto(card.pie).then((ok) => aviso(ok ? "Pie copiado" : "No se pudo copiar el pie"));
 }
 
 // Con la hoja de compartir abierta, un segundo `share` se rechaza (InvalidStateError) y caería en el respaldo.
-let compartiendo = false;
+// La guarda se suelta sola: una promesa de `share` que nunca termina (iOS) no deja Reenviar bloqueado.
+const SUELTA_MS = 60000;
+const GRACIA_VUELTA_MS = 3000; // al volver a la app, la hoja suele terminar sola en ese momento
+let compartiendo = null; // la guarda de la hoja abierta: { soltar }
+let hojasVivas = 0; // `share` que no han terminado, también las de una guarda ya suelta
+
+/** La guarda de una hoja: se suelta al terminar `share`, a los 60 s o 3 s después de volver a la app. */
+function abrirGuarda() {
+  const doc = globalThis.document;
+  let gracia = null;
+  const guarda = { soltar };
+  const reloj = setTimeout(soltar, SUELTA_MS);
+  function alVolver() {
+    if (!doc.hidden && gracia === null) gracia = setTimeout(soltar, GRACIA_VUELTA_MS);
+  }
+  function soltar() {
+    clearTimeout(reloj);
+    clearTimeout(gracia);
+    doc?.removeEventListener?.("visibilitychange", alVolver);
+    if (compartiendo === guarda) compartiendo = null;
+  }
+  doc?.addEventListener?.("visibilitychange", alVolver);
+  compartiendo = guarda;
+  return guarda;
+}
 // Ya enviado y con la marca en camino ("id\ndestino"): la fila aún dice Reenviar y otro toque lo mandaría dos veces.
 const marcandoEnvio = new Set();
 const claveEnvio = (id, destino) => `${id}\n${destino}`;
@@ -66,39 +95,140 @@ function cambiarEnvio(envio, enCurso) {
   globalThis.dispatchEvent(new Event("chasep:envio"));
 }
 
-/** Se llama dentro del toque, con los archivos de `precargar` ya listos. Un doble toque se ignora. */
+/**
+ * Se llama dentro del toque, con los archivos de `precargar` ya listos. Un doble toque se ignora, y también un
+ * envío ya compartido cuya marca falta guardar (se guarda con `guardarMarcaPendiente`, sin otra hoja).
+ */
 export function reenviar(card, destino, archivos) {
   const envio = claveEnvio(card.id, destino);
-  if (compartiendo || marcandoEnvio.has(envio)) return null;
+  if (compartiendo || marcandoEnvio.has(envio) || marcaPendiente(card.id, destino)) return null;
   const copia = copiarTexto(card.pie); // no se espera
   const datos = archivos.length ? { files: archivos } : { text: card.pie };
   if (!navigator.canShare?.(datos)) return respaldo(card, destino, copia);
-  compartiendo = true;
+  const guarda = abrirGuarda();
+  const otraViva = hojasVivas > 0; // una hoja de antes que nunca terminó (su guarda ya se soltó)
+  hojasVivas++;
   let hoja;
   try {
     hoja = navigator.share(datos);
   } catch (e) {
     hoja = Promise.reject(e); // un navegador que lanza en vez de rechazar no deja Reenviar bloqueado
   }
-  const terminar = () => { compartiendo = false; };
   return hoja.then(() => {
-    terminar();
-    cambiarEnvio(envio, true);
-    return marcar(card.id, destino, true).finally(() => cambiarEnvio(envio, false));
-  }, (e) => { terminar(); return clasificarErrorCompartir(e) === "cancelado" ? null : respaldo(card, destino, copia); });
+    hojasVivas--;
+    guarda.soltar();
+    return marcarEnviado(card.id, destino); // también si terminó tarde: sí se mandó
+  }, (e) => {
+    hojasVivas--;
+    const tarde = compartiendo !== guarda; // la guarda ya se había soltado: no es la hoja del último toque
+    guarda.soltar();
+    if (clasificarErrorCompartir(e) === "cancelado") return null;
+    // La hoja anterior sigue abierta: no se abre otra (tampoco la de respaldo).
+    if (otraViva && e?.name === "InvalidStateError") return aviso("Ya hay una hoja de compartir abierta");
+    return tarde ? null : respaldo(card, destino, copia);
+  });
 }
 
 /** PATCH de la marca ✓ de un destino. Avisa a las vistas con `chasep:tarjeta` (detalle: la DetalleCard nueva). */
 export async function marcar(id, destino, marcado) {
+  const { detalle, error } = await pedirMarca(id, destino, marcado);
+  if (detalle) aviso(marcado ? "✓ Marcado como reenviado" : "Marca quitada");
+  else aviso(error instanceof SinConexion ? "Sin conexión: no se guardó la marca" : "No se pudo guardar la marca");
+  return detalle ?? null;
+}
+
+/** El PATCH y sus efectos, sin avisos: → { detalle } o { error }. Al guardar el ✓, el pendiente se borra. */
+async function pedirMarca(id, destino, marcado) {
   try {
     const detalle = await pedir(`/cards/${encodeURIComponent(id)}`, { metodo: "PATCH", cuerpo: { destino: { nombre: destino, marcado } } });
+    if (marcado) quitarPendiente(id, destino);
     globalThis.dispatchEvent(new CustomEvent("chasep:tarjeta", { detail: detalle }));
-    aviso(marcado ? "✓ Marcado como reenviado" : "Marca quitada");
-    return detalle;
-  } catch (err) {
-    aviso(err instanceof SinConexion ? "Sin conexión: no se guardó la marca" : "No se pudo guardar la marca");
-    return null;
+    return { detalle };
+  } catch (error) {
+    // La tarjeta ya no existe o ya no tiene ese destino: esa marca nunca se va a poder guardar.
+    if (marcado && error instanceof ErrorApi && (error.estado === 404 || error.estado === 400)) quitarPendiente(id, destino);
+    return { error };
   }
+}
+
+// --- Marcas pendientes: el envío ya salió, pero el PATCH no (sin señal al volver de WhatsApp, un 5xx, la sesión
+// vencida). Se guardan en localStorage (id y destino) y se reintentan al volver la red, al volver a la app y al
+// desbloquear. Sin sesión (solo lectura) no se reintenta: esperan a que la haya.
+
+const CLAVE_PENDIENTES = "chasep.marcas-pendientes";
+let pendientes = null; // [{ id, destino }], leído de localStorage la primera vez
+
+function listaPendientes() {
+  if (pendientes === null) {
+    pendientes = [];
+    try {
+      const guardadas = JSON.parse(globalThis.localStorage?.getItem(CLAVE_PENDIENTES) ?? "[]");
+      if (Array.isArray(guardadas)) pendientes = guardadas.filter((p) => typeof p?.id === "string" && typeof p?.destino === "string");
+    } catch { /* sin almacenamiento o dañado: se empieza sin pendientes */ }
+  }
+  return pendientes;
+}
+
+function guardarPendientes(lista) {
+  pendientes = lista;
+  try {
+    if (lista.length) globalThis.localStorage.setItem(CLAVE_PENDIENTES, JSON.stringify(lista));
+    else globalThis.localStorage.removeItem(CLAVE_PENDIENTES);
+  } catch { /* sin almacenamiento: dura lo que la página */ }
+}
+
+function quitarPendiente(id, destino) {
+  if (marcaPendiente(id, destino)) guardarPendientes(listaPendientes().filter((p) => p.id !== id || p.destino !== destino));
+}
+
+/** ¿Este envío ya se compartió y falta guardar su marca ✓? */
+export function marcaPendiente(id, destino) {
+  return listaPendientes().some((p) => p.id === id && p.destino === destino);
+}
+
+/** Tras compartir: queda pendiente desde antes del PATCH (si la página se cierra a medias, igual se reintenta). */
+function marcarEnviado(id, destino) {
+  if (!marcaPendiente(id, destino)) guardarPendientes([...listaPendientes(), { id, destino }]);
+  const envio = claveEnvio(id, destino);
+  cambiarEnvio(envio, true);
+  return marcar(id, destino, true).finally(() => cambiarEnvio(envio, false));
+}
+
+/** "Guardar marca" de un envío ya compartido: solo el PATCH, sin abrir otra hoja. */
+export function guardarMarcaPendiente(id, destino) {
+  const envio = claveEnvio(id, destino);
+  if (marcandoEnvio.has(envio)) return Promise.resolve(null);
+  cambiarEnvio(envio, true);
+  return marcar(id, destino, true).finally(() => cambiarEnvio(envio, false));
+}
+
+let reintento = null;
+
+/** Reintenta, una por una, las marcas pendientes. Sin sesión no hace nada. Devuelve la vuelta en curso. */
+export function reintentarMarcas() {
+  if (reintento) return reintento;
+  reintento = (async () => {
+    for (const { id, destino } of [...listaPendientes()]) {
+      if (!obtener()) return; // solo lectura, o la app se bloqueó (401) a media vuelta
+      const envio = claveEnvio(id, destino);
+      if (marcandoEnvio.has(envio) || !marcaPendiente(id, destino)) continue;
+      cambiarEnvio(envio, true);
+      const { detalle } = await pedirMarca(id, destino, true);
+      cambiarEnvio(envio, false);
+      if (detalle) aviso("✓ Marca guardada");
+    }
+  })().finally(() => { reintento = null; });
+  return reintento;
+}
+
+let vigilando = false;
+
+/** app.js, una vez: reintentar al volver la red (`online`) y al volver a la app (`visibilitychange`). */
+export function vigilarMarcasPendientes() {
+  if (vigilando) return;
+  vigilando = true;
+  globalThis.addEventListener("online", () => { reintentarMarcas(); });
+  globalThis.document.addEventListener("visibilitychange", () => { if (!globalThis.document.hidden) reintentarMarcas(); });
 }
 
 let hojaAbierta = null; // { id, destino, quitar } de la hoja de respaldo que se ve

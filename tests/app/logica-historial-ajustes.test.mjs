@@ -130,6 +130,13 @@ test("textoErrorCarga: tras Reintentar el mensaje cambia, para que se note que v
   assert.equal(textoErrorCarga("el historial", true, 0, false), "Sin conexión.");
 });
 
+test("textoErrorCarga: concuerda con el plural («No se pudieron cargar los ajustes.»)", async () => {
+  const { textoErrorCarga } = await import("../../app/js/logica.js");
+  assert.equal(textoErrorCarga("los ajustes", false, 0), "No se pudieron cargar los ajustes.");
+  assert.equal(textoErrorCarga("la bandeja", false, 0), "No se pudo cargar la bandeja.");
+  assert.equal(textoErrorCarga("los ajustes", true, 1), "Sin conexión y sin copia guardada de los ajustes. Sigue igual (intento 2).");
+});
+
 test("textoErrorConfig: deja solo la regla (sin la ruta técnica del campo) y empieza en mayúscula", async () => {
   const { textoErrorConfig } = await import("../../app/js/logica.js");
   assert.equal(textoErrorConfig("tipos.budget.nombre inválido: de 1 a 60 caracteres"), "De 1 a 60 caracteres");

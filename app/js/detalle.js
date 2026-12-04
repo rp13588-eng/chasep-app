@@ -4,11 +4,13 @@
 import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { obtener } from "./sesion.js";
 import {
-  SIN_DESTINO, accionReenviar, enlaceSeguro, mismoPie, nombreDestino, nombreTipo, partirKpi, precargaTras,
-  progresoDetalle, resumenArchivos, textoDestinos, textoFechaHora, visorArchivos,
+  SIN_DESTINO, TEXTO_FALTA_MARCA, accionReenviar, enlaceSeguro, mismoPie, nombreTipo, partirKpi, precargaTras,
+  progresoDetalle, resumenArchivos, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
-import { precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto } from "./reenviar.js";
+import {
+  precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto, envioEnCurso, guardarMarcaPendiente, marcaPendiente,
+} from "./reenviar.js";
 
 const ESPERA_PIE_MS = 1000;
 const MAX_TEXTO = 20000; // caracteres de un .txt que se muestran en el visor
@@ -335,7 +337,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
     // Los tipos de solo lectura (avisos) no tienen Reenviar ni destinos.
     const oculto = card.estado === "aviso" || !card.destinos.length;
     const progreso = progresoDetalle(card);
-    const filas = card.destinos.map((d) => [d.destino, d.marcado_en && textoFechaHora(d.marcado_en)]);
+    const filas = card.destinos.map((d) => [d.destino, d.marcado_en && textoFechaHora(d.marcado_en),
+      marcaPendiente(card.id, d.destino), envioEnCurso(card.id, d.destino)]);
     const clave = JSON.stringify([oculto, progreso, filas, confirmando, [...marcando], accionDestino()]);
     repintar(destinos, clave, () => {
       destinos.hidden = oculto;
@@ -349,24 +352,25 @@ export function vistaDetalle({ id, soloLectura = false }) {
   }
 
   function filaDestino(d) {
-    const nombre = nombreDestino(d.destino);
     const ocupado = marcando.has(d.destino);
+    const cuando = d.marcado_en ? textoFechaHora(d.marcado_en) : "";
+    const textos = textosMarca(d.destino, cuando);
     if (d.marcado_en && confirmando === d.destino) {
       return h("div", { class: "fila-destino confirmar", role: "group", "aria-label": "Quitar la marca" },
-        h("p", { class: "confirmar-texto" }, `¿Quitar la marca de ${nombre}? Volverá a quedar por reenviar.`),
+        h("p", { class: "confirmar-texto" }, textos.pregunta),
         h("div", { class: "confirmar-botones" },
           h("button", { class: "boton boton-quitar", type: "button", onclick: () => quitarMarca(d.destino) }, "Quitar marca"),
           h("button", { class: "boton boton-claro", type: "button", onclick: () => confirmar(null) }, "Cancelar")));
     }
     if (d.marcado_en) {
-      const cuando = textoFechaHora(d.marcado_en);
       const boton = h("button", {
         class: "boton-marca", type: "button", disabled: soloLectura || ocupado,
-        "aria-label": `Reenviado a ${nombre}, ${cuando}. Quitar la marca`, onclick: () => confirmar(d.destino),
+        "aria-label": textos.etiqueta, onclick: () => confirmar(d.destino),
       }, icono(TRAZOS.check, 16), cuando);
       if (soloLectura) boton.title = SOLO_LECTURA;
-      return h("div", { class: "fila-destino hecho" }, h("span", { class: "destino-nombre" }, nombre), boton);
+      return h("div", { class: "fila-destino hecho" }, h("span", { class: "destino-nombre" }, textos.nombre), boton);
     }
+    if (marcaPendiente(card.id, d.destino)) return filaFaltaMarca(d, ocupado);
     const preparando = !soloLectura && accionDestino() === "esperar";
     const boton = h("button", {
       class: "boton boton-destino", type: "button", disabled: soloLectura || preparando || ocupado,
@@ -375,6 +379,21 @@ export function vistaDetalle({ id, soloLectura = false }) {
     h("span", {}, preparando ? "Preparando archivos…" : d.destino === SIN_DESTINO ? "Reenviar" : `Reenviar a ${d.destino}`));
     if (soloLectura) boton.title = SOLO_LECTURA;
     return h("div", { class: "fila-destino" }, boton);
+  }
+
+  /** Ya se compartió y falta guardar la marca: el botón solo hace el PATCH, sin abrir otra hoja. */
+  function filaFaltaMarca(d, ocupado) {
+    const guardando = envioEnCurso(card.id, d.destino);
+    const boton = h("button", {
+      class: "boton-chico", type: "button", disabled: soloLectura || ocupado || guardando,
+      onclick: () => guardarMarcaPendiente(card.id, d.destino),
+    }, guardando ? "Guardando…" : "Guardar marca");
+    if (soloLectura) boton.title = SOLO_LECTURA;
+    return h("div", { class: "fila-destino falta-marca" },
+      h("span", { class: "destino-textos" },
+        d.destino === SIN_DESTINO ? null : h("span", { class: "destino-nombre" }, d.destino),
+        h("span", { class: "destino-estado" }, TEXTO_FALTA_MARCA)),
+      boton);
   }
 
   /** "compartir" | "respaldo" | "esperar": la misma máquina de estados que el panel navy, destino por destino. */
@@ -453,6 +472,11 @@ export function vistaDetalle({ id, soloLectura = false }) {
   function alCambiarRuta() {
     if (!vista.isConnected) salir();
   }
+  // Una marca pendiente que se guardó, o que va en camino (reintento o "Guardar marca"): repintar sus filas.
+  function alCambiarEnvio() {
+    if (!vista.isConnected) return salir();
+    if (card) pintarDestinos();
+  }
   function alCambiarVisibilidad() {
     if (!vista.isConnected) return salir();
     // Al irse (p. ej. a WhatsApp) lo escrito se guarda ya: iOS puede suspender la página.
@@ -472,11 +496,13 @@ export function vistaDetalle({ id, soloLectura = false }) {
     pie?.ahora(); // sin perder lo escrito: lo que falte se manda ya
     pie?.soltar();
     globalThis.removeEventListener("chasep:tarjeta", alCambiarTarjeta);
+    globalThis.removeEventListener("chasep:envio", alCambiarEnvio);
     globalThis.removeEventListener("hashchange", alCambiarRuta);
     globalThis.removeEventListener("pagehide", alOcultarPagina);
     document.removeEventListener("visibilitychange", alCambiarVisibilidad);
   }
   globalThis.addEventListener("chasep:tarjeta", alCambiarTarjeta);
+  globalThis.addEventListener("chasep:envio", alCambiarEnvio);
   globalThis.addEventListener("hashchange", alCambiarRuta);
   globalThis.addEventListener("pagehide", alOcultarPagina);
   document.addEventListener("visibilitychange", alCambiarVisibilidad);

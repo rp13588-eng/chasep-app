@@ -150,3 +150,14 @@ test("precargaTras: un fallo pasajero se recupera y nunca tapa archivos buenos",
   assert.deepEqual(p, { archivos: [archivo], fallo: false });
   assert.equal(accion(p), "compartir");
 });
+
+test("textosFilaAvisos: si la petición falló nunca dice «Sin avisos» (sería un falso negativo)", async () => {
+  const { textosFilaAvisos } = await import("../../app/js/logica.js");
+  assert.deepEqual(textosFilaAvisos(null, true), { titulo: "Avisos para mí", ultimo: "No se pudieron cargar los avisos" });
+  assert.notEqual(textosFilaAvisos(null, false).ultimo, "Sin avisos", "todavía no se sabe");
+  // Con avisos ya cargados, un fallo después deja ver los de antes.
+  const avisos = { n: 2, hayMas: false, ultimo: { titulo: "Cumpleaños de Ana" } };
+  assert.deepEqual(textosFilaAvisos(avisos, true), { titulo: "Avisos para mí · 2", ultimo: "Cumpleaños de Ana" });
+  // Solo una respuesta vacía de verdad dice «Sin avisos».
+  assert.deepEqual(textosFilaAvisos({ n: 0, hayMas: false, ultimo: null }, false), { titulo: "Avisos para mí · 0", ultimo: "Sin avisos" });
+});

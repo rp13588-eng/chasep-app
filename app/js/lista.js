@@ -32,7 +32,10 @@ function filaLista(c, tipos) {
     c.miniatura ? miniatura(c, 48)
       : h("span", { class: "mini mini-48 mini-icono", "aria-hidden": "true" }, icono(c.estado === "aviso" ? TRAZOS_LISTA.campana : TRAZOS_LISTA.documento)),
     h("span", { class: "fila-textos" },
-      h("span", { class: "tipo" }, nombreTipo(c.tipo, tipos)),
+      // El punto de nuevo, junto al tipo como en el mosaico (el del lado es "por reenviar").
+      h("span", { class: "fila-arriba" },
+        h("span", { class: "tipo" }, nombreTipo(c.tipo, tipos)),
+        c.nuevo ? [h("span", { class: "punto" }), h("span", { class: "sr" }, "Nuevo")] : null),
       h("span", { class: "fila-titulo" }, c.titulo),
       sub ? h("span", { class: "fila-sub" }, sub) : null,
       c.kpi ? h("span", { class: "fila-kpi" }, c.kpi) : null),

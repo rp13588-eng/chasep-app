@@ -12,6 +12,8 @@ const ORIGENES_API = ["https://chasep-reportes.chasep13588.workers.dev", "http:/
 const MAX_DETALLES = 50;
 const MAX_ARCHIVOS = 300;
 const MAX_IMAGEN = 2 * 1024 * 1024;
+// La red primero se rinde antes que la página (api.js: 10 s): así la página alcanza a recibir la copia.
+const LIMITE_RED_MS = 8000;
 
 const ARCHIVOS_SHELL = [
   "./",
@@ -75,6 +77,11 @@ self.addEventListener("activate", (e) => {
       for (const nombre of await caches.keys()) {
         if (nombre.startsWith("shell-") && nombre !== SHELL) await caches.delete(nombre);
       }
+      // Lo que una versión anterior guardó y ya no se guarda (búsquedas, Historial, páginas siguientes).
+      try {
+        const api = await caches.open(CACHE_API);
+        for (const k of await api.keys()) if (!seGuarda(new URL(k.url))) await api.delete(k);
+      } catch { /* sin caché: nada que limpiar */ }
       await self.clients.claim();
     })(),
   );
@@ -186,18 +193,33 @@ function guardarApi(e, k, r, n) {
   enSegundoPlano(e, () => escritura);
 }
 
+/**
+ * ¿Se guarda copia de esta respuesta? La primera página de la bandeja por filtro, los detalles y la config.
+ * El Historial, las búsquedas (`q`) y las páginas siguientes (`cursor`) no: cada una sería otra entrada y
+ * api-v1 crecería sin tope.
+ */
+function seGuarda(url) {
+  if (url.pathname !== "/cards") return true;
+  const p = url.searchParams;
+  return p.get("vista") !== "historial" && !p.has("q") && !p.has("cursor");
+}
+
+const limite = (ms) => (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+  ? AbortSignal.timeout(ms) : undefined);
+
 async function redPrimero(e, req, url) {
   const k = clave(url);
   const n = ++salidas;
+  const guardable = seGuarda(url);
   let r;
   try {
-    r = await fetch(req);
+    r = await fetch(req, { signal: limite(LIMITE_RED_MS) });
   } catch (err) {
-    const copia = await guardada(CACHE_API, k, { ignoreVary: true });
+    const copia = guardable ? await guardada(CACHE_API, k, { ignoreVary: true }) : undefined;
     if (copia) return copia;
     throw err;
   }
-  if (r.ok) guardarApi(e, k, r, n);
+  if (r.ok && guardable) guardarApi(e, k, r, n);
   return r;
 }
 

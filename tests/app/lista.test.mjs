@@ -53,3 +53,18 @@ test("mensajePanel: el botón Reintentar solo existe si hay con qué reintentar"
   assert.equal(buscar(con, (n) => n.etiqueta === "button").length, 1);
   assert.match(texto(con), /No se pudo cargar.*Reintentar/);
 });
+
+test("listaPorDia: la fila de una tarjeta nueva lleva el punto de nuevo junto al tipo, como el mosaico", () => {
+  // La misma lista arma la bandeja en modo lista y el Historial.
+  const lista = listaPorDia([{ ...cards[0], nuevo: true }, { ...cards[1], nuevo: false }], { ahora });
+  const [nueva, vista] = buscar(lista, (n) => n.etiqueta === "a");
+  const lectores = (f) => buscar(f, (n) => n.className === "sr").map(texto);
+  assert.ok(lectores(nueva).includes("Nuevo"));
+  assert.ok(!lectores(vista).includes("Nuevo"));
+  const [arriba] = buscar(nueva, (n) => n.className === "fila-arriba");
+  assert.ok(arriba, "el tipo y el punto van en la misma línea");
+  assert.equal(buscar(arriba, (n) => n.className === "punto").length, 1);
+  assert.equal(buscar(vista, (n) => n.className === "fila-arriba").flatMap((a) => buscar(a, (n) => n.className === "punto")).length, 0);
+  // El punto de «por reenviar» del lado sigue igual.
+  assert.ok(lectores(nueva).includes("Por reenviar"));
+});

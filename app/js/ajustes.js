@@ -6,6 +6,7 @@ import { cerrar } from "./sesion.js";
 import { ir } from "./rutas.js";
 import {
   agregarDestino, quitarDestino, cuerpoConfig, hayCambiosConfig, ubicarErrorConfig, textoErrorCarga, textoErrorConfig, salirDeSesion, VARIABLES_PIE, MAX_DESTINO,
+  MAX_NOMBRE_TIPO,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { mensajePanel } from "./lista.js";
@@ -180,7 +181,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
   }
 
   function panelTipo(tipo) {
-    const nombre = h("input", { class: "entrada", type: "text", value: tipo.nombre, maxlength: 80, "aria-label": `Nombre de ${tipo.nombre}`,
+    const nombre = h("input", { class: "entrada", type: "text", value: tipo.nombre, maxlength: MAX_NOMBRE_TIPO, "aria-label": `Nombre de ${tipo.nombre}`,
       disabled: soloLectura, oninput: () => { tipo.nombre = nombre.value; resumen.textContent = nombre.value.trim() || "Sin nombre"; alEditar(`${tipo.id}.nombre`); } });
     const pie = h("textarea", { class: "pie-area ajustes-pie", rows: 4, disabled: soloLectura, "aria-label": `Pie de ${tipo.nombre}`,
       oninput: () => { tipo.pie = pie.value; alEditar(`${tipo.id}.pie`); } });
@@ -228,10 +229,9 @@ export function vistaAjustes({ soloLectura = false } = {}) {
     const sesion = h("button", { class: "boton boton-salir", type: "button", onclick: salir }, "Cerrar sesión");
     if (cargando) return contenido.replaceChildren(mensajePanel("Cargando…"));
     if (error) {
-      const sin = error instanceof SinConexion;
+      // El texto cambia con cada Reintentar (también en solo lectura): así se nota que volvió a intentar.
       return contenido.replaceChildren(
-        mensajePanel(soloLectura && sin ? "Sin conexión y sin copia guardada de los ajustes." : textoErrorCarga("los ajustes", sin, reintentos),
-          { alReintentar: reintentar }),
+        mensajePanel(textoErrorCarga("los ajustes", error instanceof SinConexion, reintentos), { alReintentar: reintentar }),
         sesion);
     }
     botonGuardar = h("button", { class: "boton", type: "button", onclick: guardar });

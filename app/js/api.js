@@ -14,22 +14,32 @@ export class ErrorApi extends Error {
   }
 }
 
+// Con mala señal, iOS espera cerca de 1 min antes de fallar: a los 10 s más vale la copia o "sin conexión".
+// La red primero del service worker se rinde antes (sw.js), para que la página reciba su copia.
+const LIMITE_MS = 10000;
+const limite = () => (typeof globalThis.AbortSignal?.timeout === "function" ? AbortSignal.timeout(LIMITE_MS) : undefined);
+
 export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false } = {}) {
   const headers = {};
   const s = obtener();
   if (s) headers.Authorization = `Bearer ${s.token}`;
-  const op = { method: metodo, headers };
+  const op = { method: metodo, headers, signal: limite() };
   if (cuerpo !== undefined) {
     headers["Content-Type"] = "application/json";
     op.body = JSON.stringify(cuerpo);
   }
   let r;
+  let datos;
   try {
     r = await fetch(API + ruta, op);
+    // Un cuerpo que no es JSON (204, texto) da null; uno que se corta (el límite o la red) es falta de conexión.
+    datos = await r.json().catch((err) => {
+      if (err instanceof SyntaxError) return null;
+      throw err;
+    });
   } catch {
     throw new SinConexion();
   }
-  const datos = await r.json().catch(() => null);
   // `sinBloqueo`: un 401 de /auth/* es "passkey no verificada", no una sesión vencida.
   if (r.status === 401 && !sinBloqueo) {
     // Solo se cierra la sesión: la copia sin conexión del service worker se conserva.

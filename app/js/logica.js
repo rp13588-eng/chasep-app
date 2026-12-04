@@ -150,6 +150,21 @@ export function nombreDestino(destino) {
   return destino === SIN_DESTINO ? "Eliges el grupo al reenviar" : destino;
 }
 
+/**
+ * Textos de la fila de un destino ya reenviado en el detalle (`cuando`: "Hoy 18:38"). La fila sin grupo
+ * (SIN_DESTINO) no tiene un nombre que repetir: dice "Reenviado" con su fecha y pregunta por "este envío".
+ */
+export function textosMarca(destino, cuando) {
+  const vuelve = "Volverá a quedar por reenviar.";
+  if (destino === SIN_DESTINO) {
+    return { nombre: "Reenviado", etiqueta: `Reenviado, ${cuando}. Quitar la marca`, pregunta: `¿Quitar la marca de este envío? ${vuelve}` };
+  }
+  return { nombre: destino, etiqueta: `Reenviado a ${destino}, ${cuando}. Quitar la marca`, pregunta: `¿Quitar la marca de ${destino}? ${vuelve}` };
+}
+
+/** Ya se compartió, pero la marca ✓ no se guardó (sin señal, un 5xx o la sesión vencida): se reintenta sola. */
+export const TEXTO_FALTA_MARCA = "Enviado · falta guardar la marca";
+
 /** La tarjeta del panel navy: la `por_reenviar` de `fecha` más reciente; si no hay, la más reciente. */
 export function tarjetaPanel(cards) {
   let reciente = null;
@@ -228,6 +243,15 @@ export function partirKpi(kpi) {
 /** "Avisos para mí · 2"; con más páginas, "N+" para no contar de menos. */
 export function textoAvisos(n, hayMas) {
   return `Avisos para mí · ${n}${hayMas ? "+" : ""}`;
+}
+
+/**
+ * Textos de la fila de avisos de la bandeja. `avisos`: { n, hayMas, ultimo } o null si todavía no se cargaron;
+ * `fallo`: la última petición de avisos falló. Solo una respuesta vacía de verdad dice "Sin avisos".
+ */
+export function textosFilaAvisos(avisos, fallo) {
+  if (!avisos) return { titulo: "Avisos para mí", ultimo: fallo ? "No se pudieron cargar los avisos" : "Cargando…" };
+  return { titulo: textoAvisos(avisos.n, avisos.hayMas), ultimo: avisos.ultimo?.titulo ?? mensajeFiltro("avisos") };
 }
 
 /** Al recargar se piden tantas tarjetas como ya se ven (30 a 100, el máximo de la API). */
@@ -389,6 +413,7 @@ export async function salirDeSesion({ llamarApi, cerrarLocal, irABloqueo }) {
 
 export const MAX_DESTINOS = 10;
 export const MAX_DESTINO = 80;
+export const MAX_NOMBRE_TIPO = 60; // el límite del Worker (config.ts)
 export const VARIABLES_PIE = ["<fecha>", "<link>", "<etiqueta>", "<nombre>", "<periodo>"];
 
 /** Agrega un destino (chip) recortado; sin texto no hace nada. → { destinos, error } */
@@ -430,7 +455,7 @@ export function ubicarErrorConfig(campo) {
 /** Mensaje de error al cargar `que`; tras cada "Reintentar" (`reintentos`) cambia, para que se note que volvió a intentar. */
 export function textoErrorCarga(que, sinConexion, reintentos = 0, conCopia = true) {
   const sin = conCopia ? `Sin conexión y sin copia guardada de ${que}.` : "Sin conexión.";
-  const base = sinConexion ? sin : `No se pudo cargar ${que}.`;
+  const base = sinConexion ? sin : `${/^(los|las) /.test(que) ? "No se pudieron cargar" : "No se pudo cargar"} ${que}.`;
   return reintentos > 0 ? `${base} Sigue igual (intento ${reintentos + 1}).` : base;
 }
 
