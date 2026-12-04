@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from agrupar import asignar, asignar_meta, asignar_reservado, asignar_texto, leer_texto  # noqa: E402
 from constantes import ESTABILIDAD_S, MX  # noqa: E402
-from escaneo import escanear, sha256_de  # noqa: E402
+from escaneo import escanear, olvidar_errores, sha256_de  # noqa: E402
 from estado import Estado  # noqa: E402
 from meta import reservados  # noqa: E402
 from tipos import CARPETAS, clasificar, es_meta, rol_texto  # noqa: E402
@@ -35,7 +35,7 @@ def sha(contenido: bytes) -> str:
 
 
 class PruebaWatcher(unittest.TestCase):
-    """Cada prueba tiene su carpeta temporal y su estado SQLite temporal."""
+    """Cada prueba tiene su carpeta temporal y su estado SQLite temporal, y empieza como un proceso nuevo."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -43,6 +43,8 @@ class PruebaWatcher(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.estado = Estado(self.tmp / "estado" / "watcher.sqlite3")
         self.addCleanup(self.estado.con.close)
+        olvidar_errores()  # lo que otra prueba ya registró como ilegible no cuenta aquí
+        self.addCleanup(olvidar_errores)
 
     def carpetas(self, *claves: str) -> list:
         """Las carpetas de CARPETAS, con sus reglas, pero apuntando a la carpeta temporal."""
@@ -57,6 +59,17 @@ class PruebaWatcher(unittest.TestCase):
 
     def escribir_meta(self, ruta: Path, meta, cuando: Optional[float]) -> Path:
         return self.escribir(ruta, json.dumps(meta, ensure_ascii=False).encode("utf-8"), cuando)
+
+    def ilegible(self, ruta: Path, modo: int = 0) -> None:
+        """Le quita permisos (por omisión, todos); al terminar se los devuelve."""
+        restaurar = 0o755 if ruta.is_dir() else 0o644
+        os.chmod(ruta, modo)
+        self.addCleanup(os.chmod, ruta, restaurar)
+
+    def enviada(self, card_id: str) -> None:
+        """Como si el ciclo ya la hubiera mandado: sale de la cola."""
+        with self.estado.con:
+            self.estado.con.execute("DELETE FROM pendientes WHERE card_id = ?", (card_id,))
 
     def listos(self, carpetas, ahora: float, modo: str = "importacion") -> list:
         """Dos pasadas separadas por ESTABILIDAD_S: la primera registra y la segunda devuelve lo estable."""
@@ -93,3 +106,8 @@ class PruebaWatcher(unittest.TestCase):
 
     def pendientes(self) -> List[str]:
         return [f[0] for f in self.estado.con.execute("SELECT card_id FROM pendientes ORDER BY card_id")]
+
+    def volcado(self) -> Dict[str, list]:
+        """Todas las filas del estado, para ver que una llamada que falló no dejó nada a medias."""
+        tablas = ("archivos", "tarjetas", "miembros", "shas", "pendientes", "marcas")
+        return {t: self.estado.con.execute("SELECT * FROM %s ORDER BY 1, 2" % t).fetchall() for t in tablas}

@@ -15,7 +15,7 @@ from tipos import Carpeta, es_meta
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")  # el mismo que valida POST /ingest
 MAX_ARCHIVOS = 60
-MAX_TITULO = 200
+MAX_TITULO = 200  # en unidades UTF-16, como String.length en el Worker
 
 
 class MetaInvalido(ValueError):
@@ -79,20 +79,19 @@ def _texto_opcional(d: dict, campo: str) -> Optional[str]:
 def leer_meta(ruta) -> Meta:
     """Lee y valida un meta. Obligatorios: id, tipo, titulo, fecha y archivos ([] = solo texto).
 
-    Cualquier falla al leerlo o al validarlo es `MetaInvalido`: un meta raro nunca rompe el ciclo.
+    Si no se puede leer (se borró, no tiene permiso, falla el disco), sale el OSError tal cual: el meta no es
+    inválido y se reintenta. Cualquier falla del contenido es `MetaInvalido`: un meta raro nunca rompe el ciclo.
     """
+    crudo = Path(ruta).read_bytes()
     try:
-        return _leer_meta(ruta)
+        return _validar(crudo)
     except MetaInvalido:
         raise
-    except OSError as e:  # se borró después del escaneo o no tiene permiso de lectura
-        raise MetaInvalido("no se puede leer: %s" % (e.strerror or e)) from None
     except Exception as e:  # lo que no se previó también es un meta que no cuadra
         raise MetaInvalido("%s: %s" % (type(e).__name__, e)) from None
 
 
-def _leer_meta(ruta) -> Meta:
-    crudo = Path(ruta).read_bytes()
+def _validar(crudo: bytes) -> Meta:
     try:
         d = json.loads(crudo.decode("utf-8-sig"))
     except (ValueError, RecursionError):  # ValueError incluye UnicodeDecodeError; RecursionError: JSON muy anidado
@@ -108,7 +107,8 @@ def _leer_meta(ruta) -> Meta:
     if not isinstance(d.get("tipo"), str) or not d["tipo"].strip():
         raise MetaInvalido("tipo inválido")
     titulo = d.get("titulo")
-    if not isinstance(titulo, str) or not titulo.strip() or len(titulo) > MAX_TITULO:
+    if (not isinstance(titulo, str) or not titulo.strip()
+            or len(titulo.encode("utf-16-le", "surrogatepass")) // 2 > MAX_TITULO):  # "📊" cuenta 2
         raise MetaInvalido("titulo inválido")
     if "archivos" not in d:
         raise MetaInvalido("faltan los archivos")
@@ -137,7 +137,7 @@ def reservados(carpetas: List[Carpeta]) -> Dict[Path, List[Path]]:
                 continue
             try:
                 meta = leer_meta(ruta)
-            except MetaInvalido:  # cualquier falla de un meta: se salta ese y se sigue con los demás
+            except (MetaInvalido, OSError):  # inválido o ilegible: se salta ese y se sigue con los demás
                 continue
             for n in meta.archivos:
                 nombrados.setdefault(ruta.parent / n, []).append(ruta)

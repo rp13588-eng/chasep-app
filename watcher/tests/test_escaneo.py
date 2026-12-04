@@ -3,11 +3,12 @@ import os
 import sys
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from constantes import DESDE  # noqa: E402
+from constantes import DESDE, MX  # noqa: E402
 from escaneo import escanear  # noqa: E402
 from util import PruebaWatcher, ts  # noqa: E402
 
@@ -104,6 +105,42 @@ class TestEscaneo(PruebaWatcher):
             ("mentors_room", "flyers/2026-12-07.png"),
         })
 
+    def test_estrella_no_entra_a_reportes_chasep_ni_ocultas(self):
+        [reportes] = self.carpetas("reportes_salida")
+        visible = self.escribir(reportes.ruta / "X09" / "01 Global por subterritorio X09.png")
+        for ruta in (reportes.ruta / "reportes-chasep" / "x.pdf", reportes.ruta / ".oculta" / "y.pdf",
+                     reportes.ruta / "X09" / "reportes-chasep" / "z.pdf", reportes.ruta / "X09" / ".cache" / "w.png"):
+            self.escribir(ruta)
+        self.assertEqual([l.ruta for l in self.listos([reportes], self.A, "vivo")], [visible])
+        # Ni siquiera quedan en el estado: no se entra a esas carpetas.
+        self.assertEqual([f[0] for f in self.estado.con.execute("SELECT ruta FROM archivos")], [str(visible)])
+
+    def test_carpeta_ilegible_se_registra_una_vez(self):
+        bootcamp, icebreakers, quincenas = self.carpetas("bootcamp", "icebreakers", "quincenas")
+        self.escribir(bootcamp.ruta / "Bootcamp_corte_2026-11-30.png")
+        self.escribir(icebreakers.ruta / "Icebreakers_CHASEP_MEJAB_corte_2026-12-02.pdf")
+        p = self.escribir(self.salida.ruta / "Smartick_2026-12-02.pdf")
+        self.ilegible(bootcamp.ruta)             # no se puede listar
+        self.ilegible(icebreakers.ruta, 0o644)   # se lista, pero sus archivos no se pueden abrir
+        carpetas = [bootcamp, icebreakers, quincenas, self.salida]  # Quincenas no existe: eso no se registra
+        sin_permiso = [
+            "ERROR:chasep:ERROR carpeta ilegible %s: Permission denied" % bootcamp.ruta,
+            "ERROR:chasep:ERROR Icebreakers_CHASEP_MEJAB_corte_2026-12-02.pdf: Permission denied",
+        ]
+        with self.assertLogs("chasep", "INFO") as registro:
+            listos = self.listos(carpetas, self.A, "vivo")  # dos escaneos, una sola línea por carpeta
+        self.assertEqual([l.ruta for l in listos], [p])  # las demás carpetas se escanean igual
+        self.assertEqual([l for l in registro.output if l.startswith("ERROR:")], sin_permiso)
+        # Ya se pueden leer: se escanean normal. Si vuelven a fallar, se registra otra vez.
+        os.chmod(bootcamp.ruta, 0o755)
+        os.chmod(icebreakers.ruta, 0o755)
+        self.assertEqual(len(self.listos(carpetas, self.A + 100, "vivo")), 3)
+        os.chmod(bootcamp.ruta, 0)
+        os.chmod(icebreakers.ruta, 0o644)
+        with self.assertLogs("chasep", "ERROR") as registro:
+            escanear(carpetas, self.estado, self.A + 200, "vivo")
+        self.assertEqual(registro.output, sin_permiso)
+
     def test_importacion_ignora_anteriores_a_desde_y_los_registra(self):
         desde = DESDE.timestamp()
         viejo = self.escribir(self.salida.ruta / "Radiografia_CHASEP_corte_2026-09.pdf", b"v", desde - 1)
@@ -131,6 +168,23 @@ class TestEscaneo(PruebaWatcher):
         [listo] = escanear([self.salida], self.estado, llegada + 10)
         self.assertEqual(listo.ruta, copia)
         self.assertAlmostEqual(listo.tiempo, llegada, delta=5)
+
+    def test_mtime_en_el_futuro_usa_ahora(self):
+        p = self.escribir(self.salida.ruta / "prueba.pdf", b"futuro", time.time() + 3 * 86400)
+        ahora = time.time() + 11  # su ctime dice que lleva 10 s quieto: sale en la primera pasada
+        [listo] = escanear([self.salida], self.estado, ahora, "vivo")
+        self.assertEqual(listo.tiempo, ahora)
+        # El `tiempo` queda fijo desde que se vio: no se corre con cada escaneo y la espera sin grupo se cumple.
+        despues = ahora + 60
+        [listo] = escanear([self.salida], self.estado, despues, "vivo")
+        self.assertEqual(listo.tiempo, ahora)
+        hora = datetime.fromtimestamp(ahora, MX).strftime("%Y%m%d-%H%M")
+        self.assertEqual(self.asignar([listo], despues), {p: "otros-" + hora})
+        # En importación, igual.
+        [compras] = self.carpetas("compras")
+        q = self.escribir(compras.ruta / "otro.pdf", b"futuro", time.time() + 3 * 86400)
+        [listo] = escanear([compras], self.estado, despues, "importacion")
+        self.assertEqual((listo.ruta, listo.tiempo), (q, despues))
 
     def test_archivo_viejo_registrado_no_vuelve(self):
         viejo = self.escribir(self.salida.ruta / "Radiografia_CHASEP_corte_2026-09.pdf", b"v", ts(2026, 10, 1, 9, 0))

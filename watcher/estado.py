@@ -4,8 +4,9 @@ from __future__ import annotations
 import json
 import sqlite3
 import unicodedata
+from contextlib import contextmanager
 from pathlib import Path
-from typing import List, NamedTuple, Optional
+from typing import Iterator, List, NamedTuple, Optional
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS archivos(ruta TEXT PRIMARY KEY, carpeta TEXT, tamano INTEGER, mtime REAL, tiempo REAL,
@@ -65,8 +66,33 @@ def _tarjeta(fila) -> Tarjeta:
 class Estado:
     def __init__(self, ruta_db):
         Path(ruta_db).parent.mkdir(parents=True, exist_ok=True)
-        self.con = sqlite3.connect(str(ruta_db))
+        # Autocommit: las transacciones las abre y las cierra `transaccion()`.
+        self.con = sqlite3.connect(str(ruta_db), isolation_level=None)
         self.con.executescript(ESQUEMA)
+        self._nivel = 0
+
+    @contextmanager
+    def transaccion(self) -> Iterator[None]:
+        """Todo o nada. Es reentrante: solo la más externa hace BEGIN y COMMIT, o ROLLBACK si algo falla,
+        aunque la falla venga de adentro; las de adentro se suman a ella."""
+        if self._nivel:
+            self._nivel += 1
+            try:
+                yield
+            finally:
+                self._nivel -= 1
+            return
+        self.con.execute("BEGIN")
+        self._nivel = 1
+        try:
+            yield
+            self.con.execute("COMMIT")
+        except BaseException:
+            if self.con.in_transaction:  # también si el COMMIT mismo falló
+                self.con.execute("ROLLBACK")
+            raise
+        finally:
+            self._nivel = 0
 
     # ---------- archivos ----------
 
@@ -75,7 +101,7 @@ class Estado:
         return Archivo(*fila) if fila else None
 
     def guardar_archivo(self, a: Archivo) -> None:
-        with self.con:
+        with self.transaccion():
             self.con.execute("INSERT OR REPLACE INTO archivos VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                              a._replace(ruta=nfc(a.ruta)))
 
@@ -86,7 +112,7 @@ class Estado:
         return _tarjeta(fila) if fila else None
 
     def guardar_tarjeta(self, t: Tarjeta) -> None:
-        with self.con:
+        with self.transaccion():
             self.con.execute("INSERT OR REPLACE INTO tarjetas VALUES (?, ?, ?, ?, ?, ?, ?)",
                              (*t[:6], json.dumps(t.datos, ensure_ascii=False, sort_keys=True)))
 
@@ -106,7 +132,7 @@ class Estado:
 
     def reemplazar_tarjeta(self, vieja: str, nueva: str) -> None:
         """Quita `vieja` (con sus miembros y su envío pendiente); sus SHA y archivos pasan a `nueva`."""
-        with self.con:
+        with self.transaccion():
             self.con.execute("DELETE FROM tarjetas WHERE id = ?", (vieja,))
             self.con.execute("DELETE FROM miembros WHERE card_id = ?", (vieja,))
             self.con.execute("DELETE FROM pendientes WHERE card_id = ?", (vieja,))
@@ -122,7 +148,7 @@ class Estado:
     def poner_miembro(self, m: Miembro) -> bool:
         """Agrega o reemplaza el miembro; gana el `tiempo` mayor. Su SHA queda registrado si aún no lo estaba."""
         m = m._replace(ruta=nfc(m.ruta))
-        with self.con:
+        with self.transaccion():
             actual = self.con.execute("SELECT tiempo FROM miembros WHERE card_id = ? AND nombre_norm = ?",
                                       (m.card_id, m.nombre_norm)).fetchone()
             if actual is not None and actual[0] >= m.tiempo:
@@ -134,7 +160,7 @@ class Estado:
     def quitar_miembro(self, m: Miembro) -> None:
         """Saca el miembro de su tarjeta. Su SHA deja `shas` si ningún otro miembro lo tiene; si otro lo tiene,
         `shas` apunta a la tarjeta de ese otro."""
-        with self.con:
+        with self.transaccion():
             self.con.execute("DELETE FROM miembros WHERE card_id = ? AND nombre_norm = ?", (m.card_id, m.nombre_norm))
             otra = self.con.execute("SELECT card_id FROM miembros WHERE sha256 = ? ORDER BY card_id LIMIT 1",
                                     (m.sha256,)).fetchone()
@@ -156,13 +182,20 @@ class Estado:
 
     # ---------- SHA, pendientes y marcas ----------
 
-    def card_de_sha(self, sha: str) -> Optional[str]:
-        fila = self.con.execute("SELECT card_id FROM shas WHERE sha256 = ?", (sha,)).fetchone()
+    def card_de_sha(self, sha: str, tipo: Optional[str] = None) -> Optional[str]:
+        """La tarjeta registrada con ese SHA en `shas` (la primera que lo tuvo). Con `tipo`, una de ese tipo que
+        lo tenga en un miembro o en `shas`. None si no hay."""
+        if tipo is None:
+            fila = self.con.execute("SELECT card_id FROM shas WHERE sha256 = ?", (sha,)).fetchone()
+        else:
+            fila = self.con.execute(
+                "SELECT id FROM tarjetas WHERE tipo = ? AND id IN (SELECT card_id FROM shas WHERE sha256 = ? "
+                "UNION SELECT card_id FROM miembros WHERE sha256 = ?) ORDER BY id LIMIT 1", (tipo, sha, sha)).fetchone()
         return fila[0] if fila else None
 
     def marcar_pendiente(self, card_id: str, ahora: float) -> None:
         """La tarjeta cambió: hay que mandarla ya, con el contador de intentos en cero."""
-        with self.con:
+        with self.transaccion():
             self.con.execute("INSERT OR REPLACE INTO pendientes VALUES (?, 0, ?, NULL)", (card_id, ahora))
 
     def marca(self, clave: str) -> Optional[str]:
@@ -170,5 +203,5 @@ class Estado:
         return fila[0] if fila else None
 
     def poner_marca(self, clave: str, valor: str) -> None:
-        with self.con:
+        with self.transaccion():
             self.con.execute("INSERT OR REPLACE INTO marcas VALUES (?, ?)", (clave, valor))

@@ -1,8 +1,11 @@
 """Pruebas de la agrupación: versiones, duplicados, ventana de 10 min, espera sin grupo y textos."""
+import sqlite3
 import sys
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -59,6 +62,65 @@ class TestAgrupar(PruebaWatcher):
             a = self.estado.archivo(p)
             self.assertEqual((a.situacion, a.card_id, a.sha256), ("listo", card, sha(b"PNG-corte")))
 
+    def test_copia_que_seria_otros_es_duplicado(self):
+        [salida] = self.carpetas("whatsapp_salida")
+        self.escribir(salida.ruta / "Compras_CHASEP_2026-12-02.pdf", b"%PDF-compras", ts(2026, 12, 2, 9, 0))
+        ahora = ts(2026, 12, 2, 9, 1)
+        self.asignar(self.listos([salida], ahora), ahora)
+        # La misma compra con otro nombre: sola sería "otros", pero su SHA ya está en una tarjeta.
+        copia = self.escribir(salida.ruta / "compras de hoy.pdf", b"%PDF-compras", ts(2026, 12, 2, 9, 30))
+        ahora = ts(2026, 12, 2, 9, 32)
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.assertEqual(self.asignar(self.listos([salida], ahora), ahora), {copia: "compras-2026-12-02"})
+        self.assertIn("INFO:chasep:DUPLICADO compras de hoy.pdf = compras-2026-12-02", registro.output)
+        self.assertEqual(self.tarjetas(), ["compras-2026-12-02"])
+
+    def test_flyer_despues_del_meta_del_ponente_crea_su_tarjeta(self):
+        salida, flyers = self.carpetas("whatsapp_salida", "tmr_flyers")
+        a_ponente = {"id": "tmr_ponentes-ana_perez-2026-12-07", "tipo": "tmr_ponentes",
+                     "titulo": "TMR · mensaje a Ana Perez", "fecha": "2026-12-05T10:00:00-06:00",
+                     "archivos": ["flyer_ana.png"]}
+        self.escribir(salida.ruta / "flyer_ana.png", b"flyer", ts(2026, 12, 5, 10, 0))
+        self.escribir_meta(salida.ruta / "ana.meta.json", a_ponente, ts(2026, 12, 5, 10, 0))
+        self.ciclo([salida, flyers], ts(2026, 12, 5, 10, 1))
+        del_meta = "tmr_ponentes-ana_perez-2026-12-07"
+        self.assertEqual(self.tarjetas(), [del_meta])
+        self.enviada(del_meta)
+        antes = (self.estado.tarjeta(del_meta), self.estado.miembros(del_meta))
+        # Luego llega a su carpeta el mismo flyer: es el envío a CHASEP GLOBAL, de otro tipo; no es una copia.
+        flyer = self.escribir(flyers.ruta / "2026-12-07.png", b"flyer", ts(2026, 12, 5, 11, 0))
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.assertEqual(self.ciclo([salida, flyers], ts(2026, 12, 5, 11, 1)), {flyer: "tmr_flyer-2026-12-07"})
+        self.assertNotIn("DUPLICADO", "\n".join(registro.output))
+        [m] = self.estado.miembros("tmr_flyer-2026-12-07")
+        self.assertEqual((Path(m.ruta), m.sha256), (flyer, sha(b"flyer")))
+        self.assertEqual((self.estado.tarjeta(del_meta), self.estado.miembros(del_meta)), antes)  # no cambia
+        self.assertEqual(self.pendientes(), ["tmr_flyer-2026-12-07"])
+        # Otra copia del flyer en su carpeta sí es copia: su SHA ya está en una tarjeta de su tipo.
+        otra = self.escribir(flyers.ruta / "Flyer_TMR_2026-12-07.png", b"flyer", ts(2026, 12, 5, 11, 5))
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.assertEqual(self.ciclo([salida, flyers], ts(2026, 12, 5, 11, 6)), {otra: "tmr_flyer-2026-12-07"})
+        self.assertIn("INFO:chasep:DUPLICADO Flyer_TMR_2026-12-07.png = tmr_flyer-2026-12-07", registro.output)
+        self.assertEqual(len(self.estado.miembros("tmr_flyer-2026-12-07")), 1)
+
+    def test_copia_de_una_version_anterior_no_cambia_la_tarjeta(self):
+        salida, bootcamp = self.carpetas("whatsapp_salida", "bootcamp")
+        corte = self.escribir(bootcamp.ruta / "Bootcamp_corte_2026-11-30.png", b"PNG v1", ts(2026, 11, 30, 18, 5))
+        ahora = ts(2026, 11, 30, 18, 6)
+        self.asignar(self.listos([bootcamp], ahora), ahora)
+        self.escribir(corte, b"PNG v2", ts(2026, 11, 30, 18, 20))  # la tarea lo corrige
+        ahora = ts(2026, 11, 30, 18, 21)
+        self.asignar(self.listos([bootcamp], ahora), ahora)
+        # Llega a salida una copia de la versión anterior: esa tarjeta ya tuvo su SHA y no regresa a v1.
+        copia = self.escribir(salida.ruta / "Bootcamp_corte_2026-11-30.png", b"PNG v1", ts(2026, 11, 30, 18, 30))
+        ahora = ts(2026, 11, 30, 18, 31)
+        card = "bootcamp_corte-2026-11-30"
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.assertEqual(self.asignar(self.listos([salida, bootcamp], ahora), ahora), {copia: card})
+        self.assertIn("INFO:chasep:DUPLICADO Bootcamp_corte_2026-11-30.png = %s" % card, registro.output)
+        [m] = self.estado.miembros(card)
+        self.assertEqual(m.sha256, sha(b"PNG v2"))
+
     def test_sin_clave_se_une_a_su_tipo_en_10_min(self):
         [smartick] = self.carpetas("smartick")
         self.escribir(smartick.ruta / "Smartick_2026-12-02.pdf", b"%PDF", ts(2026, 12, 2, 21, 40))
@@ -107,6 +169,20 @@ class TestAgrupar(PruebaWatcher):
         self.assertEqual(ids, {png: "otros-20261119-1057", pdf: "otros-20261119-1057"})
         datos = self.estado.tarjeta("otros-20261119-1057").datos
         self.assertEqual((datos["titulo"], datos["fecha"]), ("prueba.png", "2026-11-19T10:57:00-06:00"))
+
+    def test_vivo_agrupa_con_la_hora_de_la_copia(self):
+        [salida] = self.carpetas("whatsapp_salida")
+        # Finder conserva el mtime de origen; en vivo cuenta la hora en que llegó la copia (su ctime).
+        copia = self.escribir(salida.ruta / "prueba.pdf", b"copia", ts(2026, 10, 1, 9, 0))
+        llegada = time.time()
+        escanear([salida], self.estado, llegada, "vivo")
+        [listo] = escanear([salida], self.estado, llegada + 10, "vivo")
+        self.assertAlmostEqual(listo.tiempo, llegada, delta=5)
+        ids = self.asignar([listo], llegada + 61)  # pasada la espera sin grupo
+        hora = datetime.fromtimestamp(listo.tiempo, MX)
+        self.assertEqual(ids, {copia: "otros-" + hora.strftime("%Y%m%d-%H%M")})
+        datos = self.estado.tarjeta(ids[copia]).datos
+        self.assertEqual(datos["fecha"], hora.isoformat(timespec="seconds"))
 
     def test_archivo_sin_tipo_se_ignora_y_se_registra(self):
         [bootcamp] = self.carpetas("bootcamp")
@@ -220,6 +296,44 @@ class TestAgrupar(PruebaWatcher):
         ahora = ts(2026, 12, 2, 21, 45)
         self.asignar(self.listos([smartick], ahora), ahora)
         self.assertEqual(self.estado.tarjeta("smartick-2026-12-02").datos["pie"], "Resumen del día")
+
+    # ---------- una llamada escribe todo o nada ----------
+
+    def test_falla_a_media_asignacion_no_deja_nada(self):
+        [salida] = self.carpetas("whatsapp_salida")
+        p = self.escribir(salida.ruta / "Compras_CHASEP_2026-12-02.pdf", b"%PDF", ts(2026, 12, 2, 9, 0))
+        ahora = ts(2026, 12, 2, 9, 1)
+        [listo] = self.listos([salida], ahora)
+        antes = self.volcado()
+        with mock.patch.object(self.estado, "marcar_pendiente", side_effect=sqlite3.OperationalError("disco lleno")):
+            with self.assertRaises(sqlite3.OperationalError):
+                asignar(listo, sha(b"%PDF"), clasif_de(listo), self.estado, ahora)
+        self.assertEqual(self.volcado(), antes)  # ni tarjeta, ni miembro, ni SHA
+        self.assertIsNone(self.estado.card_de_sha(sha(b"%PDF")))
+        self.assertEqual(self.estado.archivo(p).situacion, "esperando")
+        # El siguiente ciclo lo vuelve a intentar: entra a su tarjeta y a la cola, sin salir como copia de sí mismo.
+        ahora = ts(2026, 12, 2, 9, 2)
+        with self.assertLogs("chasep", "INFO") as registro:
+            ids = self.asignar(escanear([salida], self.estado, ahora, "importacion"), ahora)
+        self.assertEqual(ids, {p: "compras-2026-12-02"})
+        self.assertNotIn("DUPLICADO", "\n".join(registro.output))
+        self.assertEqual(len(self.estado.miembros("compras-2026-12-02")), 1)
+        self.assertEqual(self.pendientes(), ["compras-2026-12-02"])
+
+    def test_falla_a_media_de_un_texto_no_deja_nada(self):
+        [smartick] = self.carpetas("smartick")
+        self.escribir(smartick.ruta / "Smartick_2026-12-02.pdf", b"%PDF", ts(2026, 12, 2, 21, 40))
+        resumen = self.escribir(smartick.ruta / "resumen.txt", b"Resumen", ts(2026, 12, 2, 21, 41))
+        ahora = ts(2026, 12, 2, 21, 45)
+        listos = self.listos([smartick], ahora)
+        self.asignar([l for l in listos if l.ruta != resumen], ahora)
+        [del_texto] = [l for l in listos if l.ruta == resumen]
+        antes = self.volcado()
+        with mock.patch.object(self.estado, "marcar_pendiente", side_effect=sqlite3.OperationalError("disco lleno")):
+            with self.assertRaises(sqlite3.OperationalError):
+                asignar_texto(del_texto, "pie", "Resumen", self.estado, ahora)
+        self.assertEqual(self.volcado(), antes)  # el pie no quedó puesto y el texto sigue esperando
+        self.assertIsNone(self.estado.tarjeta("smartick-2026-12-02").datos["pie"])
 
     def test_texto_utf8_con_y_sin_bom(self):
         con_bom = self.escribir(self.tmp / "a.txt", "﻿Resumen del día\r\nLínea 2".encode("utf-8"))

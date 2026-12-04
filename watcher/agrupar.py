@@ -3,10 +3,13 @@
 Orden de un ciclo: primero los metas (`asignar_meta`); luego los archivos, los que están en `reservados` con
 `asignar_reservado` y los sueltos con `asignar`; al final los textos (`asignar_texto`). None siempre quiere
 decir "nada que mandar por ahora": el archivo queda `esperando` y vuelve a salir en el siguiente escaneo, o
-quedó `ignorado` y ya no sale.
+quedó `ignorado` y ya no sale. Cada una de esas llamadas escribe todo o nada (una transacción): si algo falla
+a medias, el archivo sigue `esperando` y se reintenta completo.
 """
 from __future__ import annotations
 
+import functools
+import inspect
 import logging
 import os
 from datetime import datetime
@@ -14,10 +17,10 @@ from pathlib import Path
 from typing import List, Optional, Set
 
 from constantes import ESPERA_SIN_GRUPO_S, ESTABILIDAD_S, GRACIA_META_S, MX, VENTANA_GRUPO_S
-from escaneo import Listo, sha256_de
+from escaneo import Listo, error_una_vez, sha256_de, ya_no_falla
 from estado import Archivo, Estado, Miembro, Tarjeta, nfc
 from meta import MetaInvalido, leer_meta
-from tipos import Clasificacion, fecha_larga, fecha_tarjeta, id_tarjeta, normalizar_nombre
+from tipos import Clasificacion, clasificar, fecha_larga, fecha_tarjeta, id_tarjeta, normalizar_nombre, rol_texto
 
 log = logging.getLogger("chasep")
 
@@ -51,8 +54,20 @@ def _marcar(listo: Listo, estado: Estado, ahora: float, situacion: str, sha: Opt
                                    visto_desde, sha, card_id, situacion))
 
 
+def _todo_o_nada(fn):
+    """La llamada corre dentro de una transacción de su `estado`: escribe todo o nada."""
+    firma = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def envuelta(*args, **kwargs):
+        with firma.bind(*args, **kwargs).arguments["estado"].transaccion():
+            return fn(*args, **kwargs)
+    return envuelta
+
+
 # ---------- archivos sueltos (reglas 1 a 4) ----------
 
+@_todo_o_nada
 def asignar(listo: Listo, sha: str, clasif: Optional[Clasificacion], estado: Estado, ahora: float) -> Optional[str]:
     """El id de la tarjeta del archivo, o None si debe esperar (o no tiene tipo y se ignora)."""
     nombre = listo.ruta.name
@@ -60,8 +75,10 @@ def asignar(listo: Listo, sha: str, clasif: Optional[Clasificacion], estado: Est
         _marcar(listo, estado, ahora, "ignorado")
         log.info("IGNORADO %s (sin tipo)", nombre)
         return None
-    copia_de = estado.card_de_sha(sha)
-    if copia_de is not None:  # regla 3: es una copia; se registra la ruta y ninguna tarjeta cambia
+    # Regla 3: es una copia si su SHA ya está en una tarjeta de su tipo; uno que sería `otros`, en cualquiera.
+    # Se registra la ruta y ninguna tarjeta cambia.
+    copia_de = estado.card_de_sha(sha, None if clasif.tipo == "otros" else clasif.tipo)
+    if copia_de is not None:
         _marcar(listo, estado, ahora, "listo", sha, copia_de)
         log.info("DUPLICADO %s = %s", nombre, copia_de)
         return copia_de
@@ -117,6 +134,7 @@ def leer_texto(ruta) -> str:
     return texto.replace("\r\n", "\n").replace("\r", "\n").strip()
 
 
+@_todo_o_nada
 def asignar_texto(listo: Listo, rol: str, texto: str, estado: Estado, ahora: float) -> Optional[str]:
     """Pone el texto en `rol` (pie o texto_extra) de la tarjeta con un miembro en su misma carpeta, la más
     cercana a ≤ VENTANA_GRUPO_S. Si aún no hay tarjeta, espera; pasada la ventana, se ignora y se registra."""
@@ -176,14 +194,21 @@ def _sha(ruta) -> Optional[str]:
 
 
 def _quitar(m: Miembro, estado: Estado) -> None:
-    """Saca el miembro de su tarjeta: su archivo queda `ignorado` y sin tarjeta, y su SHA se libera si nadie más
-    lo tiene (una copia ya no sale como DUPLICADO)."""
+    """Saca el miembro de su tarjeta. Si otra tarjeta conserva un miembro en esa ruta, el archivo queda con ella;
+    si nadie más lo tiene, queda `ignorado` y sin tarjeta, y su SHA se libera (una copia ya no sale como
+    DUPLICADO)."""
     estado.quitar_miembro(m)
     a = estado.archivo(m.ruta)
-    if a is not None:
+    if a is None:
+        return
+    quedan = estado.miembros_en(m.ruta)
+    if quedan:
+        estado.guardar_archivo(a._replace(card_id=quedan[0].card_id))
+    else:
         estado.guardar_archivo(a._replace(card_id=None, situacion="ignorado"))
 
 
+@_todo_o_nada
 def asignar_meta(listo: Listo, estado: Estado, ahora: float) -> Optional[str]:
     """Arma la tarjeta de un `.meta.json`: su id manda y sus archivos pueden estar ya en otras tarjetas.
 
@@ -191,14 +216,21 @@ def asignar_meta(listo: Listo, estado: Estado, ahora: float) -> Optional[str]:
     puedan leer; después sigue con los que haya y registra los que faltan. El meta solo maneja los miembros
     que nombra: lo que se unió por las reglas 1 y 2 se queda, y lo que nombró antes y ya no nombra sale
     (`QUITADO`). Las automáticas que reemplaza (`_reemplazables`) salen del estado y van en `reemplaza`.
-    None si espera, o si el meta no cuadra o no se puede leer (se ignora).
+    None si espera; si el meta no cuadra (se ignora); o si no se puede leer: sigue esperando, se reintenta en
+    cada ciclo y se registra una vez.
     """
     nombre = listo.ruta.name
     try:
-        meta = leer_meta(listo.ruta)
+        meta, invalido = leer_meta(listo.ruta), None
+    except OSError as error:  # no es inválido: sigue esperando y se reintenta en cada ciclo
+        error_una_vez("leer", listo.ruta, "ERROR %s: %s", nombre, error.strerror or error)
+        return None
     except MetaInvalido as e:
+        meta, invalido = None, e
+    ya_no_falla("leer", listo.ruta)  # se pudo leer: si vuelve a fallar, se registra otra vez
+    if meta is None:
         _marcar(listo, estado, ahora, "ignorado")
-        log.info("IGNORADO %s (meta inválido: %s)", nombre, e)
+        log.info("IGNORADO %s (meta inválido: %s)", nombre, invalido)
         return None
     espera = ahora - listo.tiempo < VENTANA_GRUPO_S
     estables = [(n, _estable(listo.ruta.parent / n, estado, ahora)) for n in meta.archivos]
@@ -257,20 +289,32 @@ def asignar_meta(listo: Listo, estado: Estado, ahora: float) -> Optional[str]:
     return meta.id
 
 
+@_todo_o_nada
 def asignar_reservado(listo: Listo, metas: List[Path], estado: Estado, ahora: float) -> Optional[str]:
     """Un archivo que nombra algún meta (`reservados`): nuevo, tardío o reescrito. Es idempotente por meta.
 
     - Cada meta suyo ya procesado (`listo`) cuyo miembro en esta ruta no tiene la versión actual (por SHA)
       vuelve a armar su tarjeta, con el archivo dentro.
     - Cada tarjeta automática que lo tiene en otra versión lo actualiza (regla 4) y vuelve a `pendientes`.
+    - Si ningún meta suyo está `listo` ni `esperando` (p. ej., uno de la línea base), es un suelto más:
+      `asignar` o, si es un texto con rol, `asignar_texto`.
 
     Devuelve la tarjeta de su meta o, si no hay, la automática que tocó. None si el archivo sigue esperando:
-    no se puede leer, o ningún meta suyo se ha procesado (el que espera lo toma en su propia pasada).
+    no se puede leer (se registra una vez), o ningún meta suyo se ha procesado (el que espera lo toma en su
+    propia pasada).
     """
-    sha = _sha(listo.ruta)
-    if sha is None:
-        return None
     ruta, nombre = nfc(listo.ruta), listo.ruta.name
+    try:
+        sha = sha256_de(listo.ruta)
+    except OSError as error:  # sigue esperando: se reintenta en cada ciclo
+        error_una_vez("leer", listo.ruta, "ERROR %s: %s", nombre, error.strerror or error)
+        return None
+    ya_no_falla("leer", listo.ruta)
+    if not any(a is not None and a.situacion in ("listo", "esperando") for a in map(estado.archivo, metas)):
+        rol = rol_texto(nombre)
+        if rol is not None:
+            return asignar_texto(listo, rol, leer_texto(listo.ruta), estado, ahora)
+        return asignar(listo, sha, clasificar(nombre, listo.carpeta, _local(listo.tiempo)), estado, ahora)
     de_meta, automatica, espera = None, None, False
     for ruta_meta in metas:
         a = estado.archivo(ruta_meta)

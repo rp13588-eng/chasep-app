@@ -1,6 +1,7 @@
 """Escaneo de las carpetas vigiladas: qué archivos son nuevos y ya están estables.
 
-Es el único lugar que recorre carpetas (`recorrer`); lo demás trabaja con lo que devuelve.
+Es el único lugar que recorre carpetas (`recorrer`); lo demás trabaja con lo que devuelve. También lleva la
+cuenta de lo que no se pudo leer, para que cada falla quede en el registro una sola vez (`error_una_vez`).
 """
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator, List
+from typing import Iterator, List, Set, Tuple
 
 from constantes import DESDE, ESTABILIDAD_S
 from estado import Archivo, Estado, nfc
@@ -18,6 +19,28 @@ from tipos import Carpeta, es_meta, ignorar
 log = logging.getLogger("chasep")
 
 MODOS = ("vivo", "importacion")
+
+# Lo que no se pudo leer y ya quedó registrado, como (qué, ruta): mientras siga así, la línea no se repite en
+# cada ciclo. Vive en la memoria del proceso: si el watcher reinicia, se vuelve a registrar una vez.
+_errores: Set[Tuple[str, str]] = set()
+
+
+def error_una_vez(que: str, ruta, plantilla: str, *args) -> None:
+    """Registra la línea `ERROR …` la primera vez que `que` falla con esa ruta; las demás veces calla."""
+    clave = (que, nfc(ruta))
+    if clave not in _errores:
+        _errores.add(clave)
+        log.error(plantilla, *args)
+
+
+def ya_no_falla(que: str, ruta) -> None:
+    """Ya se pudo: si vuelve a fallar, se registra otra vez."""
+    _errores.discard((que, nfc(ruta)))
+
+
+def olvidar_errores() -> None:
+    """Para las pruebas: cada una empieza como un proceso nuevo."""
+    _errores.clear()
 
 
 @dataclass(frozen=True)
@@ -30,15 +53,23 @@ class Listo:
 
 
 def recorrer(carpeta: Carpeta) -> Iterator[Path]:
-    """Los archivos no ignorados de la carpeta, entrando solo a las subcarpetas que admite. Rutas en NFC."""
+    """Los archivos no ignorados de la carpeta, entrando solo a las subcarpetas que admite. Rutas en NFC.
+
+    Una carpeta que no existe se salta en silencio; una que existe y no se puede leer se salta y se registra
+    una vez (`ERROR carpeta ilegible <ruta>: <error>`).
+    """
     pendientes = [(Path(nfc(carpeta.ruta)), True)]
     while pendientes:
         directorio, es_raiz = pendientes.pop()
         try:
             with os.scandir(directorio) as it:
                 entradas = sorted(it, key=lambda e: e.name)
-        except OSError:
-            continue  # la carpeta no existe (Quincenas, Compras) o no se puede leer
+        except FileNotFoundError:
+            continue  # la carpeta no existe (Quincenas, Compras): no hay nada que registrar
+        except OSError as error:  # existe, pero no se puede leer: p. ej., launchd sin permiso sobre ella
+            error_una_vez("carpeta", directorio, "ERROR carpeta ilegible %s: %s", directorio, error.strerror or error)
+            continue
+        ya_no_falla("carpeta", directorio)
         for e in entradas:
             nombre = nfc(e.name)
             if ignorar(nombre):
@@ -59,6 +90,7 @@ def escanear(carpetas: List[Carpeta], estado: Estado, ahora: float, modo: str = 
 
     Registra en el estado todo lo que ve: lo nuevo queda `esperando` hasta que alguien lo procesa; lo que la
     carpeta no admite y, en importación, lo anterior a `DESDE` quedan `ignorado` (la línea base).
+    El `tiempo` de un archivo se fija cuando se ve nuevo o cambiado, y nunca queda después de `ahora`.
     """
     if modo not in MODOS:
         raise ValueError("modo de escaneo desconocido: %r" % modo)
@@ -68,17 +100,24 @@ def escanear(carpetas: List[Carpeta], estado: Estado, ahora: float, modo: str = 
         for ruta in recorrer(carpeta):
             try:
                 st = ruta.stat()
-            except OSError:
+            except FileNotFoundError:
                 continue  # se borró entre el recorrido y el stat
-            # Una copia de Finder conserva el mtime de origen; su ctime es la hora en que llegó.
-            tiempo = st.st_mtime if modo == "importacion" else max(st.st_mtime, st.st_ctime)
+            except OSError as error:  # la carpeta se puede listar, pero sus archivos no se pueden abrir
+                error_una_vez("abrir", ruta, "ERROR %s: %s", ruta.name, error.strerror or error)
+                continue
+            ya_no_falla("abrir", ruta)
             previo = estado.archivo(ruta)
             if previo is not None and (previo.tamano, previo.mtime) == (st.st_size, st.st_mtime):
                 if previo.situacion == "esperando" and ahora - previo.visto_desde >= ESTABILIDAD_S:
-                    listos.append(Listo(ruta, carpeta, st.st_size, st.st_mtime, tiempo))
+                    # Con el `tiempo` de cuando se vio así: si se recalculara en cada pasada, el de un mtime
+                    # en el futuro sería siempre `ahora` y nunca se cumplirían las esperas.
+                    listos.append(Listo(ruta, carpeta, st.st_size, st.st_mtime, previo.tiempo))
                 continue
-            # Nuevo o cambiado. Cualquier escritura (o utime, o chmod) mueve el ctime, así que el
-            # archivo no ha cambiado desde su ctime: lo que lleva 10 s quieto sale en esta pasada.
+            # Nuevo o cambiado. Una copia de Finder conserva el mtime de origen; su ctime es la hora en que
+            # llegó. Un mtime en el futuro (el reloj de otra máquina) cuenta como ahora.
+            tiempo = min(st.st_mtime if modo == "importacion" else max(st.st_mtime, st.st_ctime), ahora)
+            # Cualquier escritura (o utime, o chmod) mueve el ctime, así que el archivo no ha cambiado
+            # desde su ctime: lo que lleva 10 s quieto sale en esta pasada.
             visto_desde = min(ahora, st.st_ctime)
             if not _admitido(ruta.name, carpeta):
                 situacion = "ignorado"

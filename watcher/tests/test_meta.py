@@ -1,10 +1,12 @@
 """Pruebas de `.meta.json`: contrato, espera de sus archivos, reemplazo de tarjetas automáticas y reservados."""
 import json
 import os
+import sqlite3
 import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -44,16 +46,6 @@ class TestMeta(PruebaWatcher):
 
     def nombres(self, card_id):
         return sorted(m.nombre for m in self.estado.miembros(card_id))
-
-    def enviada(self, card_id):
-        """Como si el ciclo ya la hubiera mandado: sale de la cola."""
-        with self.estado.con:
-            self.estado.con.execute("DELETE FROM pendientes WHERE card_id = ?", (card_id,))
-
-    def ilegible(self, ruta):
-        """Le quita el permiso de lectura; al terminar se lo devuelve."""
-        os.chmod(ruta, 0)
-        self.addCleanup(os.chmod, ruta, 0o644)
 
     def test_meta_despues_de_los_archivos_reemplaza(self):
         self.archivos_budget()
@@ -188,6 +180,28 @@ class TestMeta(PruebaWatcher):
         self.assertEqual(self.tarjetas(), [])
         self.assertEqual(self.estado.archivo(png).situacion, "esperando")
 
+    def test_reservado_de_un_meta_de_la_linea_base_se_agrupa_como_suelto(self):
+        viejo = ts(2026, 10, 1, 9, 0)  # antes de DESDE
+        png = self.escribir(self.salida.ruta / PNG, b"png", viejo)
+        self.escribir(self.salida.ruta / PDF, b"pdf", viejo)
+        caption = self.escribir(self.salida.ruta / "caption.txt", b"Pie viejo", viejo)
+        ruta = self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(archivos=[PNG, PDF, "caption.txt"]),
+                                  viejo)
+        self.listos([self.salida], ts(2026, 12, 9, 17, 0))  # la importación: todo queda en la línea base
+        self.assertEqual(self.estado.archivo(ruta).situacion, "ignorado")
+        # La tarea vuelve a escribir el PNG y el caption; su meta sigue en la línea base y nunca los va a tomar.
+        self.escribir(png, b"png nuevo", ts(2026, 12, 9, 17, 30))
+        self.escribir(caption, "Pie del miércoles".encode("utf-8"), ts(2026, 12, 9, 17, 30))
+        with self.assertLogs("chasep", "INFO") as registro:
+            ids = self.ciclo([self.salida], ts(2026, 12, 9, 17, 31))
+        self.assertEqual(ids, {png: "budget-X-2026-12-09", caption: "budget-X-2026-12-09"})
+        self.assertIn("INFO:chasep:CLASIFICADO %s tipo=budget card=budget-X-2026-12-09" % PNG, registro.output)
+        [m] = self.estado.miembros("budget-X-2026-12-09")
+        self.assertEqual((m.nombre, m.sha256), (PNG, sha(b"png nuevo")))
+        t = self.estado.tarjeta("budget-X-2026-12-09")
+        self.assertEqual((t.meta_ruta, t.datos["pie"]), (None, "Pie del miércoles"))  # el texto, como suelto: al pie
+        self.assertEqual(self.pendientes(), ["budget-X-2026-12-09"])
+
     def test_meta_invalido_se_ignora_y_se_registra(self):
         roto = self.escribir(self.salida.ruta / "roto.meta.json", b'{"id": "budget-X-2026-12-09", ', ts(2026, 12, 9, 17, 5))
         sin_id = self.escribir_meta(self.salida.ruta / "sin_id.meta.json", meta_budget(id=None), ts(2026, 12, 9, 17, 5))
@@ -230,6 +244,13 @@ class TestMeta(PruebaWatcher):
                 p = self.escribir_meta(self.tmp / "caso.meta.json", contenido, None)
                 with self.assertRaises(MetaInvalido):
                     leer_meta(p)
+
+    def test_titulo_se_mide_en_utf16(self):
+        # Como String.length en el Worker: "📊" cuenta 2, así que caben 100.
+        ok = leer_meta(self.escribir_meta(self.tmp / "ok.meta.json", meta_budget(titulo="📊" * 100), None))
+        self.assertEqual(ok.titulo, "📊" * 100)
+        with self.assertRaises(MetaInvalido):
+            leer_meta(self.escribir_meta(self.tmp / "largo.meta.json", meta_budget(titulo="📊" * 101), None))
 
     def test_leer_meta_lee_el_contrato_completo(self):
         texto = "﻿" + json.dumps(meta_budget(fecha="2026-12-09T23:05:00Z"), ensure_ascii=False)
@@ -496,6 +517,23 @@ class TestMeta(PruebaWatcher):
         self.assertEqual(self.nombres("budget-X09-pdf"), [PDF])
         self.assertEqual(self.estado.card_de_sha(sha(b"pdf")), "budget-X09-pdf")
 
+    def test_quitar_respeta_al_otro_meta_que_lo_nombra(self):
+        _, pdf = self.archivos_budget()
+        # "a_pdf" se procesa antes que "corte": la fila del PDF termina apuntando a la tarjeta del corte.
+        self.escribir_meta(self.salida.ruta / "a_pdf.meta.json", meta_budget(id="budget-X09-pdf", archivos=[PDF]),
+                           ts(2026, 12, 9, 17, 5))
+        ruta = self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(), ts(2026, 12, 9, 17, 5))
+        self.ciclo([self.salida], ts(2026, 12, 9, 17, 6))
+        self.assertEqual(self.estado.archivo(pdf).card_id, "budget-X-2026-12-09")
+        self.escribir_meta(ruta, meta_budget(archivos=[PNG]), ts(2026, 12, 9, 17, 20))
+        self.ciclo([self.salida], ts(2026, 12, 9, 17, 21))
+        # El corte ya no lo nombra, pero la otra tarjeta lo conserva: la fila apunta a ella y sigue lista.
+        self.assertEqual(self.nombres("budget-X-2026-12-09"), [PNG])
+        self.assertEqual(self.nombres("budget-X09-pdf"), [PDF])
+        a = self.estado.archivo(pdf)
+        self.assertEqual((a.situacion, a.card_id), ("listo", "budget-X09-pdf"))
+        self.assertEqual(self.listos([self.salida], ts(2026, 12, 9, 17, 30)), [])
+
     def test_reservado_espera_si_su_meta_aun_espera_otro_archivo(self):
         [flyers] = self.carpetas("tmr_flyers")
         flyer = self.escribir(flyers.ruta / "2026-12-07.png", b"flyer v1", ts(2026, 12, 5, 9, 0))
@@ -519,7 +557,7 @@ class TestMeta(PruebaWatcher):
 
     # ---------- nada de un meta raro se escapa del ciclo ----------
 
-    def test_leer_meta_no_deja_escapar_excepciones(self):
+    def test_leer_meta_solo_deja_salir_errores_de_lectura(self):
         crudos = {
             "fecha que en UTC cae antes del año 1": json.dumps(meta_budget(fecha="0001-01-01T00:00:00+01:00")),
             "fecha que en UTC cae después del 9999": json.dumps(meta_budget(fecha="9999-12-31T23:00:00-12:00")),
@@ -532,13 +570,14 @@ class TestMeta(PruebaWatcher):
                 p = self.escribir(self.tmp / "caso.meta.json", contenido.encode("ascii"))
                 with self.assertRaises(MetaInvalido):
                     leer_meta(p)
+        # No poder leerlo no lo vuelve inválido: sale el OSError y quien lo llama decide (se reintenta).
         with self.subTest("no existe"):
-            with self.assertRaises(MetaInvalido):
+            with self.assertRaises(FileNotFoundError):
                 leer_meta(self.tmp / "no_existe.meta.json")
         with self.subTest("sin permiso de lectura"):
             p = self.escribir_meta(self.tmp / "ilegible.meta.json", meta_budget(), None)
             self.ilegible(p)
-            with self.assertRaises(MetaInvalido):
+            with self.assertRaises(PermissionError):
                 leer_meta(p)
 
     def test_reservados_salta_un_meta_raro(self):
@@ -554,7 +593,7 @@ class TestMeta(PruebaWatcher):
         self.assertEqual(set(reservados([self.salida])), {self.salida.ruta / PNG, self.salida.ruta / PDF})
 
     def test_meta_que_desaparece_o_no_se_puede_leer_no_rompe_el_ciclo(self):
-        for caso in ("borrado", "ilegible"):
+        for caso, motivo in (("borrado", "No such file or directory"), ("ilegible", "Permission denied")):
             with self.subTest(caso):
                 ruta = self.escribir_meta(self.salida.ruta / ("%s.meta.json" % caso), meta_budget(archivos=[]),
                                           ts(2026, 12, 9, 17, 5))
@@ -566,8 +605,9 @@ class TestMeta(PruebaWatcher):
                     self.ilegible(ruta)
                 with self.assertLogs("chasep", "INFO") as registro:
                     self.assertIsNone(asignar_meta(listo, self.estado, ahora))
-                self.assertIn("IGNORADO %s (meta inválido" % ruta.name, "\n".join(registro.output))
-                self.assertEqual(self.estado.archivo(ruta).situacion, "ignorado")
+                # No es inválido: queda esperando y se registra una vez.
+                self.assertEqual(registro.output, ["ERROR:chasep:ERROR %s: %s" % (ruta.name, motivo)])
+                self.assertEqual(self.estado.archivo(ruta).situacion, "esperando")
         self.assertEqual(self.tarjetas(), [])
 
     def test_archivo_ilegible_de_un_meta_cuenta_como_faltante(self):
@@ -580,6 +620,115 @@ class TestMeta(PruebaWatcher):
             self.assertEqual(asignar_meta(listo, self.estado, ts(2026, 12, 9, 17, 15)), "budget-X-2026-12-09")
         self.assertIn("FALTA %s" % PDF, "\n".join(registro.output))
         self.assertEqual(self.nombres("budget-X-2026-12-09"), [PNG])
+
+    # ---------- nada ilegible en silencio ----------
+
+    def errores(self, registro):
+        return [l for l in registro.output if l.startswith("ERROR:")]
+
+    def test_reservado_ilegible_se_registra_una_vez(self):
+        png, _ = self.archivos_budget()
+        self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(), ts(2026, 12, 9, 17, 5))
+        self.ciclo([self.salida], ts(2026, 12, 9, 17, 6))
+        self.enviada("budget-X-2026-12-09")
+        # La tarea vuelve a escribir el PNG, pero queda sin permiso de lectura: espera y se registra una vez.
+        self.escribir(png, b"png corregido", ts(2026, 12, 9, 17, 30))
+        self.ilegible(png)
+        with self.assertLogs("chasep", "INFO") as registro:
+            for minuto in (31, 32):
+                self.assertEqual(self.ciclo([self.salida], ts(2026, 12, 9, 17, minuto)), {png: None})
+        self.assertEqual(self.errores(registro), ["ERROR:chasep:ERROR %s: Permission denied" % PNG])
+        self.assertEqual(self.estado.archivo(png).situacion, "esperando")
+        # Ya se puede leer: entra a su tarjeta en el siguiente ciclo.
+        os.chmod(png, 0o644)
+        self.assertEqual(self.ciclo([self.salida], ts(2026, 12, 9, 17, 33)), {png: "budget-X-2026-12-09"})
+        miembro = {m.nombre: m for m in self.estado.miembros("budget-X-2026-12-09")}[PNG]
+        self.assertEqual(miembro.sha256, sha(b"png corregido"))
+        self.assertEqual(self.pendientes(), ["budget-X-2026-12-09"])
+        # Si otra versión vuelve a quedar ilegible, se registra otra vez.
+        self.escribir(png, b"png de nuevo", ts(2026, 12, 9, 17, 40))
+        self.ilegible(png)
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.ciclo([self.salida], ts(2026, 12, 9, 17, 41))
+        self.assertEqual(self.errores(registro), ["ERROR:chasep:ERROR %s: Permission denied" % PNG])
+
+    def test_meta_ilegible_se_reintenta_y_se_procesa_al_poder_leerse(self):
+        self.archivos_budget()
+        ruta = self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(), ts(2026, 12, 9, 17, 5))
+        listo = self.listo_de(ruta, ts(2026, 12, 9, 17, 6))
+        self.ilegible(ruta)
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.assertIsNone(asignar_meta(listo, self.estado, ts(2026, 12, 9, 17, 6)))
+            self.assertIsNone(asignar_meta(listo, self.estado, ts(2026, 12, 9, 17, 7)))
+        self.assertEqual(registro.output, ["ERROR:chasep:ERROR corte.meta.json: Permission denied"])
+        self.assertEqual(self.estado.archivo(ruta).situacion, "esperando")  # no es inválido: se reintenta
+        self.assertEqual(self.tarjetas(), [])
+        self.assertEqual(reservados([self.salida]), {})  # lo salta sin fallar
+        # Vuelve a poder leerse: el siguiente escaneo lo trae otra vez y se procesa sin reescribirlo.
+        os.chmod(ruta, 0o644)
+        ahora = ts(2026, 12, 9, 17, 8)
+        self.assertEqual(asignar_meta(self.listo_de(ruta, ahora), self.estado, ahora), "budget-X-2026-12-09")
+        self.assertEqual(self.nombres("budget-X-2026-12-09"), sorted([PNG, PDF]))
+        # Si se reescribe y vuelve a quedar ilegible, se registra otra vez.
+        self.escribir_meta(ruta, meta_budget(kpi="Budget X: 93%"), ts(2026, 12, 9, 17, 20))
+        self.ilegible(ruta)
+        ahora = ts(2026, 12, 9, 17, 21)
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.assertIsNone(asignar_meta(self.listo_de(ruta, ahora), self.estado, ahora))
+        self.assertEqual(self.errores(registro), ["ERROR:chasep:ERROR corte.meta.json: Permission denied"])
+
+    # ---------- una llamada escribe todo o nada ----------
+
+    def test_falla_a_media_del_meta_no_borra_la_automatica(self):
+        self.archivos_budget()
+        ahora = ts(2026, 12, 9, 17, 6)
+        self.asignar(self.listos([self.salida], ahora), ahora)
+        self.assertEqual(self.tarjetas(), ["budget-X-2026-12-09"])
+        ruta = self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(id="budget-X09-envio"),
+                                  ts(2026, 12, 9, 17, 10))
+        ahora = ts(2026, 12, 9, 17, 11)
+        listo = self.listo_de(ruta, ahora)
+        antes = self.volcado()
+        with mock.patch.object(self.estado, "marcar_pendiente", side_effect=sqlite3.OperationalError("disco lleno")):
+            with self.assertRaises(sqlite3.OperationalError):
+                asignar_meta(listo, self.estado, ahora)
+        self.assertEqual(self.volcado(), antes)
+        # La automática sigue, con sus archivos y en la cola; el meta no quedó listo y se reintenta.
+        self.assertEqual(self.tarjetas(), ["budget-X-2026-12-09"])
+        self.assertEqual(self.nombres("budget-X-2026-12-09"), sorted([PNG, PDF]))
+        self.assertEqual(self.pendientes(), ["budget-X-2026-12-09"])
+        self.assertEqual(self.estado.archivo(ruta).situacion, "esperando")
+        ahora = ts(2026, 12, 9, 17, 12)
+        self.assertEqual(asignar_meta(self.listo_de(ruta, ahora), self.estado, ahora), "budget-X09-envio")
+        self.assertEqual(self.tarjetas(), ["budget-X09-envio"])
+
+    def test_falla_a_media_de_un_reservado_no_deja_nada(self):
+        [flyers] = self.carpetas("tmr_flyers")
+        flyer = self.escribir(flyers.ruta / "2026-12-07.png", b"flyer v1", ts(2026, 12, 4, 10, 0))
+        self.ciclo([flyers], ts(2026, 12, 4, 10, 1))  # la automática del flyer
+        a_ponente = {"id": "tmr_ponentes-ana_perez-2026-12-07", "tipo": "tmr_ponentes",
+                     "titulo": "TMR · mensaje a Ana Perez", "fecha": "2026-12-05T10:00:00-06:00",
+                     "archivos": ["2026-12-07.png"]}
+        self.escribir_meta(flyers.ruta / "ana.meta.json", a_ponente, ts(2026, 12, 5, 10, 0))
+        self.ciclo([flyers], ts(2026, 12, 5, 10, 1))
+        # El flyer cambia: se rehace la tarjeta del meta y luego falla la cola de la automática.
+        self.escribir(flyer, b"flyer v2", ts(2026, 12, 6, 9, 0))
+        ahora = ts(2026, 12, 6, 9, 1)
+        [listo] = self.listos([flyers], ahora)
+        real, llamadas = self.estado.marcar_pendiente, []
+
+        def falla_la_segunda(card_id, cuando):
+            llamadas.append(card_id)
+            if len(llamadas) == 2:
+                raise sqlite3.OperationalError("disco lleno")
+            real(card_id, cuando)
+
+        antes = self.volcado()
+        with mock.patch.object(self.estado, "marcar_pendiente", side_effect=falla_la_segunda):
+            with self.assertRaises(sqlite3.OperationalError):
+                asignar_reservado(listo, reservados([flyers])[flyer], self.estado, ahora)
+        self.assertEqual(llamadas, ["tmr_ponentes-ana_perez-2026-12-07", "tmr_flyer-2026-12-07"])
+        self.assertEqual(self.volcado(), antes)  # ni la tarjeta del meta quedó rehecha
 
 
 if __name__ == "__main__":
