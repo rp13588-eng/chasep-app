@@ -38,10 +38,10 @@ type FilaDetalle = FilaResumen & {
 type Error400 = { error: string; campo: string };
 
 const SUBCONSULTAS = `
-  (SELECT json_group_array(json_object('destino', d.destino, 'marcado_en', d.marcado_en))
-     FROM (SELECT destino, marcado_en FROM card_destinos WHERE card_id = c.id ORDER BY orden) AS d) AS destinos,
-  (SELECT json_group_array(a.nombre)
-     FROM (SELECT nombre FROM card_archivos WHERE card_id = c.id ORDER BY orden) AS a) AS nombres`;
+  (SELECT json_group_array(json_object('destino', d.destino, 'marcado_en', d.marcado_en) ORDER BY d.orden)
+     FROM card_destinos d WHERE d.card_id = c.id) AS destinos,
+  (SELECT json_group_array(a.nombre ORDER BY a.orden)
+     FROM card_archivos a WHERE a.card_id = c.id) AS nombres`;
 
 /** Extensión en mayúsculas; sin extensión cuenta como `OTROS`. */
 function extension(nombre: string): string {

@@ -89,14 +89,13 @@ describe("GET /cards y GET /cards/:id", () => {
 
   it("la búsqueda ignora acentos y mayúsculas", async () => {
     const m = marca("busca");
-    await ingestar({ id: `${m}-x`, titulo: `Radiografía · sep 2026 ${m}`, destinos: ["G1"] });
-    const r = await lista(`q=${encodeURIComponent("RADIOGRAFIA")}`);
-    expect(r.cards.map((c) => c.id)).toContain(`${m}-x`);
-    const r2 = await lista(`q=${encodeURIComponent("radiografía")}`);
-    expect(r2.cards.map((c) => c.id)).toContain(`${m}-x`);
-    // % y _ son literales, no comodines.
-    expect((await lista(`q=${encodeURIComponent("radio%")}`)).cards).toHaveLength(0);
-    expect((await lista(`q=${encodeURIComponent("radiograf_a")}`)).cards).toHaveLength(0);
+    await ingestar({ id: `${m}-x`, titulo: `Radiografía ${m}`, destinos: ["G1"] });
+    const q = (texto: string) => lista(`q=${encodeURIComponent(texto)}`);
+    expect((await q(`RADIOGRAFIA ${m}`)).cards.map((c) => c.id)).toEqual([`${m}-x`]);
+    expect((await q(`radiografía ${m}`)).cards.map((c) => c.id)).toEqual([`${m}-x`]);
+    // % y _ son literales, no comodines: como comodines sí coincidirían con el título.
+    expect((await q(`radio%${m}`)).cards).toHaveLength(0);
+    expect((await q(`radiograf_a ${m}`)).cards).toHaveLength(0);
   });
 
   it("desde/hasta usan días de CDMX", async () => {
@@ -153,7 +152,7 @@ describe("GET /cards y GET /cards/:id", () => {
       await archivo("primero.png", `a ${m}`, "image/png"),
     ];
     await ingestar({
-      id: `${m}-a`, titulo: m, destinos: ["G1", "G2"], archivos, miniatura: { sha256: miniatura },
+      id: `${m}-a`, titulo: m, destinos: ["Zeta", "Alfa"], archivos, miniatura: { sha256: miniatura },
       pie: "Pie ✓", texto_extra: "extra", link: "https://ejemplo.test/x", kpi: "92%", confirmacion: true,
     });
     const r = await get(`/cards/${m}-a`);
@@ -163,7 +162,7 @@ describe("GET /cards y GET /cards/:id", () => {
       id: `${m}-a`, titulo: m, estado: "por_reenviar", en_bandeja: true, nuevo: true, roja: false, kpi: "92%",
       pie: "Pie ✓", pie_editado: false, texto_extra: "extra", link: "https://ejemplo.test/x", confirmacion: true,
       visto_en: null,
-      destinos: [{ destino: "G1", marcado_en: null }, { destino: "G2", marcado_en: null }],
+      destinos: [{ destino: "Zeta", marcado_en: null }, { destino: "Alfa", marcado_en: null }],
       archivos: { total: 2, por_tipo: { PDF: 1, PNG: 1 } },
     });
     expect(d.generado).toBeTruthy();
