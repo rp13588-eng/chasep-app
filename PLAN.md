@@ -25,7 +25,7 @@
 |---|---|
 | Paso 1 · Diagnóstico, plan y diseños | ✅ Aprobado el 3-dic-2026, con los cambios de abajo |
 | Paso 2 · Cuenta de Cloudflare | ✅ Terminado el 3-dic-2026 |
-| Fase 1 · App, watcher e importación | ⏳ En ejecución desde el 3-dic, con subagentes. Plan detallado en `docs/superpowers/plans/2026-12-03-fase-1.md`. Hecho: 1.1 (repo y Pages); Worker completo y desplegado (2.1–4.2: archivos, ingest, passkeys, tarjetas y ajustes); watcher 5.1–5.2 (clasificar, escanear, agrupar y metas). Sigue: 5.3 (envío y launchd), importación y la PWA |
+| Fase 1 · App, watcher e importación | ⏳ En ejecución desde el 3-dic, con subagentes. Plan detallado en `docs/superpowers/plans/2026-12-03-fase-1.md`. Hecho: 1.1 (repo y Pages); Worker completo y desplegado (2.1–4.2: archivos, ingest, passkeys, tarjetas y ajustes); watcher completo (5.1–5.3: clasificar, escanear, agrupar, metas, envío y launchd listo para instalar); importación probada en seco y en ensayo local (6.1: 211 tarjetas, 5 por reenviar); PWA 7.1 (esqueleto, sin conexión y lógica). Sigue: PWA 7.2–7.5 y luego una sola parada para el OK del seco, qué excluir y el alta del iPhone |
 | Fase 3 · Texto para las tareas (va antes que la 2) | Pendiente |
 | Fase 2 · Avisos, silencio, 7:00 y Vanessa | Pendiente |
 
