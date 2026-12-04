@@ -107,3 +107,32 @@ a { color: var(--azul); }
   font-size: 13px;
   font-weight: 600;
 }
+
+/* Bloqueo y alta (diseño A): panel blanco, botón azul de 46 px y radio de 14 px */
+.vista-centrada { padding-top: 12vh; }
+.panel-acceso { display: flex; flex-direction: column; gap: 14px; padding: 20px; }
+.insignia {
+  width: 56px; height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+  background: var(--azul-etiqueta); color: var(--azul);
+}
+.boton {
+  height: 46px; border: 0; border-radius: 14px; padding: 0 18px;
+  background: var(--azul); color: #FFFFFF; font-size: 15px; font-weight: 700;
+}
+.boton:disabled { opacity: 0.55; cursor: default; }
+.campo { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 700; color: var(--plata); }
+.campo input {
+  height: 46px; border: 1px solid var(--linea); border-radius: 14px; padding: 0 14px;
+  background: #FFFFFF; color: var(--texto); font: inherit; font-size: 16px; font-weight: 600;
+}
+.campo input:focus { outline: 2px solid var(--azul); outline-offset: 1px; }
+.mensaje-error { margin: 0; font-size: 13px; font-weight: 600; color: var(--rojo); }
+.mensaje-error[hidden] { display: none; }
+.enlace-aparte { align-self: center; font-size: 13px; font-weight: 600; text-decoration: none; }
+
+.banda-sin-conexion {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 10; padding: calc(env(safe-area-inset-top) + 6px) 16px 6px;
+  background: var(--navy); color: var(--plata-claro); font-size: 12px; font-weight: 700; text-align: center;
+}
+.banda-sin-conexion[hidden] { display: none; }
+body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(safe-area-inset-top) + 48px); }

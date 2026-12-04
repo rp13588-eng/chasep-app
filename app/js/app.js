@@ -1,6 +1,11 @@
-import { obtener } from "./sesion.js";
-import { h, icono } from "./ui.js";
+import { obtener, cerrar } from "./sesion.js";
+import { h, icono, aviso } from "./ui.js";
 import { iniciar, ir } from "./rutas.js";
+import { enLocal, BLOQUEO_MS } from "./config.js";
+import { debeBloquear } from "./logica.js";
+import { pedir } from "./api.js";
+import { vistaBloqueo } from "./bloqueo.js";
+import { vistaAlta } from "./alta.js";
 
 const PESTANAS = [
   { ruta: "bandeja", etiqueta: "Bandeja", trazos: ["M3 13l3-8h12l3 8", "M3 13v6h18v-6h-5l-2 3h-4l-2-3z"] },
@@ -20,7 +25,19 @@ const TITULOS = {
 const principal = document.querySelector("#principal");
 const barra = document.querySelector("#barra");
 
-// Las demás tareas (7.2 a 7.5) reemplazan estas vistas; por ahora cada ruta es un marcador.
+// Entró sin red con la passkey local: solo ve la copia guardada, sin sesión del Worker.
+let soloLectura = false;
+export const estaEnSoloLectura = () => soloLectura;
+
+const banda = h("div", { class: "banda-sin-conexion", role: "status", hidden: true }, "Sin conexión · solo lectura");
+document.body.append(banda);
+
+function fijarSoloLectura(valor) {
+  soloLectura = valor;
+  banda.hidden = !valor;
+}
+
+// Las demás tareas (7.3 a 7.5) reemplazan estas vistas; por ahora cada ruta es un marcador.
 function vistaMarcador(ruta) {
   return h("section", { class: "vista" },
     h("header", { class: "encabezado" },
@@ -35,19 +52,64 @@ function dibujarBarra(ruta) {
       icono(p.trazos), p.etiqueta)));
 }
 
+function entrar() {
+  fijarSoloLectura(false);
+  ir("#/bandeja");
+}
+
+function entrarSoloLectura() {
+  fijarSoloLectura(true);
+  aviso("Sin conexión · solo lectura");
+  ir("#/bandeja");
+}
+
+function crearVista(ruta) {
+  if (ruta.nombre === "bloqueo") return vistaBloqueo({ alEntrar: entrar, alSoloLectura: entrarSoloLectura });
+  if (ruta.nombre === "alta") return vistaAlta({ alEntrar: entrar });
+  return vistaMarcador(ruta);
+}
+
 function mostrar(ruta) {
   const publica = ruta.nombre === "bloqueo" || ruta.nombre === "alta";
-  if (!publica && !obtener()) return ir("#/bloqueo");
+  // En localhost con sesión guardada (vista previa) no hay bloqueo.
+  if (ruta.nombre === "bloqueo" && enLocal && obtener()) return ir("#/bandeja");
+  if (ruta.nombre === "bloqueo") {
+    // Mostrar el bloqueo cierra la sesión local; entrar siempre crea una nueva.
+    cerrar();
+    fijarSoloLectura(false);
+  }
+  if (!publica && !obtener() && !soloLectura) return ir("#/bloqueo");
   document.title = `${TITULOS[ruta.nombre]} · CHASEP Reportes`;
-  principal.replaceChildren(vistaMarcador(ruta));
+  principal.replaceChildren(crearVista(ruta));
   barra.hidden = publica;
   if (!publica) dibujarBarra(ruta);
   window.scrollTo(0, 0);
 }
 
-globalThis.addEventListener("chasep:bloquear", () => ir("#/bloqueo"));
+function bloquear() {
+  if (enLocal && obtener()) return;
+  cerrar();
+  fijarSoloLectura(false);
+  ir("#/bloqueo");
+}
+
+globalThis.addEventListener("chasep:bloquear", bloquear);
+
+let ocultoDesde = null;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    ocultoDesde = Date.now();
+    return;
+  }
+  const bloquea = debeBloquear(ocultoDesde, Date.now(), BLOQUEO_MS);
+  ocultoDesde = null;
+  if (bloquea && ["bloqueo", "alta"].every((n) => n !== location.hash.replace(/^#\//, ""))) bloquear();
+});
 
 iniciar(mostrar);
+
+// Una sesión que quedó guardada puede haber vencido: si el Worker responde 401, `pedir` bloquea la app.
+if (obtener() && !enLocal) pedir("/salud-sesion").catch(() => {});
 
 if ("serviceWorker" in navigator) {
   const habiaControlador = Boolean(navigator.serviceWorker.controller);

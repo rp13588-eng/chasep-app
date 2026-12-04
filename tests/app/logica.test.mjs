@@ -98,3 +98,43 @@ test("api: sin red lanza SinConexion", async () => {
   const { pedir, SinConexion } = await import("../../app/js/api.js");
   await assert.rejects(pedir("/config"), SinConexion);
 });
+
+import { formatearCodigo, codigoCompleto, nombreEquipo, debeBloquear, mensajeErrorPasskey } from "../../app/js/logica.js";
+
+test("formatearCodigo: mayúsculas, sin espacios ni guiones, con guion al medio", () => {
+  assert.equal(formatearCodigo("ab12cd34"), "AB12-CD34");
+  assert.equal(formatearCodigo(" ab12 - cd34 "), "AB12-CD34");
+  assert.equal(formatearCodigo("ab1"), "AB1");
+  assert.equal(formatearCodigo("ab12c"), "AB12-C");
+  assert.equal(formatearCodigo("ab12cd34xyz"), "AB12-CD34");
+  assert.equal(formatearCodigo(undefined), "");
+});
+
+test("codigoCompleto", () => {
+  assert.equal(codigoCompleto("ab12cd34"), true);
+  assert.equal(codigoCompleto("AB12-CD3"), false);
+});
+
+test("nombreEquipo", () => {
+  assert.equal(nombreEquipo("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"), "iPhone");
+  assert.equal(nombreEquipo("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"), "Mac");
+  assert.equal(nombreEquipo("Mozilla/5.0 (X11; Linux x86_64)"), "Equipo");
+  assert.equal(nombreEquipo(""), "Equipo");
+});
+
+test("debeBloquear: a los 5 min o más", () => {
+  const min = 60000;
+  assert.equal(debeBloquear(null, 10 * min, 5 * min), false);
+  assert.equal(debeBloquear(0, 5 * min - 1, 5 * min), false);
+  assert.equal(debeBloquear(0, 5 * min, 5 * min), true);
+});
+
+test("mensajeErrorPasskey", () => {
+  const e = (name, estado) => Object.assign(new Error("x"), { name, estado });
+  assert.equal(mensajeErrorPasskey(e("InvalidStateError"), "alta"), "Este equipo ya tiene la passkey (iCloud): usa Desbloquear");
+  assert.match(mensajeErrorPasskey(e("NotAllowedError"), "entrada"), /cancel/);
+  assert.match(mensajeErrorPasskey(e("SinConexion"), "entrada"), /Sin conexión/);
+  assert.match(mensajeErrorPasskey(e("ErrorApi", 400), "alta"), /Código inválido/);
+  assert.match(mensajeErrorPasskey(e("ErrorApi", 401), "entrada"), /No se reconoció/);
+  assert.match(mensajeErrorPasskey(new Error("raro"), "entrada"), /No se pudo/);
+});

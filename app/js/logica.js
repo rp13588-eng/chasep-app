@@ -86,3 +86,49 @@ const VACIOS = {
 export function mensajeFiltro(filtro) {
   return VACIOS[filtro] ?? VACIOS.todo;
 }
+
+/** "ab12cd34" -> "AB12-CD34": mayúsculas, sin espacios ni guiones, 8 caracteres como máximo. */
+export function formatearCodigo(texto) {
+  const limpio = String(texto ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 8);
+  return limpio.length > 4 ? `${limpio.slice(0, 4)}-${limpio.slice(4)}` : limpio;
+}
+
+export function codigoCompleto(texto) {
+  return formatearCodigo(texto).replace("-", "").length === 8;
+}
+
+/** Nombre sugerido del equipo según el user agent: "iPhone" o "Mac" (también iPad y Android). */
+export function nombreEquipo(userAgent) {
+  const ua = String(userAgent ?? "");
+  if (/iPhone|iPod/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua)) return "iPad";
+  if (/Android/.test(ua)) return "Android";
+  if (/Macintosh|Mac OS X/.test(ua)) return "Mac";
+  return "Equipo";
+}
+
+/** ¿Pasó el tiempo en segundo plano que obliga a pedir Face ID / Touch ID otra vez? */
+export function debeBloquear(ocultoDesde, ahora, limiteMs) {
+  return ocultoDesde !== null && ahora - ocultoDesde >= limiteMs;
+}
+
+/** Texto en español para un error de la ceremonia de passkey o de la API. */
+export function mensajeErrorPasskey(err, contexto) {
+  const nombre = err?.name;
+  if (nombre === "InvalidStateError" && contexto === "alta") {
+    return "Este equipo ya tiene la passkey (iCloud): usa Desbloquear";
+  }
+  if (nombre === "NotAllowedError" || nombre === "AbortError") {
+    return "Se canceló o se agotó el tiempo. Intenta de nuevo.";
+  }
+  if (nombre === "NotSupportedError" || nombre === "SecurityError") {
+    return "Este equipo o navegador no permite passkeys aquí.";
+  }
+  if (nombre === "SinConexion") return "Sin conexión. Intenta de nuevo cuando vuelva.";
+  if (nombre === "ErrorApi") {
+    if (err.estado === 401) return "No se reconoció la passkey. Si es un equipo nuevo, dalo de alta.";
+    if (err.estado === 400 && contexto === "alta") return "Código inválido o vencido. Pide uno nuevo.";
+    return "No se pudo completar. Intenta de nuevo.";
+  }
+  return "No se pudo completar. Intenta de nuevo.";
+}
