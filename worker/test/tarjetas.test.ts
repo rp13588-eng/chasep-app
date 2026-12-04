@@ -113,16 +113,23 @@ describe("GET /cards y GET /cards/:id", () => {
     expect(await ids("hasta=2026-12-02")).toEqual(["antes"]);
   });
 
-  it("roja cuando lleva más de 24 h por reenviar", async () => {
+  it("roja cuando lleva más de 24 h por reenviar, contadas desde generado y no desde que llegó", async () => {
     const m = marca("roja");
-    await ingestar({ id: `${m}-vieja`, titulo: m, destinos: ["G1"] });
-    await ingestar({ id: `${m}-nueva`, titulo: m, destinos: ["G1"] });
-    await ingestar({ id: `${m}-vieja-ok`, titulo: m, destinos: ["G1"], estado_inicial: "reenviada" });
-    const hace = new Date(Date.now() - 25 * 3_600_000).toISOString();
-    await env.DB.prepare("UPDATE cards SET creado = ? WHERE id IN (?, ?)").bind(hace, `${m}-vieja`, `${m}-vieja-ok`).run();
+    const hace = (horas: number) => new Date(Date.now() - horas * 3_600_000).toISOString();
+    // Como el X02 importado: se generó hace 25 h y llega al Worker ahora.
+    await ingestar({ id: `${m}-vieja`, titulo: m, destinos: ["G1"], generado: hace(25) });
+    await ingestar({ id: `${m}-nueva`, titulo: m, destinos: ["G1"], generado: hace(1) });
+    await ingestar({ id: `${m}-vieja-ok`, titulo: m, destinos: ["G1"], generado: hace(25), estado_inicial: "reenviada" });
+    // Llegó hace 25 h, pero se generó hace 1 h: todavía no.
+    await ingestar({ id: `${m}-llego-antes`, titulo: m, destinos: ["G1"], generado: hace(1) });
+    await env.DB.prepare("UPDATE cards SET creado = ? WHERE id = ?").bind(hace(25), `${m}-llego-antes`).run();
     const r = await lista(`q=${m}`);
     const roja = Object.fromEntries(r.cards.map((c) => [c.id, c.roja]));
-    expect(roja).toEqual({ [`${m}-vieja`]: true, [`${m}-nueva`]: false, [`${m}-vieja-ok`]: false });
+    expect(roja).toEqual({
+      [`${m}-vieja`]: true, [`${m}-nueva`]: false, [`${m}-vieja-ok`]: false, [`${m}-llego-antes`]: false,
+    });
+    expect(((await (await get(`/cards/${m}-vieja`)).json()) as DetalleCard).roja).toBe(true);
+    expect(((await (await get(`/cards/${m}-llego-antes`)).json()) as DetalleCard).roja).toBe(false);
   });
 
   it("nuevo es true mientras visto_en es null", async () => {
@@ -154,6 +161,7 @@ describe("GET /cards y GET /cards/:id", () => {
     await ingestar({
       id: `${m}-a`, titulo: m, destinos: ["Zeta", "Alfa"], archivos, miniatura: { sha256: miniatura },
       pie: "Pie ✓", texto_extra: "extra", link: "https://ejemplo.test/x", kpi: "92%", confirmacion: true,
+      generado: new Date().toISOString(), // reciente: no es roja
     });
     const r = await get(`/cards/${m}-a`);
     expect(r.status).toBe(200);

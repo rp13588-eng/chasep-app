@@ -130,13 +130,18 @@ describe("archivos", () => {
     expect(h.status).toBe(200);
   });
 
-  it("GET /f/:token sirve el archivo con su Content-Type y CORS", async () => {
+  it("GET /f/:token sirve el archivo con su Content-Type (el texto en UTF-8) y CORS", async () => {
     const sha = await subirArchivo("contenido de prueba", "text/plain");
     const token = await tarjetaConArchivo("c-sirve", "nota.txt", sha, "text/plain", 19);
     const r = await pedir(`/f/${token}`, { headers: { Origin: "https://rp13588-eng.github.io" } });
     expect(r.status).toBe(200);
     expect(await r.text()).toBe("contenido de prueba");
-    expect(r.headers.get("Content-Type")).toBe("text/plain");
+    // Sin charset, un .txt con acentos saldría roto; lo guardado no cambia.
+    expect(r.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    const guardado = await env.DB.prepare("SELECT mime FROM card_archivos WHERE token_url = ?").bind(token).first<{
+      mime: string;
+    }>();
+    expect(guardado!.mime).toBe("text/plain");
     expect(r.headers.get("Access-Control-Allow-Origin")).toBe("https://rp13588-eng.github.io");
     expect(r.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
     expect(r.headers.get("X-Content-Type-Options")).toBe("nosniff");
@@ -146,6 +151,7 @@ describe("archivos", () => {
     const sha = await subirArchivo("pdf falso", "application/pdf");
     const token = await tarjetaConArchivo("c-acentos", NOMBRE_ACENTOS, sha, "application/pdf", 9);
     const r = await pedir(`/f/${token}`);
+    expect(r.headers.get("Content-Type")).toBe("application/pdf"); // el charset es solo para el texto
     expect(r.headers.get("Content-Disposition")).toBe(
       `inline; filename="Radiografia (dashboard, contraste).pdf"; filename*=UTF-8''Radiograf%C3%ADa%20%28dashboard%2C%20contraste%29.pdf`,
     );
@@ -163,6 +169,7 @@ describe("archivos", () => {
     const token = await tarjetaConArchivo("c-html", "tablero.html", sha, "text/html", 13);
     const r = await pedir(`/f/${token}`);
     expect(r.headers.get("Content-Security-Policy")).toBe("sandbox allow-scripts allow-popups");
+    expect(r.headers.get("Content-Type")).toBe("text/html; charset=utf-8"); // un HTML sin <meta charset>
   });
 
   it("GET /f/ con token desconocido responde 404", async () => {

@@ -19,6 +19,7 @@ type FilaResumen = {
   titulo: string;
   fecha: string;
   creado: string;
+  generado: string;
   kpi: string | null;
   estado: ResumenCard["estado"];
   en_bandeja: number;
@@ -34,7 +35,6 @@ type FilaDetalle = FilaResumen & {
   texto_extra: string | null;
   link: string | null;
   confirmacion: number;
-  generado: string;
   actualizado: string;
 };
 
@@ -69,7 +69,8 @@ function resumen(f: FilaResumen, origen: string, ahora: number): ResumenCard {
     estado: f.estado,
     en_bandeja: f.en_bandeja === 1,
     nuevo: f.visto_en === null,
-    roja: f.estado === "por_reenviar" && Date.parse(f.creado) < ahora - MS_DIA,
+    // Desde que se generó, no desde que llegó al Worker: lo importado se pone rojo según su edad real.
+    roja: f.estado === "por_reenviar" && Date.parse(f.generado) < ahora - MS_DIA,
     destinos: JSON.parse(f.destinos) as Destino[],
     miniatura: f.miniatura_token ? `${origen}/f/${f.miniatura_token}` : null,
     archivos: { total: nombres.length, por_tipo },
@@ -196,7 +197,7 @@ tarjetas.get("/cards", async (c) => {
   const [pagina, contador] = await db.batch([
     db
       .prepare(
-        `SELECT c.id, c.tipo, c.titulo, c.fecha, c.creado, c.kpi, c.estado, c.en_bandeja, c.visto_en,
+        `SELECT c.id, c.tipo, c.titulo, c.fecha, c.creado, c.generado, c.kpi, c.estado, c.en_bandeja, c.visto_en,
                 c.miniatura_token, ${SUBCONSULTAS}
            FROM cards c ${donde} ORDER BY c.fecha DESC, c.id DESC LIMIT ?`,
       )

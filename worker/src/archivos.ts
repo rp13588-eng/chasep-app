@@ -5,6 +5,13 @@ export const archivos = new Hono<{ Bindings: Cloudflare.Env }>();
 
 type Hallado = { nombre: string; mime: string; r2_key: string };
 
+/** El Content-Type que se sirve: el texto, con `charset=utf-8` (un .txt o un HTML sin `<meta charset>` saldría
+ *  con los acentos rotos). El mime guardado no cambia: el watcher y la app lo comparan tal cual. */
+function tipoServido(mime: string): string {
+  const m = mime.toLowerCase();
+  return m === "text/plain" || m === "text/html" ? `${m}; charset=utf-8` : mime;
+}
+
 async function buscar(db: D1Database, token: string): Promise<Hallado | null> {
   const archivo = await db
     .prepare("SELECT nombre, mime, r2_key FROM card_archivos WHERE token_url = ?")
@@ -27,7 +34,7 @@ archivos.get("/f/:token", async (c) => {
 
   const modo = c.req.query("descargar") === "1" ? "attachment" : "inline";
   const headers = new Headers({
-    "Content-Type": hallado.mime,
+    "Content-Type": tipoServido(hallado.mime),
     "Content-Length": String(objeto.size),
     "Content-Disposition": disposicion(hallado.nombre, modo),
     "Cache-Control": "private, max-age=31536000, immutable",
