@@ -229,3 +229,25 @@ export function textoAvisos(n, hayMas) {
 export function limiteRecarga(cargadas) {
   return Math.min(100, Math.max(30, cargadas));
 }
+
+/**
+ * Precarga tras un intento (`archivos`: File[] si bajó, null si falló).
+ * El éxito limpia el fallo, y un fallo nunca tapa archivos válidos ya bajados.
+ */
+export function precargaTras(previa, archivos) {
+  if (archivos) return { archivos, fallo: false };
+  if (previa?.archivos) return { archivos: previa.archivos, fallo: false };
+  return { archivos: null, fallo: true };
+}
+
+/**
+ * Qué hace el Reenviar del panel navy. `destinos`: cuántos tiene la tarjeta;
+ * `detalle`: "cargando" | "listo" | "fallo"; `precarga`: { archivos, fallo } o null.
+ * → "detalle" (varios destinos o sin detalle) | "compartir" | "respaldo" | "esperar" (botón desactivado).
+ */
+export function accionReenviar({ destinos, detalle, precarga }) {
+  if (destinos !== 1 || detalle === "fallo") return "detalle";
+  if (detalle !== "listo") return "esperar";
+  if (precarga?.archivos) return "compartir";
+  return precarga?.fallo ? "respaldo" : "esperar";
+}

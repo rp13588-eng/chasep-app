@@ -45,13 +45,25 @@ export function copiarPie(card) {
   return copiarTexto(card.pie).then((ok) => aviso(ok ? "Pie copiado" : "No se pudo copiar el pie"));
 }
 
-/** Se llama dentro del toque, con los archivos de `precargar` ya listos. */
+// Con la hoja de compartir abierta, un segundo `share` se rechaza (InvalidStateError) y caería en el respaldo.
+let compartiendo = false;
+
+/** Se llama dentro del toque, con los archivos de `precargar` ya listos. Un doble toque se ignora. */
 export function reenviar(card, destino, archivos) {
+  if (compartiendo) return null;
   copiarTexto(card.pie); // no se espera
   const datos = archivos.length ? { files: archivos } : { text: card.pie };
   if (!navigator.canShare?.(datos)) return respaldo(card, destino);
-  return navigator.share(datos).then(() => marcar(card.id, destino, true),
-    (e) => (clasificarErrorCompartir(e) === "cancelado" ? null : respaldo(card, destino)));
+  compartiendo = true;
+  let hoja;
+  try {
+    hoja = navigator.share(datos);
+  } catch (e) {
+    hoja = Promise.reject(e); // un navegador que lanza en vez de rechazar no deja Reenviar bloqueado
+  }
+  const terminar = () => { compartiendo = false; };
+  return hoja.then(() => { terminar(); return marcar(card.id, destino, true); },
+    (e) => { terminar(); return clasificarErrorCompartir(e) === "cancelado" ? null : respaldo(card, destino); });
 }
 
 /** PATCH de la marca ✓ de un destino. Avisa a las vistas con `chasep:tarjeta` (detalle: la DetalleCard nueva). */

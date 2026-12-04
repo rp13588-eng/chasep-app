@@ -47,8 +47,8 @@ test("textoHora: hora de CDMX en 24 h", () => {
 });
 
 test("pieTarjeta: pendiente con un destino o con varios grupos", () => {
-  const uno = card("q", "2026-11-30T19:34:00Z", "por_reenviar", { destinos: [{ destino: "Vane Oficina", marcado_en: null }] });
-  assert.deepEqual(pieTarjeta(uno, ahora), { estado: "pendiente", texto: "Vane Oficina", cuando: "lun 13:34" });
+  const uno = card("q", "2026-11-30T19:34:00Z", "por_reenviar", { destinos: [{ destino: "Oficina Centro", marcado_en: null }] });
+  assert.deepEqual(pieTarjeta(uno, ahora), { estado: "pendiente", texto: "Oficina Centro", cuando: "lun 13:34" });
   const tres = card("b", "2026-12-01T00:46:00Z", "por_reenviar", {
     destinos: [{ destino: "A", marcado_en: null }, { destino: "B", marcado_en: null }, { destino: "C", marcado_en: null }],
   });
@@ -78,8 +78,8 @@ test("pieTarjeta: aviso y tarjeta sin destinos", () => {
 
 test("textoDestinos", () => {
   const con = (nombres, estado = "por_reenviar") => ({ estado, destinos: nombres.map((destino) => ({ destino, marcado_en: null })) });
-  assert.equal(textoDestinos(con(["LÍDERES BUDGET - POR 88% CRECIMIENTO"]), "Va para"), "Va para LÍDERES BUDGET - POR 88% CRECIMIENTO");
-  assert.equal(textoDestinos(con(["Forza A & Arlissa", "DAMARO", "HENKEM"]), "Para"), "Para Forza A & Arlissa, DAMARO, HENKEM");
+  assert.equal(textoDestinos(con(["Grupo Norte"]), "Va para"), "Va para Grupo Norte");
+  assert.equal(textoDestinos(con(["Equipo Lima", "Distribuidores Sur", "Oficina Centro"]), "Para"), "Para Equipo Lima, Distribuidores Sur, Oficina Centro");
   assert.equal(textoDestinos(con(["Elegir al reenviar"]), "Va para"), "Eliges el grupo al reenviar");
   assert.equal(textoDestinos(con([], "aviso"), "Para"), "Solo para ti");
   assert.equal(textoDestinos(con([]), "Para"), "");
@@ -111,4 +111,42 @@ test("limiteRecarga: conserva lo ya cargado, entre 30 y 100", () => {
   assert.equal(limiteRecarga(30), 30);
   assert.equal(limiteRecarga(45), 45);
   assert.equal(limiteRecarga(250), 100);
+});
+
+import { accionReenviar, precargaTras } from "../../app/js/logica.js";
+
+const archivo = { name: "corte.pdf" }; // a la lógica le basta un objeto
+
+test("accionReenviar: con varios destinos o sin detalle, va al detalle", () => {
+  assert.equal(accionReenviar({ destinos: 3, detalle: "listo", precarga: { archivos: [archivo], fallo: false } }), "detalle");
+  assert.equal(accionReenviar({ destinos: 1, detalle: "fallo", precarga: null }), "detalle");
+});
+
+test("accionReenviar: espera al detalle y a la precarga", () => {
+  assert.equal(accionReenviar({ destinos: 1, detalle: "cargando", precarga: null }), "esperar");
+  assert.equal(accionReenviar({ destinos: 1, detalle: "listo", precarga: null }), "esperar");
+  assert.equal(accionReenviar({ destinos: 1, detalle: "listo", precarga: { archivos: null, fallo: false } }), "esperar");
+});
+
+test("accionReenviar: comparte si hay archivos (o solo el pie) y cae en el respaldo si la precarga falló", () => {
+  assert.equal(accionReenviar({ destinos: 1, detalle: "listo", precarga: { archivos: [archivo], fallo: false } }), "compartir");
+  assert.equal(accionReenviar({ destinos: 1, detalle: "listo", precarga: { archivos: [], fallo: false } }), "compartir");
+  assert.equal(accionReenviar({ destinos: 1, detalle: "listo", precarga: { archivos: null, fallo: true } }), "respaldo");
+  // con archivos válidos gana compartir aunque quede una marca de fallo
+  assert.equal(accionReenviar({ destinos: 1, detalle: "listo", precarga: { archivos: [archivo], fallo: true } }), "compartir");
+});
+
+test("precargaTras: un fallo pasajero se recupera y nunca tapa archivos buenos", () => {
+  const accion = (precarga) => accionReenviar({ destinos: 1, detalle: "listo", precarga });
+  // iOS corta el fetch al irse a WhatsApp; al volver, la recarga baja bien → compartir
+  let p = precargaTras(null, null);
+  assert.deepEqual(p, { archivos: null, fallo: true });
+  assert.equal(accion(p), "respaldo");
+  p = precargaTras(p, [archivo]);
+  assert.deepEqual(p, { archivos: [archivo], fallo: false });
+  assert.equal(accion(p), "compartir");
+  // con archivos listos, un fallo posterior (p. ej. al volver a bajar tras salir de la memoria) sigue en compartir
+  p = precargaTras({ id: "c1", clave: "u", ...p }, null);
+  assert.deepEqual(p, { archivos: [archivo], fallo: false });
+  assert.equal(accion(p), "compartir");
 });

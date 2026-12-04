@@ -6,7 +6,7 @@ import { analizar, ir } from "./rutas.js";
 import { obtener } from "./sesion.js";
 import {
   agruparPorDia, diaCDMX, mensajeFiltro, progresoDestinos, resumenArchivos, textoFecha, tarjetaPanel, textoEncabezado,
-  textoHora, pieTarjeta, textoDestinos, nombreTipo, partirKpi, textoAvisos, limiteRecarga,
+  textoHora, pieTarjeta, textoDestinos, nombreTipo, partirKpi, textoAvisos, limiteRecarga, precargaTras, accionReenviar,
 } from "./logica.js";
 import { h, icono } from "./ui.js";
 import { precargar, reenviar, respaldo, copiarPie } from "./reenviar.js";
@@ -181,35 +181,46 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     if (!soloLectura && d.destinos.length === 1) {
       const clave = d.lista_archivos.map((a) => a.url).join("\n");
       if (archivosPanel?.id !== id || archivosPanel.clave !== clave) archivosPanel = { id, clave, archivos: null, fallo: false };
-      const entrada = archivosPanel;
-      precargar(d).then((archivos) => { entrada.archivos = archivos; }, () => { entrada.fallo = true; })
-        .then(() => { if (archivosPanel === entrada) actualizarBotones(); });
+      precargar(d).then((archivos) => archivos, () => null).then((archivos) => {
+        // Solo si sigue siendo la misma tarjeta con los mismos archivos.
+        if (archivosPanel?.id !== id || archivosPanel.clave !== clave) return;
+        archivosPanel = { id, clave, ...precargaTras(archivosPanel, archivos) };
+        actualizarBotones();
+      });
     }
     actualizarBotones();
+  }
+
+  /** Lo que hace hoy el Reenviar del panel (la máquina de estados está en `accionReenviar`). */
+  function accionPanel(c) {
+    const mismo = detallePanel?.id === c.id;
+    return accionReenviar({
+      destinos: c.destinos.length,
+      detalle: !mismo ? "cargando" : detallePanel.fallo ? "fallo" : "listo",
+      precarga: archivosPanel?.id === c.id ? archivosPanel : null,
+    });
   }
 
   function actualizarBotones() {
     if (!botonesPanel) return;
     const { card: c, reenviar: br, etiqueta, copiar } = botonesPanel;
-    const d = detallePanel?.id === c.id && !detallePanel.fallo ? detallePanel : null;
-    copiar.disabled = !d;
-    if (soloLectura || c.destinos.length !== 1) return;
-    const a = archivosPanel?.id === c.id ? archivosPanel : null;
-    const listo = (detallePanel?.id === c.id && detallePanel.fallo) || (d && (a?.archivos || a?.fallo));
-    br.disabled = !listo;
-    etiqueta.textContent = listo ? "Reenviar" : "Preparando archivos…";
+    copiar.disabled = !(detallePanel?.id === c.id && !detallePanel.fallo);
+    if (soloLectura) return;
+    const esperar = accionPanel(c) === "esperar";
+    br.disabled = esperar;
+    etiqueta.textContent = esperar ? "Preparando archivos…" : "Reenviar";
   }
 
   function tocarReenviar() {
     const c = botonesPanel?.card;
     if (!c || soloLectura) return;
+    const accion = accionPanel(c);
     // Con varios destinos (o sin detalle) se reenvía desde el detalle, destino por destino.
-    if (c.destinos.length !== 1 || detallePanel?.id !== c.id || detallePanel.fallo) return ir(rutaTarjeta(c.id));
+    if (accion === "detalle") return ir(rutaTarjeta(c.id));
     const destino = detallePanel.destinos[0].destino;
-    const a = archivosPanel?.id === c.id ? archivosPanel : null;
-    if (a?.fallo) return respaldo(detallePanel, destino);
+    if (accion === "respaldo") return respaldo(detallePanel, destino);
     // Dentro del toque y sin esperar nada: Safari solo abre la hoja de compartir así.
-    if (a?.archivos) reenviar(detallePanel, destino, a.archivos);
+    if (accion === "compartir") reenviar(detallePanel, destino, archivosPanel.archivos);
   }
 
   function dibujarPanel(c, ahora) {
