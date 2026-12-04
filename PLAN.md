@@ -1,0 +1,359 @@
+# CHASEP Reportes · Plan maestro
+
+> **Para agentes:** este es el plan maestro y la fuente de verdad de las decisiones.
+> - Antes de programar una fase, escribe su plan detallado con superpowers:writing-plans en `docs/superpowers/plans/` y pide OK a Alejandro.
+> - Marca el avance con las casillas `- [ ]`.
+> - Al cerrar cada paso, actualiza la tabla **Estado**.
+
+**Meta:** todo lo que las tareas programadas mandaban por WhatsApp llega a una PWA en el iPhone y la Mac de Alejandro, lista para reenviar con un toque.
+
+**Arquitectura:** Mac mini (watcher con launchd) → Worker `POST /ingest` → R2 (archivos) + D1 (tarjetas, marcas y ajustes) → Web Push → PWA en GitHub Pages, que lee la API.
+
+**Stack:**
+- PWA en HTML/CSS/JS, sin build.
+- Cloudflare Workers en TypeScript con wrangler, más D1 y R2 (plan gratis).
+- Watcher en Python 3.9 (solo librería estándar) con launchd.
+
+**Documentos:**
+- Encargo original: `docs/ENCARGO.md`.
+- Diagnóstico: `docs/CHASEP-Reportes-Paso-1.md`.
+- Si algo choca con el encargo, manda este plan.
+
+## Estado
+
+| Paso | Estado |
+|---|---|
+| Paso 1 · Diagnóstico, plan y diseños | ✅ Aprobado el 3-dic-2026, con los cambios de abajo |
+| Paso 2 · Cuenta de Cloudflare | ✅ Terminado el 3-dic-2026 |
+| Fase 1 · App, watcher e importación | ⏳ OK del 3-dic. Plan detallado en `docs/superpowers/plans/2026-12-03-fase-1.md`; espera el OK de Alejandro |
+| Fase 3 · Texto para las tareas (va antes que la 2) | Pendiente |
+| Fase 2 · Avisos, silencio, 7:00 y Vanessa | Pendiente |
+
+**Fechas clave:**
+- Dom 6-dic, 17:05: corte Budget D.
+- Lun 7-dic, 18:05: corte Bootcamp.
+- Mié 9-dic, 17:05: corte Budget X.
+- Lun 14-dic: Quincena.
+
+## Decisiones
+
+### Del encargo (siguen vigentes)
+- **Usuario y equipos:** solo Alejandro usa la app.
+  - iPhone: Safari → "Agregar a pantalla de inicio".
+  - Mac: Safari → "Agregar al Dock".
+  - Avisos en los dos.
+- **Hosting:** GitHub Pages, repo público `rp13588-eng/chasep-app`.
+- **Cloudflare gratis:**
+  - 1 Worker: API, Web Push, página de Vanessa y cron.
+  - D1: índice, ajustes y suscripciones.
+  - R2: PDF, PNG y HTML. Se guarda todo y nunca se borra.
+- **Confidencialidad:** nada es confidencial; también entran nómina, gastos y aguinaldo.
+- **Una tarjeta por envío:** junta todos los archivos y textos del mismo envío.
+- **Bloqueo con Face ID / Touch ID al abrir:** passkey WebAuthn verificada por el Worker; si la Mac no tiene Touch ID, pide su contraseña.
+  - Sin sesión válida nadie escribe en la API.
+  - Los archivos se sirven por una URL larga imposible de adivinar.
+- **Silencio de 22:00 a 7:00 CDMX:** lo que llegue se junta en un solo aviso a las 7:00. Es el cron de las 13:00 UTC (México no cambia de horario).
+- **Historial inicial:** últimos 30 días.
+- **Reenviar:** hoja de compartir del sistema con los archivos y el pie copiado al portapapeles.
+  - Respaldo: descargar los archivos y copiar el pie.
+  - Nunca links wa.me.
+- **Diseño:** azul CHASEP, blanco y plateado. Nunca dorado. Primero iPhone, y que también se vea bien en la Mac.
+
+### Aprobadas en el Paso 1 (3-dic-2026)
+1. **Diseño:** A · Mosaico F como base, con esto de B.
+   - Paleta y tipografía de A: fondo #E9EDF3, paneles blancos con radio de 24 px, Outfit + Plus Jakarta Sans, azul #1E5EFF, navy #0E2350, plateado #5B6880.
+   - Filtros arriba: Todo · Por reenviar · Reenviados · Avisos.
+   - Contador "N por reenviar" en la bandeja, y como badge del ícono (Badging API).
+   - Check ✓ por destino. Las tarjetas con varios grupos (Bootcamp) muestran "1 de 3" hasta completar.
+   - Al terminar el menú Compartir de Reenviar, ese destino se marca ✓ solo. Se puede desmarcar.
+   - Botón para alternar entre vista mosaico y vista lista por día (estilo Mail).
+   - Si una tarjeta lleva más de 24 h sin reenviar, se marca en rojo y entra en el aviso de las 7:00.
+   - Las marcas se guardan en D1, así que son iguales en iPhone y Mac.
+2. **Budget lunes/jueves:** se quita.
+   - El tipo Budget acepta **cualquier letra de corte** (D, X, J, L…), porque hay cortes extra (ej. J19).
+   - También acepta los nombres nuevos de `~/Claude/Reportes/salida` (`01 Global por subterritorio X02.png`, etc.).
+3. **Vigilar `~/Claude/Reportes/salida`:** sí, con sus subcarpetas (el X02 está en `p4/`).
+4. **Invitaciones y Plaud:**
+   - Las 172 invitaciones ya enviadas entran como "ya enviado" y solo se ven en Historial.
+   - Las futuras usan el tipo nuevo "Invitaciones".
+   - Las Acciones Plaud van al tipo "Otros".
+5. **Orden de fases:** Paso 2 → Fase 1 → Fase 3 → Fase 2. La Fase 3 empieza por Budget D/X y Quincena (corre el 14-dic), y luego sigue con el resto.
+6. **Tarjeta en R2:** sí, la pone Alejandro.
+7. **X02** (corte del 2-dic, nunca enviado): al importarlo queda "por reenviar" (no "ya enviado") y hay que avisarle.
+8. **Carpeta del proyecto:** `~/chasep-app` guarda el repo, el `sync.log` y el estado del watcher.
+   - `~/Claude` queda 100 % de solo lectura.
+   - Esto reemplaza el "salvo ~/Claude/chasep-app" del encargo.
+
+### Técnicas (mías; Alejandro puede corregirlas)
+- **PWA:** sin paso de build (HTML, CSS y módulos JS). GitHub Actions publica `app/` en GitHub Pages.
+- **Worker:** en TypeScript con wrangler. Pruebas con Vitest en el entorno de Workers; passkeys con `@simplewebauthn/server`.
+- **Watcher:** un proceso de Python que revisa cada 15 s (launchd con KeepAlive), solo con la librería estándar. Guarda su estado en SQLite, en `~/chasep-app/estado/`.
+- **Carpetas de trabajo** (Bootcamp, Icebreakers, Smartick, Budget-CHASEP, hycite_corte, Mentors-Room): solo entra lo que coincide con un tipo. "Otros" aplica solo a las carpetas de salida.
+- **Importación:**
+  - La fecha de la tarjeta sale del nombre del archivo.
+  - El estado sale de cuándo se generó el envío por primera vez:
+    - antes del 3-dic a las 9:09 CDMX = "ya enviado";
+    - después = "por reenviar".
+- **Alta de cada equipo:** un código de un solo uso, guardado en el Llavero, para registrar su passkey.
+- **Sesión:** token bearer, porque Safari bloquea las cookies de terceros.
+- **Sin conexión:** desbloqueo local y solo lectura.
+- **Llavero:** el token de ingesta va en el servicio `chasep-reportes`, cuenta `ingest`.
+
+## Tipos de envío (configuración inicial, editable en Ajustes)
+
+| Tipo | Va para | Archivos (patrón) | Pie sugerido |
+|---|---|---|---|
+| Budget (cualquier corte: D, X, J, L…) | LÍDERES BUDGET - POR 88% CRECIMIENTO | `V*_Global_Subterritorios_<L><dd>.png`, `Corte_Budget_CHASEP_<L><dd>*.pdf`; en Reportes/salida: `NN <nombre> <L><dd>.png` y `NN Corte Budget CHASEP <L><dd> (PDF completo).pdf`; `caption.txt`, `whatsapp.txt` | caption.txt como pie de la imagen; whatsapp.txt como texto aparte |
+| Compras CHASEP | Reporte Compras CHASEP | `Compras_CHASEP_*.pdf` | 📊 *Reporte de compras CHASEP · corte <fecha>* / <periodo> / 🔎 Dashboard: <link> |
+| CHASEP interno | CHASEP interno | `Reporte_CHASEP_interno_*.pdf` | 📄 *Reporte CHASEP interno* · corte <fecha> / 🔎 Dashboard: <link> |
+| Reporte HyCite | Reporte HyCite | `Compras_HyCite_*.pdf`, `Reporte_Hycite_CHASEP_*.pdf` | 📄 *Reporte HyCite · Compras por año* · corte <fecha> / 🔎 Dashboard: <link> |
+| Icebreakers | Icebreakers | `Icebreakers_CHASEP_MEJAB_corte_*.pdf` | Resumen del corte / 🔎 Dashboard: <link> |
+| Radiografía | Radiografía | `Radiografia_CHASEP_corte_*.pdf` | Resumen de la Radiografía |
+| I-TEAM Bootcamp corte | Forza A & Arlissa Oficial · DAMARO $47,000 MERC · HENKEM DISTRIBUIDORES | `Bootcamp_corte_*.png`, `Bootcamp_reporte_*.pdf` | Socios, envío corte al día de hoy para nuestro Bootcamp!! Un abrazo y excelente semana / Página con el detalle: <link> |
+| Bootcamp registrados | Vane Oficina | `Bootcamp_registrados_*.pdf` | (editable) |
+| TMR flyer del lunes | CHASEP GLOBAL | `Flyer_*.png`, `tmr-*.png`, `<fecha>.png` (tmr-flyers, Mentors-Room/flyers) | Texto del flyer que genera la tarea |
+| TMR recordatorio martes 9:45 | CHASEP GLOBAL | Solo texto | Texto aprobado que genera la tarea |
+| TMR resumen del martes | CHASEP GLOBAL | `The_Mentors_Room_*.pdf` | 🎙️ *THE MENTOR'S ROOM* · Resumen… |
+| TMR mensajes a ponentes | Cada ponente (una tarjeta por persona) | Texto (a veces con flyer) | Plantilla que genera la tarea |
+| Smartick | Smartick | `Smartick_*.pdf` (+ `Smartick_*.html`, `resumen.txt`) | Resumen del día / 📊 Dashboard: <link> |
+| Proyecto KOF (día 1) | Proyecto Kof | Solo texto | Buenos días, ¿cómo están? Únicamente para que agendemos la reunión de este mes en estos días. ¿Cuándo les queda? |
+| Quincena (nómina, gastos, aguinaldo) | Vane Oficina | `Nomina_*`, `Gastos_*`, `Aguinaldo_*` (png/pdf) | Vane, te comparto nómina y gastos de la <etiqueta>. ¿Me confirmas si está correcto? Gracias 🙏 + link de confirmación |
+| **Invitaciones** (nuevo) | La persona del nombre del archivo (una tarjeta por persona) | `Invitacion_Brindis_*.png`, `Invitacion_Cena_VIP_*.png` | (editable) |
+| Avisos para mí | — (solo lectura, sin Reenviar) | Solo texto | Buenos días, correos importantes, notas Plaud, pendientes |
+| Otros (incluye Acciones Plaud) | (editable) | Archivo nuevo que no encaje (solo en carpetas de salida) | Nombre del archivo |
+
+Cuando una tarjeta va a varios grupos (Bootcamp), lleva un Reenviar y un ✓ por grupo, y muestra "1 de 3" hasta completar.
+
+## Carpetas vigiladas
+
+| Carpeta | Qué entra |
+|---|---|
+| `~/Claude/WhatsApp/salida` | Todos los tipos, más "Otros" |
+| `~/Claude/Reportes/salida` (con subcarpetas) | Budget, más "Otros" |
+| `~/Claude/WhatsApp/Reportes-Budget` | Budget |
+| `~/Claude/Quincenas`, `~/Claude/Compras` (hoy no existen) | Su tipo, más "Otros" |
+| `~/whatsapp-mcp/tmr-flyers` | TMR flyer |
+| `~/Claude/Mentors-Room` (+ `flyers/`) | TMR |
+| `~/Claude/Bootcamp`, `~/Claude/Icebreakers`, `~/Claude/Smartick` | Solo el primer nivel y solo su tipo. Nunca `reportes-chasep/` ni carpetas ocultas |
+| `~/Claude/Budget-CHASEP`, `~/Claude/hycite_corte` | Solo PDF/PNG de su tipo. Nunca scripts, estado ni JSON |
+
+**Siempre se ignoran:**
+- `.DS_Store` y archivos temporales;
+- los `*.json` internos (avance, participantes, montos, estado, data);
+- los archivos a medio escribir: se espera a que su tamaño no cambie en 10 s.
+
+**Extensiones que entran:** pdf, png, jpg, jpeg, html y txt, más `*.meta.json`.
+
+## Contrato `<envío>.meta.json`
+
+```json
+{
+  "id": "budget-X-2026-12-09",
+  "tipo": "budget",
+  "titulo": "Corte budget miércoles",
+  "fecha": "2026-12-09T17:05:00-06:00",
+  "destinos": ["LÍDERES BUDGET - POR 88% CRECIMIENTO"],
+  "archivos": ["V3_Global_Subterritorios_X09.png", "Corte_Budget_CHASEP_X09_2026-12-09.pdf"],
+  "pie": "…",
+  "texto_extra": "…",
+  "link": "https://…",
+  "kpi": "Budget X: 92% · +4 pts vs D",
+  "confirmacion": false
+}
+```
+
+- **Dónde va:** en la misma carpeta que sus archivos. Si existe, manda sobre las reglas por tipo.
+- **`id`:** mismo `id` = misma tarjeta. Un meta nuevo o un archivo reescrito la actualizan; no crean otra.
+- **`destinos`:** uno o varios. Cada destino tiene su propio Reenviar y su ✓.
+- **Envío de solo texto:** `"archivos": []` y el texto en `pie`.
+- **`confirmacion: true`:** agrega el link `/q/<token>` para Vanessa.
+- **Campos opcionales:** `texto_extra`, `link` y `kpi`.
+- **README:** trae un ejemplo por tipo.
+
+## Datos (D1) y rutas del Worker
+
+**Tablas:**
+- `cards`: id, tipo, titulo, fecha, pie, texto_extra, link, kpi, confirmacion, estado, creado, actualizado, importado.
+- `card_archivos`: card_id, sha256, nombre, mime, bytes, r2_key, token_url, orden.
+- `card_destinos`: card_id, destino, marcado_en, marcado_por. Guarda el ✓ de cada destino; una tarjeta queda "reenviada" cuando todos sus destinos tienen ✓.
+- `config`: tipos, destinos, pies, interruptores y silencio. Una fila JSON por clave.
+- `passkeys`, `sesiones`, `dispositivos` (suscripción push por equipo), `quincena_tokens` y `avisos_pendientes`.
+
+**Rutas:**
+
+| Ruta | Quién la usa | Fase |
+|---|---|---|
+| `POST /ingest` | Watcher (token del Llavero) | 1 |
+| `GET /cards` (filtro, texto, tipo, fechas, cursor) · `GET /cards/:id` | App con sesión | 1 |
+| `PATCH /cards/:id` (pie editado, ✓ por destino) | App con sesión | 1 |
+| `GET` / `PUT /config` | App con sesión | 1 |
+| `/auth/*` (alta y entrada con passkey) | App | 1 |
+| `GET /f/:token` (archivo por URL larga) | App | 1 |
+| `POST /subscribe` · `DELETE /subscribe/:id` · `POST /push/prueba` | App con sesión | 2 |
+| `GET` / `POST /q/:token` (página de Vanessa) | Vanessa | 2 |
+| Cron `0 13 * * *` (aviso de las 7:00 CDMX) | — | 2 |
+
+## Estructura del repo (`~/chasep-app`)
+
+```
+CLAUDE.md · PLAN.md · README.md (contrato meta.json + ejemplo por tipo)
+docs/      ENCARGO.md · CHASEP-Reportes-Paso-1.md · superpowers/plans/
+app/       PWA: index.html, manifest.webmanifest, sw.js, js/, css/, icons/
+worker/    wrangler.toml, src/, migrations/, test/
+watcher/   chasep_watcher.py, tipos.py, tests/, com.chasep.reportes.watcher.plist
+.github/workflows/pages.yml
+Fuera de git: sync.log, estado/, .wrangler/, node_modules/, .dev.vars
+```
+
+## Fases
+
+### Paso 2 · Cuenta de Cloudflare (la crea Alejandro)
+- [x] Guiarlo pantalla por pantalla: alta gratis en dash.cloudflare.com y verificación del correo. Yo no creo la cuenta ni meto datos de pago.
+- [x] Activar R2: Alejandro pone la tarjeta. No cobra nada hasta 10 GB.
+- [x] Instalar node, wrangler y gh con Homebrew.
+- [x] Alejandro corre `wrangler login` y `gh auth login`.
+- [x] Crear con wrangler:
+  - el Worker `chasep-reportes`;
+  - la base D1 `chasep-reportes`;
+  - el bucket R2 `chasep-reportes-archivos`.
+- [x] Generar el token de ingesta, guardarlo solo en el Llavero y cargarlo como secreto del Worker.
+- [x] Informe en ≤10 líneas y OK para la Fase 1.
+
+**Resultado (3-dic-2026):**
+- **Herramientas (Homebrew):** node 26.14.0, wrangler 4.170.0 y gh 2.106.0. La telemetría de wrangler está apagada.
+- **Sesiones:**
+  - gh: cuenta `rp13588-eng`, con el token en el Llavero y permisos `repo`, `read:org`, `gist` y `workflow`.
+  - wrangler: OAuth en `~/Library/Preferences/.wrangler/config/default.toml`, fuera del repo pero no en el Llavero.
+- **Cloudflare:**
+  - Subdominio de la cuenta: `chasep13588.workers.dev`.
+  - Worker `chasep-reportes`: https://chasep-reportes.chasep13588.workers.dev. Hoy es provisional: solo responde `/ping` para probar el token. La Fase 1 lo reemplaza.
+  - D1 `chasep-reportes`: id `300b2897-097b-487c-9672-4aeacffe9fe7`, región WNAM.
+  - R2 `chasep-reportes-archivos`.
+  - Secreto del Worker `INGEST_TOKEN`: el mismo token del Llavero (64 caracteres hex).
+- **Pruebas:**
+  - `/ping` responde 200 con el token del Llavero, y 401 sin token o con uno falso.
+  - D1 responde a `select 1`.
+  - El bucket aparece en `wrangler r2 bucket list`.
+
+**Para la Fase 1:**
+- **User-Agent del watcher:** workers.dev aplica Browser Integrity Check, que no se puede apagar. Python 3.9 con su User-Agent por defecto recibe 403 (error 1010), así que el watcher debe mandar uno propio, por ejemplo `chasep-watcher/1.0`.
+- **git:** no tiene `user.name` ni `user.email` globales, y su ayudante de credenciales es `osxkeychain`. Antes del primer push:
+  - correr `gh auth setup-git`;
+  - firmar los commits con el correo noreply de GitHub, porque el repo es público.
+- **D1:** el `database_id` va en `worker/wrangler.toml`; no es secreto.
+
+### Fase 1 · App, watcher e importación
+Antes de empezar: plan detallado en `docs/superpowers/plans/` y OK de Alejandro.
+- [ ] **1. Repo y publicación:**
+  - repo `rp13588-eng/chasep-app` con la estructura de arriba y `.gitignore`;
+  - `app/` publicada en GitHub Pages.
+- [ ] **2. Worker base** (con pruebas):
+  - migraciones de D1;
+  - `POST /ingest`, idempotente por SHA-256;
+  - archivos a R2 y `GET /f/:token`.
+- [ ] **3. Passkeys** (con pruebas):
+  - alta con código de un solo uso;
+  - entrada con Face ID / Touch ID y sesión;
+  - sin sesión no se escribe.
+- [ ] **4. API de tarjetas** (con pruebas):
+  - `GET /cards`: filtros, búsqueda por texto, tipo y fechas, y contador "por reenviar";
+  - `GET /cards/:id`;
+  - `PATCH /cards/:id`: pie editado y ✓ por destino;
+  - `GET` / `PUT /config`.
+- [ ] **5. Watcher** (con pruebas):
+  - carpetas y exclusiones;
+  - reglas por tipo (Budget con cualquier letra);
+  - espera de tamaño estable (10 s);
+  - SHA-256 y `.meta.json`;
+  - agrupación de 10 min;
+  - cola con reintentos y `sync.log`;
+  - token del Llavero y launchd.
+- [ ] **6. Importación de 30 días:**
+  - primero en seco (conteo por tipo y lista de tarjetas) para que Alejandro lo revise;
+  - luego la real: las 172 invitaciones como "ya enviado" (solo en Historial) y el X02 como "por reenviar".
+- [ ] **7. PWA (diseño A + extras de B):**
+  - bloqueo con Face ID / Touch ID;
+  - **bandeja:**
+    - en cada tarjeta: punto de nuevo, tipo, fecha, "Va para", miniatura y KPI;
+    - filtros, contador y badge;
+    - vista mosaico ↔ lista por día;
+    - rojo cuando lleva más de 24 h sin reenviar;
+  - **detalle:**
+    - visor de PDF, PNG y HTML;
+    - pie editable y Copiar pie;
+    - Reenviar por destino: archivos precargados, pie al portapapeles, ✓ al terminar, opción de desmarcar y respaldo de descarga;
+    - "1 de 3" en tarjetas con varios grupos;
+  - **Historial** con búsqueda por texto, tipo y fechas;
+  - **Ajustes:** tipos, destinos, pies, interruptores y silencio;
+  - **sin conexión:** bandeja y últimas 50 tarjetas.
+- [ ] **8. Cierre:**
+  - instalar y probar en iPhone y Mac: Face ID / Touch ID, Reenviar a WhatsApp y Ajustes sincronizados;
+  - README con el contrato y un ejemplo por tipo;
+  - CLAUDE.md al día;
+  - revisión de secretos con git;
+  - informe en ≤10 líneas que incluya el aviso del X02.
+
+### Fase 3 · Texto para las tareas (antes de la Fase 2)
+Para cada tipo, doy el bloque exacto que Alejandro agrega al prompt de su tarea desde 🖥 Workflow: dónde guardar, qué `.meta.json` escribir, y que deje de mandar a WhatsApp. Yo no modifico tareas.
+- [ ] 1. Budget D/X: cualquier letra; el pie va en el meta o en `caption.txt` / `whatsapp.txt`.
+- [ ] 2. Quincena: corre el 14-dic; `confirmacion: true`.
+- [ ] 3. Bootcamp corte y registrados.
+- [ ] 4. TMR: flyer, recordatorio, resumen y mensajes a ponentes.
+- [ ] 5. Compras CHASEP (hoy no deja su PDF en disco), CHASEP interno, HyCite, Icebreakers, Radiografía y Smartick.
+- [ ] 6. Proyecto KOF, Avisos para mí, Invitaciones y Acciones Plaud.
+- [ ] 7. Confirmar cada uno con su siguiente corrida (que llegue a la app) e informe en ≤10 líneas.
+
+### Fase 2 · Avisos, silencio, 7:00 y Vanessa
+- [ ] Web Push en iPhone y Mac:
+  - llaves VAPID como secretos;
+  - `POST /subscribe` por equipo;
+  - ver o quitar equipos en Ajustes;
+  - botón "Enviar aviso de prueba".
+- [ ] Cada aviso:
+  - muestra título + KPI (o solo el título si no hay KPI);
+  - abre la tarjeta al tocarlo;
+  - respeta los interruptores por tipo;
+  - actualiza el badge.
+- [ ] Silencio de 22:00 a 7:00: los avisos se acumulan. El cron de las 13:00 UTC manda un solo aviso que también incluye las tarjetas con más de 24 h sin reenviar.
+- [ ] Página de Vanessa `/q/<token>`:
+  - única por quincena, de un solo uso, vence a los 7 días;
+  - muestra los dashboards y los botones "Está correcto" / "Hay que corregir" (con comentario);
+  - avisa "✅ Vanessa confirmó la quincena del <fecha>" o "✏️ Vanessa pide corrección: <comentario>", y queda marcado en la tarjeta.
+- [ ] Informe en ≤10 líneas.
+
+## Terminado cuando
+
+Del encargo:
+- [ ] La app se instala en iPhone (pantalla de inicio) y en Mac (Dock), y abre con Face ID / Touch ID.
+- [ ] Aparecen los envíos de los últimos 30 días, agrupados por envío y sin duplicados.
+- [ ] Un PDF nuevo en `~/Claude/WhatsApp/salida` aparece en la app y avisa en menos de 2 minutos.
+- [ ] Un aviso entre 10 pm y 7 am no suena y llega agrupado a las 7:00 am.
+- [ ] Reenviar abre WhatsApp con el archivo y el pie queda copiado, en iPhone y en Mac.
+- [ ] Un cambio en Ajustes en el iPhone se ve en la Mac.
+- [ ] La página de Vanessa funciona una sola vez y avisa.
+- [ ] Funciona sin conexión con lo último guardado.
+- [ ] README y CLAUDE.md completos; ningún secreto en el repo.
+
+Agregados en el Paso 1:
+- [ ] El contador y el badge "N por reenviar" son iguales en iPhone y Mac.
+- [ ] Al cerrar Compartir, el destino queda ✓ y se puede desmarcar. Bootcamp muestra "1 de 3".
+- [ ] La vista alterna entre mosaico y lista por día.
+- [ ] Una tarjeta con más de 24 h sin reenviar se ve en rojo y entra en el aviso de las 7:00.
+- [ ] Budget reconoce cualquier letra de corte y los nombres de `~/Claude/Reportes/salida`.
+- [ ] El X02 aparece como "por reenviar" y las 172 invitaciones solo en Historial.
+
+## Revisión: lo que más puede fallar
+Cada punto lleva su prueba en la fase que lo toca.
+1. **Duplicados:** la misma tarea corre dos veces, un archivo está copiado en dos carpetas, o el `.meta.json` llega después de los archivos. Debe quedar una sola tarjeta.
+2. **Archivos a medio escribir o pesados** (los PDF del budget pesan varios MB): no se suben hasta que el tamaño deja de cambiar durante 10 s.
+3. **Sin internet o con el Worker caído:** hay una cola local con reintentos, y al reintentar no se duplica nada.
+4. **Nombres con espacios, acentos y paréntesis**, como `08 Corte Budget CHASEP X02 (PDF completo).pdf` (además, macOS guarda los acentos en NFD): se clasifican bien y se comparten con su nombre.
+5. **Cancelar el menú Compartir no marca ✓** (AbortError). En iOS los archivos se precargan antes del toque.
+
+## Riesgos
+- **Entre la Fase 1 y la Fase 2 no hay avisos push:** hay que abrir la app; el contador dice cuántos faltan. El X02 se avisa al cerrar la Fase 1 y entra en el primer aviso de las 7:00.
+- **Badge:** el badge del ícono necesita permiso de notificaciones, así que queda completo con la Fase 2.
+- **iPhone:** Safari solo comparte archivos que ya estén descargados al momento del toque. Por eso se precargan al abrir la tarjeta.
+- **Mac:** falta probar que WhatsApp aparezca en el menú Compartir. Si no aparece, queda la descarga con el pie copiado.
+- **Hasta aplicar la Fase 3:** las tareas se frenan con el QR y pueden no dejar archivos.
+- **Fuera de alcance:** lo que dependía de leer WhatsApp: Tablero Pendientes, comandos G# y Salud · WhatsApp en línea.
