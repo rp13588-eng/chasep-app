@@ -21,4 +21,11 @@ describe("renderizarPie", () => {
       "Corte <fecha>.pdf · 1 dic 2026",
     );
   });
+
+  it("un valor vacío o de solo espacios cuenta como faltante", () => {
+    expect(renderizarPie("📄 *Reporte* · corte <fecha>\n🔎 Dashboard: <link>", { fecha: "1 dic 2026", link: "" })).toBe(
+      "📄 *Reporte* · corte 1 dic 2026",
+    );
+    expect(renderizarPie("<nombre>", { nombre: "  " })).toBe("");
+  });
 });

@@ -2,17 +2,16 @@ import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { textoBusqueda } from "./busqueda";
 import { leerConfig } from "./config";
+import { recalcularEstado } from "./estado";
 import { renderizarPie } from "./pie";
-import type { ArchivoIngest, EntradaIngest, Tipo } from "./tipos";
+import type { EntradaIngest, Tipo } from "./tipos";
 import { ahoraISO, igualesSeguro, nfc, tokenAleatorio } from "./util";
+import { esObjeto, SHA_VALIDO, validar } from "./validar-ingest";
+import type { Entrada } from "./validar-ingest";
 
 type Ambiente = { Bindings: Cloudflare.Env };
 
 const MAX_BYTES = 50 * 1024 * 1024;
-const MAX_ARCHIVOS = 60;
-const SHA_VALIDO = /^[0-9a-f]{64}$/;
-const ID_VALIDO = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
-const FECHA_CON_ZONA = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const SIN_DESTINOS = "Elegir al reenviar";
 
 export const exigirIngest: MiddlewareHandler<Ambiente> = async (c, next) => {
@@ -71,30 +70,6 @@ ingest.put("/ingest/archivos/:sha", async (c) => {
 
 // ---------- POST /ingest: la tarjeta completa ----------
 
-type Fallo = { error: string; campo: string };
-
-/** La entrada ya revisada y normalizada (NFC, fechas en UTC, opcionales con su valor por defecto). */
-type Entrada = {
-  id: string;
-  tipo: string;
-  titulo: string;
-  fecha: string;
-  generado: string;
-  archivos: ArchivoIngest[];
-  miniatura: string | null;
-  pie: string | null;
-  texto_extra: string | null;
-  link: string | null;
-  kpi: string | null;
-  destinos: string[] | null;
-  confirmacion: boolean;
-  variables: Record<string, string>;
-  importado: boolean;
-  reenviada: boolean;
-  en_bandeja: boolean;
-  reemplaza: string[];
-};
-
 /**
  * Lo que ya hay en D1 de una tarjeta que se actualiza. Solo sirve para decidir (201/200, tipo,
  * visto_en, búsqueda): el lote nunca reescribe con estos valores lo que la app pudo cambiar.
@@ -107,51 +82,6 @@ type Previa = {
   shas: string[];
   destinos: string[];
 };
-
-const esTexto = (x: unknown): x is string => typeof x === "string";
-const esSha = (x: unknown): x is string => esTexto(x) && SHA_VALIDO.test(x);
-const esId = (x: unknown): x is string => esTexto(x) && ID_VALIDO.test(x);
-const esFecha = (x: unknown) => esTexto(x) && FECHA_CON_ZONA.test(x) && !Number.isNaN(Date.parse(x));
-const esObjeto = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
-// Un opcional puede faltar o venir en null.
-const falta = (x: unknown) => x === undefined || x === null;
-
-function esArchivo(a: unknown): a is ArchivoIngest {
-  if (!esObjeto(a)) return false;
-  const { nombre, sha256, mime, bytes } = a;
-  return esTexto(nombre) && nombre.length > 0 && esSha(sha256) && esTexto(mime) && mime.length > 0 &&
-    Number.isSafeInteger(bytes) && (bytes as number) >= 0;
-}
-
-/** Revisa el cuerpo contra `EntradaIngest`. Devuelve el primer campo que no cuadra, o null. */
-function validar(e: Record<string, unknown>): Fallo | null {
-  const mal = (campo: string): Fallo => ({ error: `${campo} inválido`, campo });
-  if (!esId(e.id)) return mal("id");
-  if (!esTexto(e.tipo) || e.tipo.length === 0) return mal("tipo");
-  if (!esTexto(e.titulo) || e.titulo.length < 1 || e.titulo.length > 200) return mal("titulo");
-  if (!esFecha(e.fecha)) return mal("fecha");
-  if (!esFecha(e.generado)) return mal("generado");
-  const a = e.archivos;
-  if (!Array.isArray(a) || a.length > MAX_ARCHIVOS || !a.every(esArchivo)) return mal("archivos");
-  // Dos nombres iguales tras NFC chocarían en la llave (card_id, nombre).
-  if (new Set(a.map((x) => nfc(x.nombre))).size !== a.length) return mal("archivos");
-  if (!falta(e.miniatura) && !(esObjeto(e.miniatura) && esSha(e.miniatura.sha256))) return mal("miniatura");
-  for (const campo of ["pie", "texto_extra", "link", "kpi"]) {
-    if (!falta(e[campo]) && !esTexto(e[campo])) return mal(campo);
-  }
-  const d = e.destinos;
-  if (!falta(d) && !(Array.isArray(d) && d.every((x) => esTexto(x) && x.length > 0))) return mal("destinos");
-  for (const campo of ["confirmacion", "importado", "en_bandeja"]) {
-    if (!falta(e[campo]) && typeof e[campo] !== "boolean") return mal(campo);
-  }
-  const v = e.variables;
-  if (!falta(v) && !(esObjeto(v) && Object.values(v).every(esTexto))) return mal("variables");
-  const inicial = e.estado_inicial;
-  if (!falta(inicial) && inicial !== "por_reenviar" && inicial !== "reenviada") return mal("estado_inicial");
-  const r = e.reemplaza;
-  if (!falta(r) && !(Array.isArray(r) && r.every(esId))) return mal("reemplaza");
-  return null;
-}
 
 function normalizar(e: EntradaIngest): Entrada {
   return {
@@ -201,24 +131,6 @@ async function leerPrevia(db: D1Database, id: string): Promise<Previa | null> {
     .first<Omit<Previa, "shas" | "destinos"> & { shas: string; destinos: string }>();
   if (!fila) return null;
   return { ...fila, shas: JSON.parse(fila.shas), destinos: JSON.parse(fila.destinos) };
-}
-
-/**
- * Estado según las reglas de la tarjeta: `aviso` si su tipo es de solo lectura (en la config);
- * `reenviada` si todos sus destinos llevan ✓; si no, `por_reenviar`.
- */
-export function recalcularEstado(db: D1Database, id: string): D1PreparedStatement {
-  return db
-    .prepare(
-      `UPDATE cards SET estado = CASE
-         WHEN EXISTS (SELECT 1 FROM config, json_each(config.valor) AS t
-                      WHERE config.clave = 'tipos' AND json_extract(t.value, '$.id') = cards.tipo
-                        AND json_extract(t.value, '$.solo_lectura') = 1) THEN 'aviso'
-         WHEN NOT EXISTS (SELECT 1 FROM card_destinos WHERE card_id = cards.id AND marcado_en IS NULL) THEN 'reenviada'
-         ELSE 'por_reenviar' END
-       WHERE id = ?`,
-    )
-    .bind(id);
 }
 
 const conjuntoSha = (shas: string[]) => [...new Set(shas)].sort().join(",");

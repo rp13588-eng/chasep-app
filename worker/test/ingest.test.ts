@@ -323,6 +323,64 @@ describe("POST /ingest", () => {
       body: "{esto no es JSON",
     });
     expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: expect.any(String), campo: "cuerpo" });
+  });
+
+  it("un cuerpo que no es objeto responde 400 con campo cuerpo", async () => {
+    for (const cuerpo of ["[]", '"x"']) {
+      const r = await pedir("/ingest", { method: "POST", headers: conToken({ "Content-Type": "application/json" }), body: cuerpo });
+      expect(r.status, cuerpo).toBe(400);
+      expect(await r.json()).toEqual({ error: expect.any(String), campo: "cuerpo" });
+    }
+  });
+
+  it("id de 129 caracteres y tipo que no es texto responden 400 con su campo", async () => {
+    const largo = await ingestar({ id: "a".repeat(129) });
+    expect(largo.status).toBe(400);
+    expect(await largo.json()).toEqual({ error: expect.any(String), campo: "id" });
+    const noTexto = await ingestar({ tipo: 5 } as unknown as Partial<EntradaIngest>);
+    expect(noTexto.status).toBe(400);
+    expect(await noTexto.json()).toEqual({ error: expect.any(String), campo: "tipo" });
+  });
+
+  it("todos los opcionales en null equivalen a ausentes", async () => {
+    const r = await ingestar({
+      id: "todo-null",
+      tipo: "hycite",
+      destinos: null,
+      variables: null,
+      reemplaza: null,
+      en_bandeja: null,
+      estado_inicial: null,
+      confirmacion: null,
+      importado: null,
+      link: null,
+      pie: null,
+      kpi: null,
+      texto_extra: null,
+      miniatura: null,
+    } as unknown as Partial<EntradaIngest>);
+    expect(r.status).toBe(201);
+    expect(await card("todo-null")).toMatchObject({
+      tipo: "hycite",
+      en_bandeja: 1,
+      confirmacion: 0,
+      importado: 0,
+      estado: "por_reenviar",
+      link: null,
+      kpi: null,
+      texto_extra: null,
+      miniatura_sha: null,
+    });
+    expect(await destinos("todo-null")).toEqual([{ destino: "Reporte HyCite", marcado_en: null, marcado_por: null }]);
+  });
+
+  it("destinos repetidos quedan una vez, en el orden de su primera aparición", async () => {
+    await ingestar({ id: "repetidos", tipo: "invitaciones", destinos: ["Alfa", "Beta", "Alfa"] });
+    expect(await destinos("repetidos")).toEqual([
+      { destino: "Alfa", marcado_en: null, marcado_por: null },
+      { destino: "Beta", marcado_en: null, marcado_por: null },
+    ]);
   });
 
   it("al actualizar, card_archivos queda como la lista del payload", async () => {
