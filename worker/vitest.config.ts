@@ -8,8 +8,6 @@ export default defineConfig(async () => {
       cloudflareTest({
         wrangler: { configPath: "./wrangler.toml" },
         miniflare: {
-          // El workerd embebido en el pool soporta hasta 2026-08-22; solo afecta a las pruebas.
-          compatibilityDate: "2026-08-22",
           bindings: { INGEST_TOKEN: "token-de-prueba", TEST_MIGRATIONS: migraciones },
         },
       }),

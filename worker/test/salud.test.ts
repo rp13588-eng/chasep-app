@@ -26,8 +26,10 @@ describe("Worker base", () => {
 
   it("la config sembrada trae 18 tipos y budget va primero", async () => {
     const fila = await env.DB.prepare("SELECT valor FROM config WHERE clave = 'tipos'").first<{ valor: string }>();
-    const tipos = JSON.parse(fila!.valor) as { id: string }[];
+    const tipos = JSON.parse(fila!.valor) as { id: string; solo_lectura: unknown }[];
     expect(tipos).toHaveLength(18);
     expect(tipos[0].id).toBe("budget");
+    expect(tipos.every((t) => typeof t.solo_lectura === "boolean")).toBe(true);
+    expect(tipos.filter((t) => t.solo_lectura === true).map((t) => t.id)).toEqual(["avisos"]);
   });
 });
