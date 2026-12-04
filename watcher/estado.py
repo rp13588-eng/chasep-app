@@ -59,6 +59,13 @@ class Miembro(NamedTuple):
     tiempo: float
 
 
+class Pendiente(NamedTuple):
+    card_id: str
+    intentos: int
+    proximo: float              # no se intenta antes de esta hora
+    ultimo_error: Optional[str]
+
+
 def _tarjeta(fila) -> Tarjeta:
     return Tarjeta(*fila[:6], json.loads(fila[6]))
 
@@ -211,3 +218,31 @@ class Estado:
     def poner_marca(self, clave: str, valor: str) -> None:
         with self.transaccion():
             self.con.execute("INSERT OR REPLACE INTO marcas VALUES (?, ?)", (clave, valor))
+
+    def pendientes_vencidos(self, ahora: float) -> List[Pendiente]:
+        """Los envíos que ya toca intentar, el que lleva más tiempo esperando primero."""
+        filas = self.con.execute("SELECT * FROM pendientes WHERE proximo <= ? ORDER BY proximo, card_id", (ahora,))
+        return [Pendiente(*f) for f in filas]
+
+    def terminar_pendiente(self, p: Pendiente) -> bool:
+        """Saca el envío de la cola, salvo que la tarjeta haya vuelto a cambiar desde que se leyó `p`
+        (`marcar_pendiente` lo deja con otro `proximo`): entonces sigue en la cola. True si lo sacó."""
+        with self.transaccion():
+            cur = self.con.execute("DELETE FROM pendientes WHERE card_id = ? AND intentos = ? AND proximo = ?",
+                                   (p.card_id, p.intentos, p.proximo))
+            return cur.rowcount > 0
+
+    def reprogramar_pendiente(self, p: Pendiente, intentos: int, proximo: float, error: str) -> bool:
+        """Anota el fallo y la hora del siguiente intento, con la misma salvedad que `terminar_pendiente`."""
+        with self.transaccion():
+            cur = self.con.execute(
+                "UPDATE pendientes SET intentos = ?, proximo = ?, ultimo_error = ? "
+                "WHERE card_id = ? AND intentos = ? AND proximo = ?",
+                (intentos, proximo, error, p.card_id, p.intentos, p.proximo))
+            return cur.rowcount > 0
+
+    def rutas_con_sha(self, sha: str) -> List[str]:
+        """Las rutas que se vieron con ese contenido, en archivos o en miembros de cualquier tarjeta."""
+        filas = self.con.execute("SELECT ruta FROM archivos WHERE sha256 = ? UNION SELECT ruta FROM miembros "
+                                 "WHERE sha256 = ? ORDER BY 1", (sha, sha))
+        return [f[0] for f in filas]

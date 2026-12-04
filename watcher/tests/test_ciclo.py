@@ -1,0 +1,203 @@
+"""Pruebas del ciclo: de los archivos a la tarjeta enviada; el payload, las miniaturas y el plist de launchd."""
+import plistlib
+import sys
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from ciclo import ciclo, payload  # noqa: E402
+from escaneo import sha256_de  # noqa: E402
+from estado import Miembro, Tarjeta  # noqa: E402
+from miniaturas import miniatura  # noqa: E402
+from servidor_falso import PruebaEnvio, medidas_png, png_de  # noqa: E402
+from util import sha, ts  # noqa: E402
+
+RAIZ_REPO = Path(__file__).resolve().parents[2]
+
+
+def ahora_de_prueba() -> float:
+    """Dos minutos después de ahora: los archivos recién escritos ya llevan quietos más de 10 s y de 30 s."""
+    return time.time() + 120
+
+
+class TestCiclo(PruebaEnvio):
+    def setUp(self):
+        super().setUp()
+        [self.salida] = self.carpetas("whatsapp_salida")
+        self.estado.poner_marca("importacion_hecha", "1")
+
+    def test_ciclo_pdf_nuevo_sube_y_envia(self):
+        pdf = self.pdf_de(self.salida.ruta / "Icebreakers_CHASEP_MEJAB_corte_2026-12-02.pdf")
+        with self.assertLogs("chasep", "INFO") as registro:
+            ciclo([self.salida], self.estado, self.cliente, ahora_de_prueba())
+        self.assertEqual([p.metodo for p in self.srv.peticiones].count("PUT"), 2)  # el PDF y su miniatura
+        [post] = self.srv.de("POST")
+        cuerpo = post.json()
+        self.assertEqual(cuerpo["id"], "icebreakers-2026-12-02")
+        self.assertEqual(cuerpo["tipo"], "icebreakers")
+        self.assertEqual(cuerpo["archivos"], [{"nombre": pdf.name, "sha256": sha256_de(pdf), "mime": "application/pdf",
+                                               "bytes": pdf.stat().st_size}])
+        self.assertIn(cuerpo["miniatura"]["sha256"], self.srv.archivos)
+        self.assertIn(cuerpo["archivos"][0]["sha256"], self.srv.archivos)
+        self.assertEqual(self.pendientes(), [])
+        self.assertIn("ENVIADA icebreakers-2026-12-02 (1 archivos)", "\n".join(registro.output))
+        self.assertIn("SUBIDO %s %d B" % (sha256_de(pdf)[:12], pdf.stat().st_size), "\n".join(registro.output))
+
+    def test_ciclo_sin_importacion_no_envia_nada(self):
+        self.estado.con.execute("DELETE FROM marcas")
+        self.pdf_de(self.salida.ruta / "Icebreakers_CHASEP_MEJAB_corte_2026-12-02.pdf")
+        ciclo([self.salida], self.estado, self.cliente, ahora_de_prueba())
+        self.assertEqual(self.srv.peticiones, [])
+        self.assertEqual(self.tarjetas(), [])
+        self.assertEqual(self.volcado()["archivos"], [])  # ni siquiera escanea: la línea base la fija la importación
+
+    def test_un_archivo_malo_no_detiene_el_ciclo(self):
+        malo = self.escribir(self.salida.ruta / "Smartick_2026-12-02.pdf", b"%PDF-malo")
+        self.escribir(self.salida.ruta / "caption.txt", b"un pie")
+        self.escribir(self.salida.ruta / "Bootcamp_corte_2026-12-02.png", png_de(40, 40))
+        self.ilegible(malo)
+        self.ilegible(self.salida.ruta / "caption.txt")
+        ahora = ahora_de_prueba()
+        with self.assertLogs("chasep", "INFO") as registro:
+            ciclo([self.salida], self.estado, self.cliente, ahora)
+            ciclo([self.salida], self.estado, self.cliente, ahora + 15)  # se reintenta; la línea no se repite
+        errores = sorted(l for l in registro.output if l.startswith("ERROR:"))
+        self.assertEqual(errores, ["ERROR:chasep:ERROR Smartick_2026-12-02.pdf: Permission denied",
+                                   "ERROR:chasep:ERROR caption.txt: Permission denied"])
+        self.assertEqual([p.json()["id"] for p in self.srv.de("POST")], ["bootcamp_corte-2026-12-02"])
+
+    def test_un_archivo_malo_que_ya_se_lee_se_procesa(self):
+        malo = self.escribir(self.salida.ruta / "Bootcamp_corte_2026-12-02.png", png_de(40, 40))
+        self.ilegible(malo)
+        ahora = ahora_de_prueba()
+        with self.assertLogs("chasep", "INFO"):
+            ciclo([self.salida], self.estado, self.cliente, ahora)
+        self.assertEqual(self.srv.de("POST"), [])
+        malo.chmod(0o644)
+        ciclo([self.salida], self.estado, self.cliente, ahora + 15)
+        self.assertEqual([p.json()["id"] for p in self.srv.de("POST")], ["bootcamp_corte-2026-12-02"])
+
+    def test_lo_que_ya_se_envio_no_se_reenvia(self):
+        self.escribir(self.salida.ruta / "Bootcamp_corte_2026-12-02.png", png_de(40, 40))
+        ciclo([self.salida], self.estado, self.cliente, ahora_de_prueba())
+        self.assertEqual(len(self.srv.de("POST")), 1)
+        ciclo([self.salida], self.estado, self.cliente, ahora_de_prueba() + 15)  # nada nuevo: nada se vuelve a mandar
+        self.assertEqual(len(self.srv.de("POST")), 1)
+
+
+class TestPayload(PruebaEnvio):
+    def tarjeta(self, card_id="x-1", tipo="budget", miembros=(), **datos):
+        base = {"titulo": "Título", "fecha": "2026-12-09T17:05:00-06:00", "variables": {"fecha": "9 de diciembre"},
+                "persona": None, "pie": None, "texto_extra": None, "destinos": None, "kpi": None, "link": None,
+                "confirmacion": False, "reemplaza": [], "archivos_meta": ["/interno"]}
+        base.update(datos)
+        t = ts(2026, 12, 9, 17, 5)
+        self.estado.guardar_tarjeta(Tarjeta(card_id, tipo, None, t - 120, t, None, base))
+        for n, mime in miembros:
+            self.estado.poner_miembro(Miembro(card_id, n.lower(), n, "/ruta/" + n, sha(n.encode()), mime, len(n), t))
+        return card_id
+
+    def test_payload_invitacion_lleva_destino_persona(self):
+        [salida] = self.carpetas("whatsapp_salida")
+        self.escribir(salida.ruta / "Invitacion_Brindis_Ana_Perez.png", b"png", ts(2026, 12, 9, 17, 5))
+        self.escribir(salida.ruta / "V3_Global_Subterritorios_X09.png", b"png2", ts(2026, 12, 9, 17, 5))
+        self.ciclo([salida], ts(2026, 12, 9, 18, 0))
+        [invitacion] = [i for i in self.tarjetas() if i.startswith("invitaciones")]
+        [budget] = [i for i in self.tarjetas() if i.startswith("budget")]
+        self.assertEqual(payload(invitacion, self.estado)["destinos"], ["Ana Perez"])
+        self.assertIsNone(payload(budget, self.estado)["destinos"])
+
+    def test_payload_con_los_destinos_del_meta(self):
+        c = self.tarjeta(tipo="invitaciones", persona="Ana Perez", destinos=["Grupo A", "Grupo B"])
+        self.assertEqual(payload(c, self.estado)["destinos"], ["Grupo A", "Grupo B"])
+
+    def test_payload_campos(self):
+        c = self.tarjeta(pie="Pie", texto_extra="Extra", kpi="K", link="https://example.com", confirmacion=True,
+                         reemplaza=["viejo-1"], miembros=[("a.png", "image/png")])
+        p = payload(c, self.estado)
+        self.assertEqual(p["id"], "x-1")
+        self.assertEqual(p["tipo"], "budget")
+        self.assertEqual(p["titulo"], "Título")
+        self.assertEqual(p["fecha"], "2026-12-09T17:05:00-06:00")
+        self.assertEqual(p["generado"], "2026-12-09T17:03:00-06:00")  # primer_tiempo
+        self.assertEqual((p["pie"], p["texto_extra"], p["kpi"], p["link"], p["confirmacion"]),
+                         ("Pie", "Extra", "K", "https://example.com", True))
+        self.assertEqual(p["variables"], {"fecha": "9 de diciembre"})
+        self.assertEqual(p["reemplaza"], ["viejo-1"])
+        self.assertIsNone(payload(self.tarjeta("x-2"), self.estado)["pie"])  # null: el Worker usa la plantilla
+        self.assertNotIn("archivos_meta", p)
+        for opcional in ("estado_inicial", "en_bandeja", "importado", "miniatura"):
+            self.assertNotIn(opcional, p)
+
+    def test_payload_copia_lo_de_la_importacion_solo_si_esta(self):
+        c = self.tarjeta(estado_inicial="reenviada", en_bandeja=False, importado=True)
+        p = payload(c, self.estado)
+        self.assertEqual((p["estado_inicial"], p["en_bandeja"], p["importado"]), ("reenviada", False, True))
+
+    def test_payload_orden_de_archivos(self):
+        c = self.tarjeta(miembros=[
+            ("notas.txt", "text/plain"), ("10 x.png", "image/png"), ("tablero.html", "text/html"),
+            ("2 x.png", "image/png"), ("01 Resumen.pdf", "application/pdf"), ("02 foto.jpg", "image/jpeg"),
+            ("A.png", "image/png"), ("Corte.pdf", "application/pdf")])
+        self.assertEqual([a["nombre"] for a in payload(c, self.estado)["archivos"]],
+                         ["02 foto.jpg", "2 x.png", "10 x.png", "A.png", "01 Resumen.pdf", "Corte.pdf",
+                          "tablero.html", "notas.txt"])
+
+    def test_payload_con_miniatura(self):
+        c = self.tarjeta(miembros=[("a.png", "image/png")])
+        self.assertEqual(payload(c, self.estado, "ab" * 32)["miniatura"], {"sha256": "ab" * 32})
+
+
+class TestMiniaturas(PruebaEnvio):
+    def test_miniatura_de_pdf_es_png_de_480(self):
+        pdf = self.pdf_de(self.tmp / "reporte.pdf")
+        datos = miniatura(pdf)
+        self.assertEqual(datos[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(max(medidas_png(datos)), 480)
+
+    def test_miniatura_de_png_grande_baja_a_480(self):
+        ruta = self.escribir(self.tmp / "grande.png", png_de(1200, 600))
+        self.assertEqual(medidas_png(miniatura(ruta)), (480, 240))
+
+    def test_html_y_texto_no_llevan_miniatura(self):
+        for nombre in ("tablero.html", "notas.txt"):
+            self.assertIsNone(miniatura(self.escribir(self.tmp / nombre, b"<p>x</p>")))
+
+    def test_si_sips_falla_no_hay_miniatura_y_se_registra_una_vez(self):
+        roto = self.escribir(self.tmp / "roto.pdf", b"no es un pdf")
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.assertIsNone(miniatura(roto))
+            self.assertIsNone(miniatura(roto))
+        errores = [l for l in registro.output if l.startswith("ERROR:")]
+        self.assertEqual(len(errores), 1)
+        self.assertIn("roto.pdf", errores[0])
+
+    def test_sips_no_deja_restos(self):
+        import tempfile
+        antes = set(Path(tempfile.gettempdir()).iterdir())
+        miniatura(self.pdf_de(self.tmp / "r.pdf"))
+        with self.assertLogs("chasep", "ERROR"):
+            miniatura(self.escribir(self.tmp / "roto.pdf", b"no es un pdf"))
+        # `self.tmp` es de la prueba y se borra al final; lo demás de /tmp debe quedar igual.
+        self.assertEqual(set(Path(tempfile.gettempdir()).iterdir()) - antes - {self.tmp}, set())
+
+
+class TestPlist(unittest.TestCase):
+    def test_plist_de_launchd(self):
+        with open(RAIZ_REPO / "watcher/com.chasep.reportes.watcher.plist", "rb") as f:
+            p = plistlib.load(f)
+        raiz = "/Users/alejandrosepulveda/chasep-app"
+        self.assertEqual(p["Label"], "com.chasep.reportes.watcher")
+        self.assertEqual(p["ProgramArguments"], ["/usr/bin/python3", raiz + "/watcher/chasep_watcher.py"])
+        self.assertEqual(p["WorkingDirectory"], raiz)
+        self.assertIs(p["RunAtLoad"], True)
+        self.assertIs(p["KeepAlive"], True)
+        self.assertEqual(p["ThrottleInterval"], 30)
+        self.assertEqual(p["StandardOutPath"], raiz + "/estado/launchd.log")
+        self.assertEqual(p["StandardErrorPath"], raiz + "/estado/launchd.log")
+
+
+if __name__ == "__main__":
+    unittest.main()
