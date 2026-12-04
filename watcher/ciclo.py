@@ -282,7 +282,12 @@ def _falla_de_ciclo(etapa: str, error: BaseException) -> None:
 
 
 def _agrupar(carpetas, estado: Estado, ahora: float) -> None:
-    listos = escanear(carpetas, estado, ahora, "vivo")
+    agrupar_listos(escanear(carpetas, estado, ahora, "vivo"), carpetas, estado, ahora)
+
+
+def agrupar_listos(listos, carpetas, estado: Estado, ahora: float) -> None:
+    """Agrupa en tarjetas lo que devolvió `escanear`: metas, luego archivos, luego textos. Lo comparten el
+    ciclo y la importación de 30 días (6.1), cada uno con su modo de escaneo."""
     for l in (l for l in listos if es_meta(l.ruta.name)):
         _seguro(l.ruta, lambda: asignar_meta(l, estado, ahora))
     res = _seguro(Path("(metas)"), lambda: reservados(carpetas))

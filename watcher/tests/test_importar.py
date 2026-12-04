@@ -1,0 +1,132 @@
+"""Pruebas de la importación de 30 días (6.1). Solo carpetas temporales: nunca ~/Claude ni el estado real."""
+import os
+import sys
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import importar  # noqa: E402
+from escaneo import escanear  # noqa: E402
+from servidor_falso import PruebaEnvio  # noqa: E402
+from util import ts  # noqa: E402
+
+
+def ahora_de_prueba() -> float:
+    return time.time() + 120
+
+
+class TestImportar(PruebaEnvio):
+    def setUp(self):
+        super().setUp()
+        [self.salida] = self.carpetas("whatsapp_salida")
+        self.carpetas_ = [self.salida]
+        self.ahora = ahora_de_prueba()
+
+    def pdf(self, nombre, cuando):
+        """Un PDF de verdad (con miniatura) con esa fecha, en la carpeta de salida."""
+        self.n_pdf = getattr(self, "n_pdf", 0) + 1  # contenido distinto en cada uno: el mismo SHA se tomaría por copia
+        ruta = self.pdf_de(self.salida.ruta / nombre, 600 + self.n_pdf)
+        os.utime(ruta, (cuando, cuando))
+        return ruta
+
+    def datos(self, card_id):
+        return self.estado.tarjeta(card_id).datos
+
+    def test_antes_del_corte_es_reenviada_y_despues_por_reenviar(self):
+        self.pdf("Smartick_2026-11-25.pdf", ts(2026, 11, 25, 12))
+        self.pdf("Smartick_2026-12-03.pdf", ts(2026, 12, 3, 12))
+        importar.preparar(self.carpetas_, self.estado, self.ahora)
+        self.assertEqual(self.datos("smartick-2026-11-25")["estado_inicial"], "reenviada")
+        self.assertEqual(self.datos("smartick-2026-12-03")["estado_inicial"], "por_reenviar")
+        self.assertTrue(self.datos("smartick-2026-11-25")["importado"])
+
+    def test_invitacion_vieja_va_solo_a_historial(self):
+        self.escribir(self.salida.ruta / "Invitacion_Brindis_Ana_Perez.png", b"png", ts(2026, 11, 20, 12))
+        self.escribir(self.salida.ruta / "Invitacion_Brindis_Luis_Mora.png", b"png2", ts(2026, 12, 3, 12))
+        importar.preparar(self.carpetas_, self.estado, self.ahora)
+        viejas = [i for i in self.tarjetas() if "Ana_Perez" in i]
+        nuevas = [i for i in self.tarjetas() if "Luis_Mora" in i]
+        self.assertEqual(self.datos(viejas[0])["en_bandeja"], False)
+        self.assertEqual(self.datos(viejas[0])["estado_inicial"], "reenviada")
+        self.assertEqual(self.datos(nuevas[0])["en_bandeja"], True)
+
+    def test_x02_queda_por_reenviar(self):
+        [reportes] = self.carpetas("reportes_salida")
+        for nombre in ("01 Global por subterritorio X02.png", "02 Detalle X02.png"):
+            self.escribir(reportes.ruta / "X02" / nombre, nombre.encode(), ts(2026, 12, 3, 18, 38))
+        importar.preparar([reportes], self.estado, self.ahora)
+        [card] = [i for i in self.tarjetas() if i.startswith("budget")]
+        self.assertEqual(self.datos(card)["estado_inicial"], "por_reenviar")
+        self.assertEqual(self.estado.tarjeta(card).tipo, "budget")
+
+    def test_seco_no_envia_y_escribe_reporte(self):
+        self.pdf("Smartick_2026-11-25.pdf", ts(2026, 11, 25, 12))
+        self.pdf("Smartick_2026-12-03.pdf", ts(2026, 12, 3, 12))
+        self.escribir(self.salida.ruta / "Invitacion_Brindis_Ana_Perez.png", b"png", ts(2026, 11, 20, 12))
+        self.pdf("Smartick_2026-10-01.pdf", ts(2026, 10, 1, 12))
+        raiz = self.tmp / "raiz"
+        ruta = importar.seco(self.carpetas_, raiz, self.ahora)
+        self.assertEqual(ruta, raiz / "estado" / "importacion-seco.txt")
+        self.assertEqual(self.srv.peticiones, [])
+        self.assertFalse((raiz / "estado" / "watcher.sqlite3").exists())  # el estado real ni se crea
+        texto = ruta.read_text(encoding="utf-8")
+        self.assertIn("smartick · por_reenviar: 1", texto)
+        self.assertIn("smartick · reenviada: 1", texto)
+        self.assertIn("invitaciones · reenviada: 1", texto)
+        self.assertIn("smartick-2026-12-03 · Smartick · 3 dic · 1 archivos · por_reenviar · bandeja", texto)
+        self.assertIn("historial", texto)
+        self.assertIn("Smartick_2026-12-03.pdf", texto)  # los archivos de lo que se reenvía
+        self.assertIn("MB a subir", texto)
+        self.assertIn("whatsapp_salida: 1", texto)  # el archivo anterior a DESDE, solo como conteo
+        self.assertNotIn("Smartick_2026-10-01", texto)
+
+    def test_real_dos_veces_no_duplica(self):
+        self.pdf("Smartick_2026-12-03.pdf", ts(2026, 12, 3, 12))
+        self.pdf("Smartick_2026-11-25.pdf", ts(2026, 11, 25, 12))
+        importar.real(self.carpetas_, self.estado, self.cliente, self.ahora, salida=lambda *_: None)
+        ids = sorted(p.json()["id"] for p in self.srv.de("POST"))
+        puts, posts = len(self.srv.de("PUT")), len(self.srv.de("POST"))
+        self.assertEqual(ids, ["smartick-2026-11-25", "smartick-2026-12-03"])
+        self.assertGreater(puts, 0)
+        importar.real(self.carpetas_, self.estado, self.cliente, self.ahora, salida=lambda *_: None)
+        self.assertEqual(len(self.srv.de("PUT")), puts)
+        self.assertEqual(len(self.srv.de("POST")), posts)
+        self.assertEqual(self.tarjetas(), ids)
+
+    def test_real_pone_marca_importacion_hecha_y_manda_los_campos(self):
+        self.pdf("Smartick_2026-11-25.pdf", ts(2026, 11, 25, 12))
+        self.assertIsNone(self.estado.marca("importacion_hecha"))
+        mensajes = []
+        importar.real(self.carpetas_, self.estado, self.cliente, self.ahora, salida=mensajes.append)
+        self.assertIsNotNone(self.estado.marca("importacion_hecha"))
+        [post] = self.srv.de("POST")
+        cuerpo = post.json()
+        self.assertEqual((cuerpo["estado_inicial"], cuerpo["importado"]), ("reenviada", True))
+        self.assertTrue(any("Enviando 1/1 · smartick-2026-11-25 (1 archivos)" in m for m in mensajes))
+        self.assertNotIn("token", " ".join(mensajes).lower())
+
+    def test_excluir_deja_los_archivos_ignorados(self):
+        pdf = self.pdf("Smartick_2026-12-03.pdf", ts(2026, 12, 3, 12))
+        self.pdf("Smartick_2026-12-02.pdf", ts(2026, 12, 2, 12))
+        importar.real(self.carpetas_, self.estado, self.cliente, self.ahora, excluir=["smartick-2026-12-03"],
+                      salida=lambda *_: None)
+        self.assertEqual(self.tarjetas(), ["smartick-2026-12-02"])
+        self.assertEqual([p.json()["id"] for p in self.srv.de("POST")], ["smartick-2026-12-02"])
+        a = self.estado.archivo(pdf)
+        self.assertEqual((a.situacion, a.card_id), ("ignorado", None))
+        # el modo vivo no lo lista después, ni siquiera pasado el tiempo de estabilidad
+        self.assertEqual(escanear(self.carpetas_, self.estado, self.ahora + 100, "vivo"), [])
+        self.assertEqual(self.tarjetas(), ["smartick-2026-12-02"])
+
+    def test_reporte_marca_con_advertencia_lo_que_el_worker_recortaria(self):
+        self.pdf("Smartick_2026-12-03.pdf", ts(2026, 12, 3, 12))
+        importar.preparar(self.carpetas_, self.estado, self.ahora)
+        t = self.estado.tarjeta("smartick-2026-12-03")
+        self.estado.guardar_tarjeta(t._replace(datos=dict(t.datos, titulo="x" * 201)))
+        self.assertIn("⚠ título de más de 200", importar.reporte(self.estado, self.carpetas_))
+
+
+if __name__ == "__main__":
+    unittest.main()
