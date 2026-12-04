@@ -1,7 +1,10 @@
 import { Hono } from "hono";
 import { exigirSesion } from "./auth";
+import { textoBusqueda } from "./busqueda";
+import { recalcularEstado } from "./estado";
 import type { DetalleCard, Destino, ResumenCard } from "./tipos";
-import { aBase64Url, deBase64Url, plegar } from "./util";
+import { aBase64Url, ahoraISO, deBase64Url, nfc, plegar } from "./util";
+import { esObjeto } from "./validar-ingest";
 
 type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
 
@@ -216,5 +219,97 @@ tarjetas.get("/cards", async (c) => {
 
 tarjetas.get("/cards/:id", async (c) => {
   const d = await leerDetalle(c.env.DB, c.req.param("id"), new URL(c.req.url).origin);
+  return d ? c.json(d) : c.json({ error: "no encontrada" }, 404);
+});
+
+const MAX_PIE = 4000;
+
+type Cambios = { pie?: string; visto?: true; destino?: { nombre: string; marcado: boolean } };
+
+/** Revisa el cuerpo de PATCH; devuelve los cambios o el primer campo que no cuadra. */
+function validarPatch(v: unknown): Cambios | Error400 {
+  const mal = (campo: string): Error400 => ({ error: `${campo} inválido`, campo });
+  if (!esObjeto(v)) return { error: "el cuerpo debe ser un objeto", campo: "cuerpo" };
+  const cambios: Cambios = {};
+  if (v.pie !== undefined) {
+    if (typeof v.pie !== "string" || nfc(v.pie).length > MAX_PIE) return mal("pie");
+    cambios.pie = nfc(v.pie);
+  }
+  if (v.visto !== undefined) {
+    if (v.visto !== true) return mal("visto");
+    cambios.visto = true;
+  }
+  if (v.destino !== undefined) {
+    if (!esObjeto(v.destino)) return mal("destino");
+    if (typeof v.destino.nombre !== "string") return mal("destino.nombre");
+    if (typeof v.destino.marcado !== "boolean") return mal("destino.marcado");
+    cambios.destino = { nombre: nfc(v.destino.nombre), marcado: v.destino.marcado };
+  }
+  if (cambios.pie === undefined && !cambios.visto && !cambios.destino) {
+    return { error: "el cuerpo no trae pie, visto ni destino", campo: "cuerpo" };
+  }
+  return cambios;
+}
+
+type Previa = { tipo: string; titulo: string; pie: string; texto_extra: string | null; kpi: string | null };
+
+// Tres llamadas a D1: lecturas (batch), escrituras (batch) y el detalle (batch).
+tarjetas.patch("/cards/:id", async (c) => {
+  const id = c.req.param("id");
+  let cuerpo: unknown;
+  try {
+    cuerpo = await c.req.json();
+  } catch {
+    return c.json<Error400>({ error: "el cuerpo no es JSON", campo: "cuerpo" }, 400);
+  }
+  const cambios = validarPatch(cuerpo);
+  if ("error" in cambios) return c.json(cambios, 400);
+
+  const db = c.env.DB;
+  const [tarjeta, destinos, archivos, nombreTipo] = await db.batch([
+    db.prepare("SELECT tipo, titulo, pie, texto_extra, kpi FROM cards WHERE id = ?").bind(id),
+    db.prepare("SELECT destino FROM card_destinos WHERE card_id = ? ORDER BY orden").bind(id),
+    db.prepare("SELECT nombre FROM card_archivos WHERE card_id = ? ORDER BY orden").bind(id),
+    db
+      .prepare(
+        `SELECT json_extract(t.value, '$.nombre') AS nombre FROM config, json_each(config.valor) AS t
+          WHERE config.clave = 'tipos' AND json_extract(t.value, '$.id') = (SELECT tipo FROM cards WHERE id = ?)`,
+      )
+      .bind(id),
+  ]);
+  const previa = (tarjeta.results as Previa[])[0];
+  if (!previa) return c.json({ error: "no encontrada" }, 404);
+  const nombresDestino = (destinos.results as { destino: string }[]).map((d) => d.destino);
+  if (cambios.destino && !nombresDestino.includes(cambios.destino.nombre)) {
+    return c.json<Error400>({ error: "destino inválido: la tarjeta no lo tiene", campo: "destino.nombre" }, 400);
+  }
+
+  const ahora = ahoraISO();
+  const lote: D1PreparedStatement[] = [];
+  if (cambios.pie !== undefined) {
+    const busqueda = textoBusqueda(
+      { titulo: previa.titulo, pie: cambios.pie, texto_extra: previa.texto_extra, kpi: previa.kpi },
+      nombresDestino,
+      (archivos.results as { nombre: string }[]).map((a) => a.nombre),
+      (nombreTipo.results[0] as { nombre: string } | undefined)?.nombre ?? previa.tipo,
+    );
+    lote.push(
+      db.prepare("UPDATE cards SET pie = ?2, pie_editado = 1, busqueda = ?3, actualizado = ?4 WHERE id = ?1").bind(id, cambios.pie, busqueda, ahora),
+    );
+  }
+  if (cambios.visto) {
+    lote.push(db.prepare("UPDATE cards SET visto_en = COALESCE(visto_en, ?2) WHERE id = ?1").bind(id, ahora));
+  }
+  if (cambios.destino) {
+    lote.push(
+      db
+        .prepare("UPDATE card_destinos SET marcado_en = ?3, marcado_por = 'app' WHERE card_id = ?1 AND destino = ?2")
+        .bind(id, cambios.destino.nombre, cambios.destino.marcado ? ahora : null),
+    );
+  }
+  lote.push(recalcularEstado(db, id));
+  await db.batch(lote);
+
+  const d = await leerDetalle(db, id, new URL(c.req.url).origin);
   return d ? c.json(d) : c.json({ error: "no encontrada" }, 404);
 });

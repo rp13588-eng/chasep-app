@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { ajustes } from "./ajustes";
 import { archivos } from "./archivos";
 import { auth } from "./auth";
 import { ingest } from "./ingest";
@@ -23,5 +24,6 @@ app.route("/", ingest);
 app.route("/", archivos);
 app.route("/", auth);
 app.route("/", tarjetas);
+app.route("/", ajustes);
 
 export default app;
