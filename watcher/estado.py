@@ -66,15 +66,21 @@ def _tarjeta(fila) -> Tarjeta:
 class Estado:
     def __init__(self, ruta_db):
         Path(ruta_db).parent.mkdir(parents=True, exist_ok=True)
-        # Autocommit: las transacciones las abre y las cierra `transaccion()`.
-        self.con = sqlite3.connect(str(ruta_db), isolation_level=None)
+        # Autocommit: las transacciones las abre y las cierra `transaccion()`. Si otro proceso escribe en el
+        # archivo (importar.py con el watcher activo), se espera hasta 30 s; asignar_meta y asignar_reservado
+        # calculan SHA dentro de su transacción.
+        self.con = sqlite3.connect(str(ruta_db), timeout=30, isolation_level=None)
         self.con.executescript(ESQUEMA)
         self._nivel = 0
 
     @contextmanager
     def transaccion(self) -> Iterator[None]:
         """Todo o nada. Es reentrante: solo la más externa hace BEGIN y COMMIT, o ROLLBACK si algo falla,
-        aunque la falla venga de adentro; las de adentro se suman a ella."""
+        aunque la falla venga de adentro; las de adentro se suman a ella.
+
+        La más externa toma el candado de escritura al empezar (BEGIN IMMEDIATE): si otro proceso lo tiene,
+        espera su turno. Con un BEGIN diferido, una llamada que lee y luego escribe fallaría al instante con
+        "database is locked", porque SQLite no espera al pasar de lectura a escritura."""
         if self._nivel:
             self._nivel += 1
             try:
@@ -82,7 +88,7 @@ class Estado:
             finally:
                 self._nivel -= 1
             return
-        self.con.execute("BEGIN")
+        self.con.execute("BEGIN IMMEDIATE")
         self._nivel = 1
         try:
             yield

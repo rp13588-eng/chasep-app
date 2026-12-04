@@ -41,7 +41,8 @@ class PruebaWatcher(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-        self.estado = Estado(self.tmp / "estado" / "watcher.sqlite3")
+        self.ruta_db = self.tmp / "estado" / "watcher.sqlite3"
+        self.estado = Estado(self.ruta_db)
         self.addCleanup(self.estado.con.close)
         olvidar_errores()  # lo que otra prueba ya registró como ilegible no cuenta aquí
         self.addCleanup(olvidar_errores)

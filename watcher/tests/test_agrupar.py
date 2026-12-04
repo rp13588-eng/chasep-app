@@ -1,6 +1,7 @@
 """Pruebas de la agrupación: versiones, duplicados, ventana de 10 min, espera sin grupo y textos."""
 import sqlite3
 import sys
+import threading
 import time
 import unittest
 from datetime import datetime
@@ -12,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from agrupar import asignar, asignar_texto, leer_texto  # noqa: E402
 from constantes import MX  # noqa: E402
 from escaneo import escanear  # noqa: E402
+from estado import Estado  # noqa: E402
 from tipos import clasificar  # noqa: E402
 from util import PruebaWatcher, sha, ts  # noqa: E402
 
@@ -334,6 +336,44 @@ class TestAgrupar(PruebaWatcher):
                 asignar_texto(del_texto, "pie", "Resumen", self.estado, ahora)
         self.assertEqual(self.volcado(), antes)  # el pie no quedó puesto y el texto sigue esperando
         self.assertIsNone(self.estado.tarjeta("smartick-2026-12-02").datos["pie"])
+
+    def test_dos_procesos_esperan_su_turno(self):
+        # El watcher (launchd) e importar.py --real usan el mismo archivo. Aquí un hilo con su propio Estado hace
+        # de ese otro proceso: mientras escribe, `asignar` espera su turno en vez de fallar con "database is locked".
+        [salida] = self.carpetas("whatsapp_salida")
+        self.escribir(salida.ruta / "Compras_CHASEP_2026-12-02.pdf", b"%PDF", ts(2026, 12, 2, 9, 0))
+        ahora = ts(2026, 12, 2, 9, 1)
+        [listo] = self.listos([salida], ahora)
+        ocupado, tiempos, fallas = threading.Event(), {}, []
+
+        def otro_proceso():
+            otro = Estado(self.ruta_db)
+            try:
+                with otro.transaccion():
+                    otro.poner_marca("otro_proceso", "escribió")  # ya tiene el candado de escritura
+                    tiempos["tomado"] = time.monotonic()
+                    ocupado.set()
+                    time.sleep(0.5)
+                    tiempos["soltando"] = time.monotonic()
+            except BaseException as e:
+                fallas.append(e)
+            finally:
+                ocupado.set()
+                otro.con.close()
+
+        hilo = threading.Thread(target=otro_proceso)
+        hilo.start()
+        self.addCleanup(hilo.join)
+        self.assertTrue(ocupado.wait(2))
+        card = asignar(listo, sha(b"%PDF"), clasif_de(listo), self.estado, ahora)
+        fin = time.monotonic()
+        hilo.join()
+        self.assertEqual(fallas, [])
+        self.assertEqual(card, "compras-2026-12-02")
+        self.assertGreaterEqual(fin, tiempos["soltando"])  # terminó hasta que el otro soltó el archivo
+        self.assertTrue(0.4 <= fin - tiempos["tomado"] < 2, fin - tiempos["tomado"])
+        self.assertEqual(self.tarjetas(), ["compras-2026-12-02"])
+        self.assertEqual(self.estado.marca("otro_proceso"), "escribió")  # lo del otro también quedó
 
     def test_texto_utf8_con_y_sin_bom(self):
         con_bom = self.escribir(self.tmp / "a.txt", "﻿Resumen del día\r\nLínea 2".encode("utf-8"))
