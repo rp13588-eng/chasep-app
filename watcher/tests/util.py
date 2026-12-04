@@ -1,0 +1,82 @@
+"""Ayudas de las pruebas del watcher: carpetas temporales con las reglas reales, archivos con fecha y estado temporal.
+
+Nada de aquí toca ~/Claude, ~/whatsapp-mcp ni ESTADO_DB: todo vive en un TemporaryDirectory por prueba.
+"""
+import dataclasses
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from agrupar import asignar, asignar_texto, leer_texto  # noqa: E402
+from constantes import ESTABILIDAD_S, MX  # noqa: E402
+from escaneo import escanear, sha256_de  # noqa: E402
+from estado import Estado  # noqa: E402
+from tipos import CARPETAS, clasificar, es_meta, rol_texto  # noqa: E402
+
+C = {c.clave: c for c in CARPETAS}
+
+
+def ts(a, m, d, h=0, mi=0, s=0) -> float:
+    """Epoch de una hora de CDMX."""
+    return datetime(a, m, d, h, mi, s, tzinfo=MX).timestamp()
+
+
+def sha(contenido: bytes) -> str:
+    return hashlib.sha256(contenido).hexdigest()
+
+
+class PruebaWatcher(unittest.TestCase):
+    """Cada prueba tiene su carpeta temporal y su estado SQLite temporal."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.estado = Estado(self.tmp / "estado" / "watcher.sqlite3")
+        self.addCleanup(self.estado.con.close)
+
+    def carpetas(self, *claves: str) -> list:
+        """Las carpetas de CARPETAS, con sus reglas, pero apuntando a la carpeta temporal."""
+        return [dataclasses.replace(C[k], ruta=self.tmp / k) for k in claves]
+
+    def escribir(self, ruta: Path, contenido: bytes = b"x", cuando: Optional[float] = None) -> Path:
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        ruta.write_bytes(contenido)
+        if cuando is not None:
+            os.utime(ruta, (cuando, cuando))
+        return ruta
+
+    def escribir_meta(self, ruta: Path, meta, cuando: Optional[float]) -> Path:
+        return self.escribir(ruta, json.dumps(meta, ensure_ascii=False).encode("utf-8"), cuando)
+
+    def listos(self, carpetas, ahora: float, modo: str = "importacion") -> list:
+        """Dos pasadas separadas por ESTABILIDAD_S: la primera registra y la segunda devuelve lo estable."""
+        escanear(carpetas, self.estado, ahora - ESTABILIDAD_S, modo)
+        return escanear(carpetas, self.estado, ahora, modo)
+
+    def asignar(self, listos, ahora: float) -> Dict[Path, Optional[str]]:
+        """Lo que hace el ciclo con lo que no es meta: primero los archivos sueltos y luego los textos."""
+        ids = {}
+        for l in listos:
+            if not es_meta(l.ruta.name) and rol_texto(l.ruta.name) is None:
+                clasif = clasificar(l.ruta.name, l.carpeta, datetime.fromtimestamp(l.tiempo, MX))
+                ids[l.ruta] = asignar(l, sha256_de(l.ruta), clasif, self.estado, ahora)
+        for l in listos:
+            rol = rol_texto(l.ruta.name)
+            if rol is not None:
+                ids[l.ruta] = asignar_texto(l, rol, leer_texto(l.ruta), self.estado, ahora)
+        return ids
+
+    def tarjetas(self) -> List[str]:
+        return [f[0] for f in self.estado.con.execute("SELECT id FROM tarjetas ORDER BY id")]
+
+    def pendientes(self) -> List[str]:
+        return [f[0] for f in self.estado.con.execute("SELECT card_id FROM pendientes ORDER BY card_id")]

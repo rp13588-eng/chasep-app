@@ -1,0 +1,215 @@
+"""Reglas de agrupación: a qué tarjeta va cada archivo suelto, cada texto y cada meta. Todas usan `tiempo`.
+
+Orden de un ciclo: primero los metas (`asignar_meta`), luego los archivos sueltos que no están en `reservados`
+(`asignar`) y al final los textos (`asignar_texto`). None siempre quiere decir "nada que mandar por ahora":
+el archivo queda `esperando` y vuelve a salir en el siguiente escaneo, o quedó `ignorado` y ya no sale.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from datetime import datetime
+from pathlib import Path
+from typing import Optional
+
+from constantes import ESPERA_SIN_GRUPO_S, ESTABILIDAD_S, GRACIA_META_S, MX, VENTANA_GRUPO_S
+from escaneo import Listo, sha256_de
+from estado import Archivo, Estado, Miembro, Tarjeta
+from meta import MetaInvalido, leer_meta
+from tipos import Clasificacion, fecha_larga, fecha_tarjeta, id_tarjeta, normalizar_nombre
+
+log = logging.getLogger("chasep")
+
+_MIME = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+         "html": "text/html", "txt": "text/plain"}
+
+
+def _local(t: float) -> datetime:
+    return datetime.fromtimestamp(t, MX)
+
+
+def _iso(f: datetime) -> str:
+    return f.isoformat(timespec="seconds")
+
+
+def _mime(nombre: str) -> str:
+    return _MIME.get(nombre.rsplit(".", 1)[-1].lower() if "." in nombre else "", "application/octet-stream")
+
+
+def _datos_nuevos() -> dict:
+    return {"titulo": None, "fecha": None, "generado": None, "variables": {}, "persona": None, "pie": None,
+            "texto_extra": None, "destinos": None, "kpi": None, "link": None, "confirmacion": False, "reemplaza": []}
+
+
+def _marcar(listo: Listo, estado: Estado, ahora: float, situacion: str, sha: Optional[str] = None,
+            card_id: Optional[str] = None) -> None:
+    """Guarda cómo quedó el archivo; conserva el `visto_desde` que le puso el escaneo."""
+    previo = estado.archivo(listo.ruta)
+    visto_desde = previo.visto_desde if previo is not None else ahora
+    estado.guardar_archivo(Archivo(str(listo.ruta), listo.carpeta.clave, listo.tamano, listo.mtime, listo.tiempo,
+                                   visto_desde, sha, card_id, situacion))
+
+
+# ---------- archivos sueltos (reglas 1 a 4) ----------
+
+def asignar(listo: Listo, sha: str, clasif: Optional[Clasificacion], estado: Estado, ahora: float) -> Optional[str]:
+    """El id de la tarjeta del archivo, o None si debe esperar (o no tiene tipo y se ignora)."""
+    nombre = listo.ruta.name
+    if clasif is None:
+        _marcar(listo, estado, ahora, "ignorado")
+        log.info("IGNORADO %s (sin tipo)", nombre)
+        return None
+    copia_de = estado.card_de_sha(sha)
+    if copia_de is not None:  # regla 3: es una copia; se registra la ruta y ninguna tarjeta cambia
+        _marcar(listo, estado, ahora, "listo", sha, copia_de)
+        log.info("DUPLICADO %s = %s", nombre, copia_de)
+        return copia_de
+    if ahora - listo.tiempo < GRACIA_META_S:  # por si llega su meta
+        return None
+    if clasif.clave:  # regla 1
+        clave = clasif.clave
+        card_id = id_tarjeta(clasif.tipo, clave)
+    else:  # regla 2
+        cercana = estado.tarjeta_cercana(clasif.tipo, listo.tiempo, VENTANA_GRUPO_S)
+        if cercana is not None:
+            card_id, clave = cercana.id, cercana.clave
+        elif ahora - listo.tiempo < ESPERA_SIN_GRUPO_S:
+            return None
+        else:
+            clave = _local(listo.tiempo).strftime("%Y%m%d-%H%M")
+            card_id = id_tarjeta(clasif.tipo, clave)
+    _sumar(card_id, clave, clasif, listo, sha, estado)
+    _marcar(listo, estado, ahora, "listo", sha, card_id)
+    estado.marcar_pendiente(card_id, ahora)
+    log.info("CLASIFICADO %s tipo=%s card=%s", nombre, clasif.tipo, card_id)
+    return card_id
+
+
+def _sumar(card_id: str, clave: Optional[str], clasif: Clasificacion, listo: Listo, sha: str, estado: Estado) -> None:
+    """Crea o actualiza la tarjeta con el archivo. El más antiguo da título, fecha y variables a la automática."""
+    t = estado.tarjeta(card_id)
+    nueva = t is None
+    if nueva:
+        t = Tarjeta(card_id, clasif.tipo, clave, listo.tiempo, listo.tiempo, None, _datos_nuevos())
+    datos = dict(t.datos)  # conserva las llaves que no son de aquí (las de la importación, por ejemplo)
+    if nueva or (t.meta_ruta is None and listo.tiempo < t.primer_tiempo):
+        datos.update(titulo=clasif.titulo, fecha=_iso(fecha_tarjeta(clasif.fecha, _local(listo.tiempo))),
+                     variables=dict(clasif.variables), persona=clasif.persona)
+    primer = min(t.primer_tiempo, listo.tiempo)
+    datos["generado"] = _iso(_local(primer))
+    estado.guardar_tarjeta(t._replace(primer_tiempo=primer, ultimo_tiempo=max(t.ultimo_tiempo, listo.tiempo),
+                                      datos=datos))
+    nombre = listo.ruta.name
+    estado.poner_miembro(Miembro(card_id, normalizar_nombre(nombre), nombre, str(listo.ruta), sha, _mime(nombre),
+                                 listo.tamano, listo.tiempo))  # regla 4: por nombre normalizado gana el más nuevo
+
+
+# ---------- textos (regla 5) ----------
+
+def leer_texto(ruta) -> str:
+    """El contenido de un .txt: UTF-8 (con o sin BOM) y, si no lo es, cp1252."""
+    crudo = Path(ruta).read_bytes()
+    try:
+        texto = crudo.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = crudo.decode("cp1252", errors="replace")
+    return texto.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def asignar_texto(listo: Listo, rol: str, texto: str, estado: Estado, ahora: float) -> Optional[str]:
+    """Pone el texto en `rol` (pie o texto_extra) de la tarjeta con un miembro en su misma carpeta, la más
+    cercana a ≤ VENTANA_GRUPO_S. Si aún no hay tarjeta, espera; pasada la ventana, se ignora y se registra."""
+    nombre = listo.ruta.name
+    carpeta = str(listo.ruta.parent)
+    cerca = [(abs(m.tiempo - listo.tiempo), m.card_id) for m in estado.miembros_cerca(listo.tiempo, VENTANA_GRUPO_S)
+             if os.path.dirname(m.ruta) == carpeta]
+    if not cerca:
+        if ahora - listo.tiempo < VENTANA_GRUPO_S:
+            return None
+        _marcar(listo, estado, ahora, "ignorado")
+        log.info("IGNORADO %s (sin tarjeta)", nombre)
+        return None
+    card_id = min(cerca)[1]
+    t = estado.tarjeta(card_id)
+    estado.guardar_tarjeta(t._replace(datos={**t.datos, rol: texto.strip() or None}))
+    _marcar(listo, estado, ahora, "listo", None, card_id)
+    estado.marcar_pendiente(card_id, ahora)
+    log.info("CLASIFICADO %s tipo=%s card=%s", nombre, t.tipo, card_id)
+    return card_id
+
+
+# ---------- metas (regla 6) ----------
+
+def _estable(ruta: Path, estado: Estado, ahora: float) -> Optional[Archivo]:
+    """El registro del archivo si existe y lleva ESTABILIDAD_S sin cambiar; si no, None."""
+    try:
+        st = os.stat(ruta)
+    except OSError:
+        return None
+    a = estado.archivo(ruta)
+    if a is None or (a.tamano, a.mtime) != (st.st_size, st.st_mtime) or ahora - a.visto_desde < ESTABILIDAD_S:
+        return None
+    return a
+
+
+def asignar_meta(listo: Listo, estado: Estado, ahora: float) -> Optional[str]:
+    """Arma la tarjeta de un `.meta.json`: su id manda y sus archivos pueden estar ya en otras tarjetas.
+
+    Espera hasta VENTANA_GRUPO_S (desde el `tiempo` del meta) a que todos sus archivos estén estables;
+    después sigue con los que haya y registra los que faltan. Las tarjetas automáticas que tenían esos
+    archivos salen del estado y van en `reemplaza`. None si espera o si el meta no cuadra (se ignora).
+    """
+    nombre = listo.ruta.name
+    try:
+        meta = leer_meta(listo.ruta)
+    except MetaInvalido as e:
+        _marcar(listo, estado, ahora, "ignorado")
+        log.info("IGNORADO %s (meta inválido: %s)", nombre, e)
+        return None
+    estables, faltan = [], []
+    for n in meta.archivos:
+        a = _estable(listo.ruta.parent / n, estado, ahora)
+        if a is None:
+            faltan.append(n)
+        else:
+            estables.append(a)
+    if faltan and ahora - listo.tiempo < VENTANA_GRUPO_S:
+        return None
+    for n in faltan:
+        log.info("FALTA %s (meta %s)", n, meta.id)
+
+    shas = [sha256_de(a.ruta) for a in estables]
+    reemplaza = set()
+    for a, sha in zip(estables, shas):
+        reemplaza.update(t.id for t in estado.tarjetas_con(a.ruta, sha) if t.meta_ruta is None and t.id != meta.id)
+    for vieja in sorted(reemplaza):
+        estado.reemplazar_tarjeta(vieja, meta.id)
+        log.info("REEMPLAZADA %s por %s", vieja, meta.id)
+
+    previa = estado.tarjeta(meta.id)
+    datos = dict(previa.datos) if previa is not None else _datos_nuevos()
+    variables = dict(datos.get("variables") or {})
+    variables.update(fecha=fecha_larga(meta.fecha.date()),
+                     nombre=Path(estables[0].ruta).name if estables else meta.titulo)
+    if meta.link:
+        variables["link"] = meta.link
+    tiempos = [listo.tiempo] + [a.tiempo for a in estables]
+    datos.update(titulo=meta.titulo, fecha=_iso(meta.fecha), generado=_iso(_local(min(tiempos))),
+                 variables=variables, destinos=list(meta.destinos) if meta.destinos else None, kpi=meta.kpi,
+                 link=meta.link, confirmacion=meta.confirmacion,
+                 reemplaza=sorted(set(datos.get("reemplaza") or []) | reemplaza))
+    # Un caption.txt o whatsapp.txt pudo llenarlos; el meta solo los cambia si los trae.
+    if meta.pie is not None:
+        datos["pie"] = meta.pie
+    if meta.texto_extra is not None:
+        datos["texto_extra"] = meta.texto_extra
+    estado.guardar_tarjeta(Tarjeta(meta.id, meta.tipo, None, min(tiempos), max(tiempos), str(listo.ruta), datos))
+    estado.quitar_miembros(meta.id)  # los miembros son los archivos que nombra el meta, ni uno más
+    for a, sha in zip(estables, shas):
+        n = Path(a.ruta).name
+        estado.poner_miembro(Miembro(meta.id, normalizar_nombre(n), n, a.ruta, sha, _mime(n), a.tamano, a.tiempo))
+        estado.guardar_archivo(a._replace(sha256=sha, card_id=meta.id, situacion="listo"))
+    _marcar(listo, estado, ahora, "listo", None, meta.id)
+    estado.marcar_pendiente(meta.id, ahora)
+    log.info("CLASIFICADO %s tipo=%s card=%s", nombre, meta.tipo, meta.id)
+    return meta.id
