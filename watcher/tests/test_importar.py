@@ -7,7 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import ciclo as modulo_ciclo  # noqa: E402
 import importar  # noqa: E402
+from unittest import mock  # noqa: E402
 from escaneo import escanear  # noqa: E402
 from servidor_falso import PruebaEnvio  # noqa: E402
 from util import ts  # noqa: E402
@@ -126,6 +128,41 @@ class TestImportar(PruebaEnvio):
         t = self.estado.tarjeta("smartick-2026-12-03")
         self.estado.guardar_tarjeta(t._replace(datos=dict(t.datos, titulo="x" * 201)))
         self.assertIn("⚠ título de más de 200", importar.reporte(self.estado, self.carpetas_))
+
+    def test_real_no_pone_marca_si_quedan_archivos_sin_agrupar(self):
+        self.pdf("Smartick_2026-12-03.pdf", ts(2026, 12, 3, 12))
+        mensajes = []
+        with mock.patch.object(modulo_ciclo, "reservados", side_effect=OSError("EIO")), \
+                self.assertLogs("chasep", "INFO") as registro:
+            rc = importar.real(self.carpetas_, self.estado, self.cliente, self.ahora, salida=mensajes.append)
+        self.assertEqual(rc, 1)
+        self.assertIsNone(self.estado.marca("importacion_hecha"))
+        self.assertTrue(any("SIN AGRUPAR Smartick_2026-12-03.pdf" in m for m in mensajes))
+        self.assertIn("SIN AGRUPAR Smartick_2026-12-03.pdf", "\n".join(registro.output))
+
+    def test_seco_avisa_archivos_sin_agrupar(self):
+        self.pdf("Smartick_2026-12-03.pdf", ts(2026, 12, 3, 12))
+        with mock.patch.object(modulo_ciclo, "reservados", side_effect=OSError("EIO")), self.assertLogs("chasep"):
+            ruta = importar.seco(self.carpetas_, self.tmp / "raiz", self.ahora)
+        texto = ruta.read_text(encoding="utf-8")
+        self.assertIn("⚠ Archivos sin agrupar: 1", texto)
+        self.assertIn("Smartick_2026-12-03.pdf", texto)
+
+    def test_excluir_una_tarjeta_ya_enviada_avisa(self):
+        pdf = self.pdf("Smartick_2026-12-03.pdf", ts(2026, 12, 3, 12))
+        importar.real(self.carpetas_, self.estado, self.cliente, self.ahora, salida=lambda *_: None)
+        peticiones = len(self.srv.peticiones)
+        mensajes = []
+        with self.assertLogs("chasep", "INFO") as registro:
+            importar.real(self.carpetas_, self.estado, self.cliente, self.ahora,
+                          excluir=["smartick-2026-12-03"], salida=mensajes.append)
+        aviso = ("AVISO smartick-2026-12-03 ya está en el servidor; para quitarla: npx wrangler d1 execute "
+                 "chasep-reportes --remote --command \"delete from cards where id='smartick-2026-12-03'\"")
+        self.assertIn(aviso, mensajes)
+        self.assertIn(aviso, "\n".join(registro.output))
+        self.assertEqual(self.tarjetas(), [])
+        self.assertEqual(self.estado.archivo(pdf).situacion, "ignorado")
+        self.assertEqual(len(self.srv.peticiones), peticiones)  # no se pidió nada al servidor
 
 
 if __name__ == "__main__":

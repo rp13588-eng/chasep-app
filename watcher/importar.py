@@ -28,7 +28,7 @@ from ciclo import MAX_BYTES, agrupar_listos, enviar_pendientes  # noqa: E402
 from cliente import ClienteAPI, leer_token  # noqa: E402
 from constantes import API_BASE, CORTE, DESDE, ESTADO_DB, MX, RAIZ, SYNC_LOG  # noqa: E402
 from escaneo import _admitido, escanear  # noqa: E402
-from estado import Estado, Tarjeta  # noqa: E402
+from estado import Estado, Tarjeta, nfc  # noqa: E402
 from tipos import CARPETAS  # noqa: E402
 
 log = logging.getLogger("chasep")
@@ -47,9 +47,12 @@ class FiltroBase(logging.Filter):
 
 # ---------- preparar ----------
 
-def preparar(carpetas, estado: Estado, ahora: float, excluir: Iterable[str] = ()) -> None:
+def preparar(carpetas, estado: Estado, ahora: float, excluir: Iterable[str] = ()) -> List[str]:
     """Escanea, agrupa y marca las tarjetas (sin enviar nada). Si la importación ya se hizo (marca puesta), solo
     agrupa lo que haya quedado sin ver y no vuelve a marcar: las tarjetas del modo vivo no son importadas."""
+    # Lo que ya existía antes de esta corrida: si no está en `pendientes`, ya salió al servidor.
+    enviadas_antes = {i for (i,) in estado.con.execute(
+        "SELECT id FROM tarjetas WHERE id NOT IN (SELECT card_id FROM pendientes)")}
     listos = [l for l in escanear(carpetas, estado, ahora, "importacion") if ahora - l.mtime > MIN_ANTIGUEDAD_S]
     agrupar_listos(listos, carpetas, estado, ahora)
     if estado.marca("importacion_hecha") is None:
@@ -60,8 +63,35 @@ def preparar(carpetas, estado: Estado, ahora: float, excluir: Iterable[str] = ()
             datos = dict(t.datos, estado_inicial=inicial, importado=True,
                          en_bandeja=not (t.tipo == "invitaciones" and inicial == "reenviada"))
             estado.guardar_tarjeta(t._replace(datos=datos))
+    avisos = []
     for card_id in excluir:
         _quitar(estado, card_id)
+        if card_id in enviadas_antes:  # el servidor la tiene: quitarla de allá es decisión de Alejandro
+            avisos.append("AVISO %s ya está en el servidor; para quitarla: npx wrangler d1 execute chasep-reportes "
+                          "--remote --command \"delete from cards where id='%s'\"" % (card_id, card_id))
+            log.warning(avisos[-1])
+    return avisos
+
+
+LIMITE_SIN_AGRUPAR = 20
+
+
+def sin_agrupar(estado: Estado, carpetas, ahora: float) -> List[str]:
+    """Rutas de archivos de la ventana de importación (DESDE ≤ mtime ≤ ahora − 60 s) que quedaron `esperando`:
+    el agrupado falló (se registró como ERROR) y no pasaron a ninguna tarjeta."""
+    claves = [c.clave for c in carpetas]
+    filas = estado.con.execute(
+        "SELECT ruta, carpeta FROM archivos WHERE situacion = 'esperando' AND mtime >= ? AND mtime <= ? ORDER BY ruta",
+        (DESDE.timestamp(), ahora - MIN_ANTIGUEDAD_S)).fetchall()
+    por_clave = {c.clave: c for c in carpetas}
+    salida = []
+    for ruta, clave in filas:
+        if clave in por_clave:
+            try:
+                salida.append(str(Path(ruta).relative_to(nfc(por_clave[clave].ruta))))
+            except ValueError:
+                salida.append(ruta)
+    return salida
 
 
 def _quitar(estado: Estado, card_id: str) -> None:
@@ -121,7 +151,7 @@ def _avisos(t: Tarjeta, titulo: str, miembros) -> List[str]:
     return avisos
 
 
-def reporte(estado: Estado, carpetas, excluir: Iterable[str] = ()) -> str:
+def reporte(estado: Estado, carpetas, excluir: Iterable[str] = (), sueltos: Iterable[str] = ()) -> str:
     tarjetas = _tarjetas(estado)
     cuenta: Counter = Counter()
     lineas: List[str] = []
@@ -158,6 +188,12 @@ def reporte(estado: Estado, carpetas, excluir: Iterable[str] = ()) -> str:
     excluidas = sorted(set(excluir))
     if excluidas:
         salida += ["", "EXCLUIDAS (no se crean y sus archivos quedan ignorados)"] + ["%s" % i for i in excluidas]
+    sueltos = list(sueltos)
+    if sueltos:
+        salida += ["", "⚠ Archivos sin agrupar: %d (el agrupado falló; --real no pondría la marca)" % len(sueltos)]
+        salida += ["    %s" % r for r in sueltos[:LIMITE_SIN_AGRUPAR]]
+        if len(sueltos) > LIMITE_SIN_AGRUPAR:
+            salida.append("    … y %d más" % (len(sueltos) - LIMITE_SIN_AGRUPAR))
     salida += ["", "TOTAL: %s MB a subir (%d archivos distintos)" % (_mb(sum(shas.values())), len(shas)),
                "", "TARJETAS (fecha · tipo · id · título · N archivos · estado · bandeja/historial)"] + lineas
     return "\n".join(salida) + "\n"
@@ -173,7 +209,7 @@ def seco(carpetas, raiz, ahora: float, excluir: Iterable[str] = ()) -> Path:
         try:
             preparar(carpetas, estado, ahora, excluir)
             _registrar_base(base_por_carpeta(estado, carpetas))
-            texto = reporte(estado, carpetas, excluir)
+            texto = reporte(estado, carpetas, excluir, sin_agrupar(estado, carpetas, ahora))
         finally:
             estado.con.close()
     ruta = Path(raiz) / "estado" / "importacion-seco.txt"
@@ -203,7 +239,8 @@ def real(carpetas, estado: Estado, cliente: ClienteAPI, ahora: float, excluir: I
          salida: Callable[..., None] = print) -> int:
     """Importa de verdad. 0 si todo salió y quedó la marca `importacion_hecha`; 1 si quedó algo sin enviar
     (la marca no se pone: se vuelve a correr y retoma lo pendiente)."""
-    preparar(carpetas, estado, ahora, excluir)
+    for aviso in preparar(carpetas, estado, ahora, excluir):
+        salida(aviso)
     _registrar_base(base_por_carpeta(estado, carpetas))
     with estado.transaccion():  # una corrida nueva reintenta ya lo que falló en la anterior
         estado.con.execute("UPDATE pendientes SET proximo = ?, intentos = 0", (ahora,))
@@ -214,6 +251,17 @@ def real(carpetas, estado: Estado, cliente: ClienteAPI, ahora: float, excluir: I
     if quedan:
         salida("Quedan %d tarjetas sin enviar (ver el registro); vuelve a correr --real" % quedan)
         log.error("IMPORTACIÓN incompleta: enviadas %d, sin enviar %d", enviadas, quedan)
+        return 1
+    sueltos = sin_agrupar(estado, carpetas, ahora)
+    if sueltos:  # el agrupado falló en ellos: marcar ahora los dejaría pasar como tarjetas nuevas del modo vivo
+        for r in sueltos[:LIMITE_SIN_AGRUPAR]:
+            salida("SIN AGRUPAR %s" % r)
+            log.error("SIN AGRUPAR %s", r)
+        if len(sueltos) > LIMITE_SIN_AGRUPAR:
+            salida("… y %d archivos más sin agrupar" % (len(sueltos) - LIMITE_SIN_AGRUPAR))
+        log.error("IMPORTACIÓN incompleta: %d archivos sin agrupar", len(sueltos))
+        salida("Importación incompleta: %d archivos sin agrupar; no se pone la marca. Revisa el registro y vuelve a correr --real"
+               % len(sueltos))
         return 1
     estado.poner_marca("importacion_hecha", datetime.fromtimestamp(ahora, MX).isoformat(timespec="seconds"))
     log.info("IMPORTACIÓN hecha: %d tarjetas enviadas", enviadas)
