@@ -10,8 +10,17 @@ import { sha256Hex } from "../src/util";
 const reto = (r: { response: { clientDataJSON: string } }) =>
   (JSON.parse(atob(r.response.clientDataJSON)) as { challenge: string }).challenge;
 const originales = { ...verificadores };
+// Las falsas fijan las opciones que src/ le pasa a la librería: un valor equivocado hace fallar la prueba.
+function opcionesComunes(o: any) {
+  expect(o.expectedOrigin).toBe(env.APP_ORIGIN);
+  expect(o.expectedRPID).toBe(env.RP_ID);
+  expect(o.requireUserVerification).toBe(true);
+  expect(typeof o.expectedChallenge).toBe("function");
+}
+let credEsperada: { id: string; publicKey: number[]; counter: number; transports: string[] } | null = null;
 beforeAll(() => {
   verificadores.registro = (async (o: any) => {
+    opcionesComunes(o);
     if (!(await o.expectedChallenge(reto(o.response)))) throw new Error("reto");
     return {
       verified: true,
@@ -21,6 +30,15 @@ beforeAll(() => {
     };
   }) as any;
   verificadores.entrada = (async (o: any) => {
+    opcionesComunes(o);
+    expect(o.credential.id).toBe(o.response.id);
+    expect(o.credential.publicKey).toBeInstanceOf(Uint8Array);
+    if (credEsperada) {
+      expect(o.credential.id).toBe(credEsperada.id);
+      expect([...o.credential.publicKey]).toEqual(credEsperada.publicKey);
+      expect(o.credential.counter).toBe(credEsperada.counter);
+      expect(o.credential.transports).toEqual(credEsperada.transports);
+    }
     if (!(await o.expectedChallenge(reto(o.response)))) throw new Error("reto");
     return { verified: true, authenticationInfo: { newCounter: o.credential.counter + 5 } };
   }) as any;
@@ -119,6 +137,11 @@ describe("auth", () => {
 
   it("entrada con passkey conocida da sesión nueva y actualiza contador y ultimo_uso", async () => {
     const id = await insertarPasskey();
+    await env.DB
+      .prepare("UPDATE passkeys SET clave_publica = 'AQID-g', contador = 7, transportes = '[\"internal\",\"hybrid\"]' WHERE id = ?")
+      .bind(id)
+      .run();
+    credEsperada = { id, publicKey: [1, 2, 3, 250], counter: 7, transports: ["internal", "hybrid"] };
     const o = await post("/auth/entrada/opciones", {});
     expect(o.status).toBe(200);
     const op = (await o.json()) as { challenge: string; allowCredentials?: unknown[]; userVerification: string };
@@ -130,7 +153,8 @@ describe("auth", () => {
     const { token } = (await r.json()) as { token: string };
     expect((await pedir("/salud-sesion", { headers: { Authorization: `Bearer ${token}` } })).status).toBe(200);
     const pk = await env.DB.prepare("SELECT contador, ultimo_uso FROM passkeys WHERE id = ?").bind(id).first<any>();
-    expect(pk.contador).toBe(5);
+    credEsperada = null;
+    expect(pk.contador).toBe(12);
     expect(pk.ultimo_uso).not.toBeNull();
   });
 
