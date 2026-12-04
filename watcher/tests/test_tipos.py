@@ -45,6 +45,19 @@ class TestTipos(unittest.TestCase):
         self.assertEqual(fecha_de_corte(2, date(2026, 12, 3)), date(2026, 12, 2))
         self.assertEqual(fecha_de_corte(31, date(2026, 12, 3)), date(2026, 10, 31))
 
+    def test_fecha_de_corte_salta_meses_cortos_y_cruza_el_año(self):
+        self.assertEqual(fecha_de_corte(29, date(2026, 3, 1)), date(2026, 1, 29))  # feb-2026 no tiene 29
+        self.assertEqual(fecha_de_corte(31, date(2027, 1, 15)), date(2026, 12, 31))
+
+    def test_etiqueta_quincena_en_el_borde(self):
+        self.assertEqual(etiqueta_quincena(date(2026, 12, 15)), "1ª quincena de diciembre")
+        self.assertEqual(etiqueta_quincena(date(2026, 12, 16)), "2ª quincena de diciembre")
+
+    def test_id_sin_clave_falla(self):
+        for clave in (None, ""):
+            with self.subTest(clave=clave), self.assertRaises(ValueError):
+                id_tarjeta("compras", clave)
+
     def test_fecha_tarjeta(self):
         self.assertEqual(fecha_tarjeta(date(2026, 12, 2), dt(2026, 12, 3, 18, 38)), dt(2026, 12, 2, 18, 38))
         self.assertEqual(fecha_tarjeta(date(2026, 12, 7), dt(2026, 12, 5, 10, 0)), dt(2026, 12, 5, 10, 0))

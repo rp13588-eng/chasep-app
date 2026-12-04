@@ -104,6 +104,8 @@ def _slug(texto: str) -> str:
 
 
 def id_tarjeta(tipo: str, clave: str) -> str:
+    if not clave:
+        raise ValueError("id_tarjeta sin clave para el tipo %r" % tipo)
     return _slug("%s-%s" % (tipo, clave))[:128]
 
 
