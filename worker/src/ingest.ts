@@ -228,7 +228,8 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
           .bind(e.id, JSON.stringify(destinos)),
       );
     }
-    const marca = !previa && e.reenviada ? ahora : null;
+    // Las importadas ya se reenviaron antes: su marca lleva la fecha del propio envío (generado), no la de la importación.
+    const marca = !previa && e.reenviada ? (e.importado ? e.generado : ahora) : null;
     lote.push(
       db
         .prepare(

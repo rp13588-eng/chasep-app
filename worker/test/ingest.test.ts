@@ -212,6 +212,36 @@ describe("POST /ingest", () => {
     }
   });
 
+  it("importado con estado_inicial reenviada marca cada destino con generado, no con la hora de la petición", async () => {
+    await ingestar({
+      id: "importada-fecha", tipo: "bootcamp_corte", importado: true, estado_inicial: "reenviada",
+      generado: "2026-11-10T09:30:00-06:00",
+    });
+    const d = await destinos("importada-fecha");
+    expect(d).toHaveLength(3);
+    for (const x of d) {
+      expect(x.marcado_por).toBe("importacion");
+      expect(x.marcado_en).toBe("2026-11-10T15:30:00.000Z");
+    }
+  });
+
+  it("reenviada sin importado conserva la hora de la petición", async () => {
+    const antes = Date.now();
+    await ingestar({ id: "reenviada-hoy", tipo: "bootcamp_corte", estado_inicial: "reenviada", generado: "2026-11-10T09:30:00-06:00" });
+    for (const x of await destinos("reenviada-hoy")) {
+      expect(x.marcado_en).not.toBe("2026-11-10T15:30:00.000Z");
+      expect(new Date(x.marcado_en!).getTime()).toBeGreaterThanOrEqual(antes - 1000);
+    }
+  });
+
+  it("una segunda ingesta de una importada no toca las marcas", async () => {
+    const base = { id: "importada-doble", tipo: "bootcamp_corte", importado: true, estado_inicial: "reenviada" as const };
+    await ingestar({ ...base, generado: "2026-11-10T09:30:00-06:00" });
+    const antes = await destinos("importada-doble");
+    await ingestar({ ...base, generado: "2026-11-12T09:30:00-06:00" });
+    expect(await destinos("importada-doble")).toEqual(antes);
+  });
+
   it("tipo desconocido se guarda como otros", async () => {
     await ingestar({ id: "desconocido", tipo: "no_existe", variables: { nombre: "nota suelta.pdf" } });
     expect(await card("desconocido")).toMatchObject({ tipo: "otros", pie: "nota suelta.pdf", estado: "por_reenviar" });
