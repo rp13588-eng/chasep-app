@@ -30,12 +30,20 @@ agregadas() {
 }
 lineas=$(agregadas)
 
+# Falla cerrado: sin el token del Llavero no se puede hacer la revisión más fuerte.
+# El token solo vive en memoria (variable de shell); nunca se imprime ni se escribe a disco.
+token=$(security find-generic-password -s chasep-reportes -a ingest -w 2>/dev/null)
+if [ $? -ne 0 ] || [ -z "$token" ]; then
+  echo "No pude leer el token del Llavero (servicio chasep-reportes, cuenta ingest); no se revisó nada." >&2
+  exit 2
+fi
+
 # Solo se imprime "archivo:línea", nunca el contenido.
 # El valor del token se lee del Llavero por sustitución de procesos, sin tocar el disco.
 hallazgos=$(
   {
     printf '%s\n' "$lineas" | grep -E "$patrones" | cut -d: -f1,2 | sed 's/$/ (patrón de secreto)/'
-    printf '%s\n' "$lineas" | grep -F -f <(security find-generic-password -s chasep-reportes -a ingest -w 2>/dev/null) 2>/dev/null | cut -d: -f1,2 | sed 's/$/ (token de ingesta)/'
+    printf '%s\n' "$lineas" | grep -F -f <(printf '%s\n' "$token") 2>/dev/null | cut -d: -f1,2 | sed 's/$/ (token de ingesta)/'
   }
 )
 
