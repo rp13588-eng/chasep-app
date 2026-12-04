@@ -28,20 +28,20 @@ if [ "$estado" != "200" ]; then
 fi
 
 codigo="$(printf '%s' "$cuerpo" | python3 -c '
-import json, sys
+import json, re, sys
 try:
     c = json.load(sys.stdin)["codigo"]
-    assert isinstance(c, str) and c
+    assert isinstance(c, str) and re.fullmatch(r"[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}", c)
     print(c)
 except Exception:
     sys.exit(1)
 ')" || {
-  echo "Error: la respuesta del Worker no trae un código de alta válido." >&2
+  echo "Error: la respuesta del Worker no trae un código de alta válido (formato XXXX-XXXX)." >&2
   exit 1
 }
 
 # security -i lee el comando por stdin: el código no aparece en el argv de ningún proceso.
-printf 'add-generic-password -U -s chasep-reportes -a alta -w %s\n' "$codigo" | security -i >/dev/null 2>&1 || true
+printf 'add-generic-password -U -s chasep-reportes -a alta -w %s\n' "$codigo" | security -i >/dev/null || true
 guardado="$(security find-generic-password -s chasep-reportes -a alta -w 2>/dev/null || true)"
 if [ "$guardado" != "$codigo" ]; then
   echo "Error: no pude guardar el código de alta en el Llavero." >&2

@@ -2,12 +2,21 @@ export function ahoraISO(): string {
   return new Date().toISOString();
 }
 
+/** Bytes en base64url, sin relleno. */
+export function aBase64Url(bytes: Uint8Array): string {
+  let bin = "";
+  for (const x of bytes) bin += String.fromCharCode(x);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function deBase64Url(s: string): Uint8Array<ArrayBuffer> {
+  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+
 /** Token aleatorio en base64url (sin relleno). */
 export function tokenAleatorio(bytes = 32): string {
-  const b = crypto.getRandomValues(new Uint8Array(bytes));
-  let bin = "";
-  for (const x of b) bin += String.fromCharCode(x);
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return aBase64Url(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
 export async function sha256Hex(datos: ArrayBuffer | string): Promise<string> {

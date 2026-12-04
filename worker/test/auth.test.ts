@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { conToken, insertarPasskey, pedir, sesionDePrueba } from "./ayudas";
-import { verificadores } from "../src/auth";
+import { consumirRetoEntrada, consumirRetoRegistro, verificadores } from "../src/auth";
 import { sha256Hex } from "../src/util";
 
 // vi.mock("@simplewebauthn/server", …) no alcanza a src/ en este pool (ver `verificadores` en
@@ -18,10 +18,25 @@ function opcionesComunes(o: any) {
   expect(typeof o.expectedChallenge).toBe("function");
 }
 let credEsperada: { id: string; publicKey: number[]; counter: number; transports: string[] } | null = null;
+// Estado de las falsas: se limpia en afterEach para que un fallo no arrastre a la prueba siguiente.
+let falla: string | null = null; // si está, la verificación lanza este error
+let gastarCodigo: string | null = null; // hash del código que se gasta a media verificación de registro
+let nuevoContador: number | null = null; // contador que devuelve la falsa de entrada
+afterEach(() => {
+  credEsperada = null;
+  falla = null;
+  gastarCodigo = null;
+  nuevoContador = null;
+  vi.restoreAllMocks();
+});
 beforeAll(() => {
   verificadores.registro = (async (o: any) => {
     opcionesComunes(o);
+    if (falla) throw new Error(falla);
     if (!(await o.expectedChallenge(reto(o.response)))) throw new Error("reto");
+    if (gastarCodigo) {
+      await env.DB.prepare("UPDATE alta_codigos SET usado_en = ? WHERE codigo_hash = ?").bind(new Date().toISOString(), gastarCodigo).run();
+    }
     return {
       verified: true,
       registrationInfo: {
@@ -31,6 +46,7 @@ beforeAll(() => {
   }) as any;
   verificadores.entrada = (async (o: any) => {
     opcionesComunes(o);
+    if (falla) throw new Error(falla);
     expect(o.credential.id).toBe(o.response.id);
     expect(o.credential.publicKey).toBeInstanceOf(Uint8Array);
     if (credEsperada) {
@@ -40,7 +56,7 @@ beforeAll(() => {
       expect(o.credential.transports).toEqual(credEsperada.transports);
     }
     if (!(await o.expectedChallenge(reto(o.response)))) throw new Error("reto");
-    return { verified: true, authenticationInfo: { newCounter: o.credential.counter + 5 } };
+    return { verified: true, authenticationInfo: { newCounter: nuevoContador ?? o.credential.counter + 5 } };
   }) as any;
 });
 afterAll(() => Object.assign(verificadores, originales));
@@ -67,9 +83,18 @@ async function opcionesRegistro(codigo: string) {
   return (await r.json()) as { challenge: string; user: { name: string }; authenticatorSelection: any; attestation: string };
 }
 
+async function retosDe(codigo: string): Promise<number> {
+  const hash = await sha256Hex(codigo.replace("-", ""));
+  const f = await env.DB.prepare("SELECT COUNT(*) AS n FROM retos WHERE codigo_hash = ?").bind(hash).first<{ n: number }>();
+  return f!.n;
+}
+
+const pasado = (min: number) => new Date(Date.now() - min * 60000).toISOString();
+
 describe("auth", () => {
   it("alta-codigo exige el token de ingesta", async () => {
     expect((await pedir("/auth/alta-codigo", { method: "POST" })).status).toBe(401);
+    expect((await pedir("/auth/alta-codigo", { method: "POST", headers: { Authorization: "Bearer token-equivocado" } })).status).toBe(401);
     const r = await pedir("/auth/alta-codigo", { method: "POST", headers: conToken() });
     expect(r.status).toBe(200);
     const { codigo, expira } = (await r.json()) as { codigo: string; expira: string };
@@ -86,6 +111,12 @@ describe("auth", () => {
     const op = await opcionesRegistro(codigo);
     expect(op.user.name).toBe("alejandro");
     expect(op.attestation).toBe("none");
+    expect((op as any).rp).toEqual({ id: env.RP_ID, name: env.RP_NAME });
+    expect((op as any).user.id).toBe(btoa("chasep-alejandro").replace(/=+$/, ""));
+    const filaReto = await env.DB.prepare("SELECT expira FROM retos WHERE reto = ?").bind(op.challenge).first<{ expira: string }>();
+    const minReto = (Date.parse(filaReto!.expira) - Date.now()) / 60000;
+    expect(minReto).toBeGreaterThan(4.9);
+    expect(minReto).toBeLessThan(5.1);
     expect(op.authenticatorSelection).toMatchObject({ residentKey: "required", userVerification: "required" });
 
     const id = `cred-${crypto.randomUUID()}`;
@@ -94,6 +125,7 @@ describe("auth", () => {
     const { token, expira } = (await r.json()) as { token: string; expira: string };
     const horas = (Date.parse(expira) - Date.now()) / 3_600_000;
     expect(horas).toBeGreaterThan(11.9);
+    expect(horas).toBeLessThan(12.1);
 
     const pk = await env.DB.prepare("SELECT * FROM passkeys WHERE id = ?").bind(id).first<any>();
     expect(pk).toMatchObject({ equipo: "iPhone de prueba", contador: 0, clave_publica: "AQID-g", transportes: '["internal"]' });
@@ -122,6 +154,23 @@ describe("auth", () => {
     ]);
     expect(rs.map((r) => r.status).sort()).toEqual([200, 400]);
     expect((await post("/auth/registro/opciones", { codigo: c2, equipo: "C" })).status).toBe(400);
+    expect(await retosDe(c2)).toBe(0);
+  });
+
+  it("la carrera del código la decide el UPDATE ... WHERE usado_en IS NULL", async () => {
+    // La falsa gasta el código a media verificación: la comprobación previa ya pasó en las dos
+    // peticiones, así que solo el UPDATE condicionado puede detenerlas.
+    const codigo = await codigoNuevo();
+    const a = await opcionesRegistro(codigo);
+    const b = await opcionesRegistro(codigo);
+    gastarCodigo = await sha256Hex(codigo.replace("-", ""));
+    const rs = await Promise.all([
+      post("/auth/registro/verificar", { codigo, equipo: "A-carrera", respuesta: respuestaDe(`cred-${crypto.randomUUID()}`, a.challenge) }),
+      post("/auth/registro/verificar", { codigo, equipo: "B-carrera", respuesta: respuestaDe(`cred-${crypto.randomUUID()}`, b.challenge) }),
+    ]);
+    expect(rs.map((r) => r.status)).toEqual([400, 400]);
+    expect(await retosDe(codigo)).toBe(0);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM passkeys WHERE equipo IN ('A-carrera','B-carrera')").first<{ n: number }>()).toEqual({ n: 0 });
   });
 
   it("código vencido se rechaza", async () => {
@@ -153,7 +202,6 @@ describe("auth", () => {
     const { token } = (await r.json()) as { token: string };
     expect((await pedir("/salud-sesion", { headers: { Authorization: `Bearer ${token}` } })).status).toBe(200);
     const pk = await env.DB.prepare("SELECT contador, ultimo_uso FROM passkeys WHERE id = ?").bind(id).first<any>();
-    credEsperada = null;
     expect(pk.contador).toBe(12);
     expect(pk.ultimo_uso).not.toBeNull();
   });
@@ -162,6 +210,7 @@ describe("auth", () => {
     const op = (await (await post("/auth/entrada/opciones", {})).json()) as { challenge: string };
     const r = await post("/auth/entrada/verificar", { respuesta: respuestaDe("no-existe", op.challenge) });
     expect(r.status).toBe(401);
+    expect(await r.json()).toEqual({ error: "entrada no verificada" });
   });
 
   it("un reto no se puede usar dos veces", async () => {
@@ -170,7 +219,9 @@ describe("auth", () => {
     const cuerpo = { respuesta: respuestaDe(id, op.challenge) };
     const rs = await Promise.all([post("/auth/entrada/verificar", cuerpo), post("/auth/entrada/verificar", cuerpo)]);
     expect(rs.map((r) => r.status).sort()).toEqual([200, 401]);
-    expect((await post("/auth/entrada/verificar", cuerpo)).status).toBe(401);
+    const tercero = await post("/auth/entrada/verificar", cuerpo);
+    expect(tercero.status).toBe(401);
+    expect(await tercero.json()).toEqual({ error: "entrada no verificada" });
   });
 
   it("sesión vencida o inexistente responde 401", async () => {
@@ -195,5 +246,136 @@ describe("auth", () => {
     expect((await pedir("/auth/salir", { method: "POST", headers: h })).status).toBe(204);
     expect((await pedir("/salud-sesion", { headers: h })).status).toBe(401);
     expect((await pedir("/auth/salir", { method: "POST" })).status).toBe(401);
+  });
+  it("un reto de registro no sirve para entrar, ni uno de entrada para registrar", async () => {
+    // registro -> entrada
+    const id = await insertarPasskey();
+    const codigo = await codigoNuevo();
+    const reg = await opcionesRegistro(codigo);
+    const r1 = await post("/auth/entrada/verificar", { respuesta: respuestaDe(id, reg.challenge) });
+    expect(r1.status).toBe(401);
+    // entrada -> registro (con la fila de un reto de entrada que, además, lleva el hash del código)
+    const hash = await sha256Hex(codigo.replace("-", ""));
+    const retoE = `entrada-${crypto.randomUUID()}`;
+    await env.DB.prepare("INSERT INTO retos (reto, tipo, codigo_hash, expira) VALUES (?, 'entrada', ?, ?)").bind(retoE, hash, pasado(-5)).run();
+    const r2 = await post("/auth/registro/verificar", { codigo, equipo: "Mac", respuesta: respuestaDe(`cred-${crypto.randomUUID()}`, retoE) });
+    expect(r2.status).toBe(400);
+    // y un reto de entrada sin código tampoco registra
+    const op = (await (await post("/auth/entrada/opciones", {})).json()) as { challenge: string };
+    const r3 = await post("/auth/registro/verificar", { codigo, equipo: "Mac", respuesta: respuestaDe(`cred-${crypto.randomUUID()}`, op.challenge) });
+    expect(r3.status).toBe(400);
+    // consultas directas: el tipo es parte de la condición
+    const a = `reg-${crypto.randomUUID()}`;
+    await env.DB.prepare("INSERT INTO retos (reto, tipo, codigo_hash, expira) VALUES (?, 'registro', ?, ?)").bind(a, hash, pasado(-5)).run();
+    expect(await consumirRetoEntrada(env.DB, a)).toBe(false);
+    const b = `ent-${crypto.randomUUID()}`;
+    await env.DB.prepare("INSERT INTO retos (reto, tipo, codigo_hash, expira) VALUES (?, 'entrada', ?, ?)").bind(b, hash, pasado(-5)).run();
+    expect(await consumirRetoRegistro(env.DB, b, hash)).toBe(false);
+    // el código sigue sin gastarse
+    expect((await post("/auth/registro/opciones", { codigo, equipo: "Mac" })).status).toBe(200);
+  });
+
+  it("el reto del código A no sirve con el código B", async () => {
+    const A = await codigoNuevo();
+    const B = await codigoNuevo();
+    const reg = await opcionesRegistro(A);
+    const r = await post("/auth/registro/verificar", { codigo: B, equipo: "Mac", respuesta: respuestaDe(`cred-${crypto.randomUUID()}`, reg.challenge) });
+    expect(r.status).toBe(400);
+    const hashA = await sha256Hex(A.replace("-", ""));
+    const hashB = await sha256Hex(B.replace("-", ""));
+    expect(await consumirRetoRegistro(env.DB, reg.challenge, hashB)).toBe(false);
+    expect(await consumirRetoRegistro(env.DB, reg.challenge, hashA)).toBe(true);
+    expect((await post("/auth/registro/opciones", { codigo: B, equipo: "Mac" })).status).toBe(200);
+  });
+
+  it("un reto vencido se rechaza", async () => {
+    // El middleware de /auth/* borra los vencidos antes de que se consuman, así que la condición
+    // `expira` de la consulta se prueba directo sobre ella.
+    const hash = await sha256Hex("ABCD2345");
+    for (const [tipo, usar] of [
+      ["registro", (r: string) => consumirRetoRegistro(env.DB, r, hash)],
+      ["entrada", (r: string) => consumirRetoEntrada(env.DB, r)],
+    ] as const) {
+      const vencido = `v-${crypto.randomUUID()}`;
+      const vigente = `n-${crypto.randomUUID()}`;
+      const ins = env.DB.prepare("INSERT INTO retos (reto, tipo, codigo_hash, expira) VALUES (?, ?, ?, ?)");
+      await env.DB.batch([ins.bind(vencido, tipo, hash, pasado(1)), ins.bind(vigente, tipo, hash, pasado(-1))]);
+      expect(await usar(vencido)).toBe(false);
+      expect(await usar(vigente)).toBe(true);
+    }
+    // y por HTTP: un reto vencido no abre sesión
+    const id = await insertarPasskey();
+    const retoV = `v-${crypto.randomUUID()}`;
+    await env.DB.prepare("INSERT INTO retos (reto, tipo, expira) VALUES (?, 'entrada', ?)").bind(retoV, pasado(1)).run();
+    expect((await post("/auth/entrada/verificar", { respuesta: respuestaDe(id, retoV) })).status).toBe(401);
+  });
+
+  it("cada /auth/* borra retos y sesiones vencidos", async () => {
+    const rutas: [string, RequestInit][] = [
+      ["/auth/alta-codigo", { method: "POST" }],
+      ["/auth/registro/opciones", { method: "POST", body: "{}" }],
+      ["/auth/registro/verificar", { method: "POST", body: "{}" }],
+      ["/auth/entrada/opciones", { method: "POST" }],
+      ["/auth/entrada/verificar", { method: "POST", body: "{}" }],
+      ["/auth/salir", { method: "POST" }],
+    ];
+    const pk = await insertarPasskey();
+    for (const [ruta, init] of rutas) {
+      const retoV = `v-${crypto.randomUUID()}`;
+      const retoN = `n-${crypto.randomUUID()}`;
+      const hashV = `sv-${crypto.randomUUID()}`;
+      const hashN = `sn-${crypto.randomUUID()}`;
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO retos (reto, tipo, expira) VALUES (?, 'entrada', ?)").bind(retoV, pasado(1)),
+        env.DB.prepare("INSERT INTO retos (reto, tipo, expira) VALUES (?, 'entrada', ?)").bind(retoN, pasado(-5)),
+        env.DB.prepare("INSERT INTO sesiones (token_hash, passkey_id, creado, expira) VALUES (?, ?, ?, ?)").bind(hashV, pk, pasado(60), pasado(1)),
+        env.DB.prepare("INSERT INTO sesiones (token_hash, passkey_id, creado, expira) VALUES (?, ?, ?, ?)").bind(hashN, pk, pasado(60), pasado(-60)),
+      ]);
+      await pedir(ruta, init);
+      const hay = async (t: string, col: string, v: string) =>
+        (await env.DB.prepare(`SELECT 1 AS x FROM ${t} WHERE ${col} = ?`).bind(v).first()) !== null;
+      expect(await hay("retos", "reto", retoV), ruta).toBe(false);
+      expect(await hay("sesiones", "token_hash", hashV), ruta).toBe(false);
+      expect(await hay("retos", "reto", retoN), ruta).toBe(true);
+      expect(await hay("sesiones", "token_hash", hashN), ruta).toBe(true);
+    }
+  });
+
+  it("la librería rechaza una respuesta: se registra con console.warn y sin secretos", async () => {
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const codigo = await codigoNuevo();
+    const op = await opcionesRegistro(codigo);
+    falla = "firma inválida";
+    const r1 = await post("/auth/registro/verificar", { codigo, equipo: "Mac", respuesta: respuestaDe(`cred-${crypto.randomUUID()}`, op.challenge) });
+    expect(r1.status).toBe(400);
+    expect(aviso).toHaveBeenCalledWith("auth: registro rechazada:", "firma inválida");
+
+    const id = await insertarPasskey();
+    const oe = (await (await post("/auth/entrada/opciones", {})).json()) as { challenge: string };
+    const r2 = await post("/auth/entrada/verificar", { respuesta: respuestaDe(id, oe.challenge) });
+    expect(r2.status).toBe(401);
+    expect(await r2.json()).toEqual({ error: "entrada no verificada" });
+    expect(aviso).toHaveBeenCalledWith("auth: entrada rechazada:", "firma inválida");
+    for (const llamada of aviso.mock.calls) expect(JSON.stringify(llamada)).not.toContain(codigo);
+  });
+
+  it("si el batch del registro falla tras gastar el código, responde 500 en español", async () => {
+    const existente = await insertarPasskey(); // el id repetido rompe la PRIMARY KEY de passkeys
+    const codigo = await codigoNuevo();
+    const op = await opcionesRegistro(codigo);
+    const r = await post("/auth/registro/verificar", { codigo, equipo: "Mac", respuesta: respuestaDe(existente, op.challenge) });
+    expect(r.status).toBe(500);
+    expect(await r.json()).toEqual({ error: "no se pudo guardar la passkey; pide otro código" });
+    // el código quedó gastado
+    expect((await post("/auth/registro/opciones", { codigo, equipo: "Mac" })).status).toBe(400);
+  });
+
+  it("el contador nunca retrocede: se guarda MAX(contador, nuevo)", async () => {
+    const id = await insertarPasskey();
+    await env.DB.prepare("UPDATE passkeys SET contador = 7 WHERE id = ?").bind(id).run();
+    nuevoContador = 3;
+    const op = (await (await post("/auth/entrada/opciones", {})).json()) as { challenge: string };
+    expect((await post("/auth/entrada/verificar", { respuesta: respuestaDe(id, op.challenge) })).status).toBe(200);
+    expect((await env.DB.prepare("SELECT contador FROM passkeys WHERE id = ?").bind(id).first<any>()).contador).toBe(7);
   });
 });

@@ -8,28 +8,20 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { exigirIngest } from "./ingest";
-import { sha256Hex, tokenAleatorio } from "./util";
+import { aBase64Url, deBase64Url, sha256Hex, tokenAleatorio } from "./util";
 
-type Ambiente = { Bindings: Cloudflare.Env };
+type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
 
 const ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const MIN_CODIGO = 15 * 60_000;
-const MIN_RETO = 5 * 60_000;
+const MS_CODIGO = 15 * 60_000;
+const MS_RETO = 5 * 60_000;
 const MS_SESION = 12 * 3_600_000;
 const USUARIO = "alejandro";
+const ENTRADA_NO_VERIFICADA = "entrada no verificada";
+
+const mensaje = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const aISO = (ms: number) => new Date(ms).toISOString();
-
-function aBase64Url(bytes: Uint8Array): string {
-  let bin = "";
-  for (const x of bytes) bin += String.fromCharCode(x);
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function deBase64Url(s: string): Uint8Array<ArrayBuffer> {
-  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
-  return Uint8Array.from(b, (c) => c.charCodeAt(0));
-}
 
 /** Código sin guion y en mayúsculas; su SHA-256 es lo único que se guarda. */
 async function hashCodigo(codigo: string): Promise<string> {
@@ -55,25 +47,28 @@ async function guardarReto(
 ): Promise<void> {
   await db
     .prepare("INSERT INTO retos (reto, tipo, codigo_hash, expira) VALUES (?, ?, ?, ?)")
-    .bind(reto, tipo, codigoHash, aISO(Date.now() + MIN_RETO))
+    .bind(reto, tipo, codigoHash, aISO(Date.now() + MS_RETO))
     .run();
 }
 
 /**
- * Consume un reto: el DELETE ... RETURNING es atómico, así que de dos peticiones simultáneas
- * con el mismo reto solo una recibe la fila.
+ * Consumen un reto: el DELETE ... RETURNING es atómico, así que de dos peticiones simultáneas
+ * con el mismo reto solo una recibe la fila. El tipo, el código (en registro) y el vencimiento
+ * son parte de la condición.
  */
-async function consumirReto(db: D1Database, reto: string, tipo: "registro" | "entrada", codigoHash?: string): Promise<boolean> {
-  const fila =
-    tipo === "registro"
-      ? await db
-          .prepare("DELETE FROM retos WHERE reto = ? AND tipo = 'registro' AND codigo_hash = ? AND expira > ? RETURNING reto")
-          .bind(reto, codigoHash, new Date().toISOString())
-          .first()
-      : await db
-          .prepare("DELETE FROM retos WHERE reto = ? AND tipo = 'entrada' AND expira > ? RETURNING reto")
-          .bind(reto, new Date().toISOString())
-          .first();
+export async function consumirRetoRegistro(db: D1Database, reto: string, codigoHash: string): Promise<boolean> {
+  const fila = await db
+    .prepare("DELETE FROM retos WHERE reto = ? AND tipo = 'registro' AND codigo_hash = ? AND expira > ? RETURNING reto")
+    .bind(reto, codigoHash, new Date().toISOString())
+    .first();
+  return fila !== null;
+}
+
+export async function consumirRetoEntrada(db: D1Database, reto: string): Promise<boolean> {
+  const fila = await db
+    .prepare("DELETE FROM retos WHERE reto = ? AND tipo = 'entrada' AND expira > ? RETURNING reto")
+    .bind(reto, new Date().toISOString())
+    .first();
   return fila !== null;
 }
 
@@ -109,7 +104,10 @@ export const exigirSesion: MiddlewareHandler<Ambiente> = async (c, next) => {
       .prepare("SELECT 1 AS x FROM sesiones WHERE token_hash = ? AND expira > ?")
       .bind(hash, new Date().toISOString())
       .first();
-    if (fila) return next();
+    if (fila) {
+      c.set("sesionHash", hash);
+      return next();
+    }
   }
   return c.json({ error: "sesion" }, 401);
 };
@@ -131,7 +129,7 @@ auth.get("/salud-sesion", exigirSesion, (c) => c.json({ ok: true }));
 auth.post("/auth/alta-codigo", exigirIngest, async (c) => {
   const codigo = generarCodigo();
   const ahora = Date.now();
-  const expira = aISO(ahora + MIN_CODIGO);
+  const expira = aISO(ahora + MS_CODIGO);
   await c.env.DB
     .prepare("INSERT INTO alta_codigos (codigo_hash, creado, expira) VALUES (?, ?, ?)")
     .bind(await hashCodigo(codigo), aISO(ahora), expira)
@@ -184,12 +182,13 @@ auth.post("/auth/registro/verificar", async (c) => {
   try {
     verificacion = await verificadores.registro({
       response: b.respuesta as RegistrationResponseJSON,
-      expectedChallenge: (reto) => consumirReto(c.env.DB, reto, "registro", hash),
+      expectedChallenge: (reto) => consumirRetoRegistro(c.env.DB, reto, hash),
       expectedOrigin: c.env.APP_ORIGIN,
       expectedRPID: c.env.RP_ID,
       requireUserVerification: true,
     });
-  } catch {
+  } catch (e) {
+    console.warn("auth: registro rechazada:", mensaje(e));
     return c.json({ error: "registro no verificado" }, 400);
   }
   if (!verificacion.verified) return c.json({ error: "registro no verificado" }, 400);
@@ -204,14 +203,20 @@ auth.post("/auth/registro/verificar", async (c) => {
 
   const cred = verificacion.registrationInfo.credential;
   const token = tokenAleatorio();
-  await c.env.DB.batch([
-    c.env.DB
-      .prepare(
-        "INSERT INTO passkeys (id, clave_publica, contador, transportes, equipo, creado, ultimo_uso) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      )
-      .bind(cred.id, aBase64Url(cred.publicKey), cred.counter, cred.transports ? JSON.stringify(cred.transports) : null, b.equipo, aISO(ahora), aISO(ahora)),
-    sentenciaSesion(c.env.DB, cred.id, await sha256Hex(token), ahora),
-  ]);
+  try {
+    await c.env.DB.batch([
+      c.env.DB
+        .prepare(
+          "INSERT INTO passkeys (id, clave_publica, contador, transportes, equipo, creado, ultimo_uso) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(cred.id, aBase64Url(cred.publicKey), cred.counter, cred.transports ? JSON.stringify(cred.transports) : null, b.equipo, aISO(ahora), aISO(ahora)),
+      sentenciaSesion(c.env.DB, cred.id, await sha256Hex(token), ahora),
+    ]);
+  } catch (e) {
+    // El código ya está gastado: hay que pedir otro.
+    console.warn("auth: registro no guardado:", mensaje(e));
+    return c.json({ error: "no se pudo guardar la passkey; pide otro código" }, 500);
+  }
   return c.json({ token, expira: aISO(ahora + MS_SESION) });
 });
 
@@ -234,13 +239,13 @@ auth.post("/auth/entrada/verificar", async (c) => {
     .prepare("SELECT id, clave_publica, contador, transportes FROM passkeys WHERE id = ?")
     .bind(respuesta.id)
     .first<{ id: string; clave_publica: string; contador: number; transportes: string | null }>();
-  if (!pk) return c.json({ error: "passkey desconocida" }, 401);
+  if (!pk) return c.json({ error: ENTRADA_NO_VERIFICADA }, 401);
 
   let verificacion;
   try {
     verificacion = await verificadores.entrada({
       response: respuesta,
-      expectedChallenge: (reto) => consumirReto(c.env.DB, reto, "entrada"),
+      expectedChallenge: (reto) => consumirRetoEntrada(c.env.DB, reto),
       expectedOrigin: c.env.APP_ORIGIN,
       expectedRPID: c.env.RP_ID,
       requireUserVerification: true,
@@ -251,16 +256,17 @@ auth.post("/auth/entrada/verificar", async (c) => {
         ...(pk.transportes ? { transports: JSON.parse(pk.transportes) as string[] } : {}),
       },
     });
-  } catch {
-    return c.json({ error: "entrada no verificada" }, 401);
+  } catch (e) {
+    console.warn("auth: entrada rechazada:", mensaje(e));
+    return c.json({ error: ENTRADA_NO_VERIFICADA }, 401);
   }
-  if (!verificacion.verified) return c.json({ error: "entrada no verificada" }, 401);
+  if (!verificacion.verified) return c.json({ error: ENTRADA_NO_VERIFICADA }, 401);
 
   const ahora = Date.now();
   const token = tokenAleatorio();
   await c.env.DB.batch([
     c.env.DB
-      .prepare("UPDATE passkeys SET contador = ?, ultimo_uso = ? WHERE id = ?")
+      .prepare("UPDATE passkeys SET contador = MAX(contador, ?), ultimo_uso = ? WHERE id = ?")
       .bind(verificacion.authenticationInfo.newCounter, aISO(ahora), pk.id),
     sentenciaSesion(c.env.DB, pk.id, await sha256Hex(token), ahora),
   ]);
@@ -268,7 +274,6 @@ auth.post("/auth/entrada/verificar", async (c) => {
 });
 
 auth.post("/auth/salir", exigirSesion, async (c) => {
-  const m = /^Bearer (.+)$/.exec(c.req.header("Authorization") ?? "");
-  await c.env.DB.prepare("DELETE FROM sesiones WHERE token_hash = ?").bind(await sha256Hex(m![1])).run();
+  await c.env.DB.prepare("DELETE FROM sesiones WHERE token_hash = ?").bind(c.get("sesionHash")).run();
   return c.body(null, 204);
 });
