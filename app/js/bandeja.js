@@ -6,7 +6,7 @@ import { analizar, ir, irABuscar } from "./rutas.js";
 import { obtener } from "./sesion.js";
 import {
   diaCDMX, mensajeFiltro, resumenArchivos, textoFecha, tarjetaPanel, textoEncabezado, pieTarjeta, textoDestinos, nombreTipo,
-  partirKpi, textoAvisos, limiteRecarga, precargaTras, accionReenviar, debePintar, textoErrorCarga,
+  partirKpi, textoAvisos, limiteRecarga, precargaTras, accionReenviar, controlPintado, panelYaMarcado, textoErrorCarga,
 } from "./logica.js";
 import { h, icono } from "./ui.js";
 import { precargar, reenviar, respaldo, copiarPie, envioEnCurso } from "./reenviar.js";
@@ -54,7 +54,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   let error = null;
   let turno = 0;
   let reintentos = 0; // veces que se tocó Reintentar sin lograr cargar
-  let firma = "";
+  const pintado = controlPintado();
   let detallePanel = null; // DetalleCard del panel navy, o { id, fallo: true }
   let archivosPanel = null; // { id, clave, archivos: File[] | null, fallo }
   let botonesPanel = null; // { card, reenviar, etiqueta, copiar } del último dibujo
@@ -86,10 +86,9 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     if (mas && (!siguiente || cargandoMas)) return;
     const t = ++turno;
     const f = filtro;
-    // Una recarga descarta el "Cargar más" en camino: hay que repintar para que el botón no se quede en "Cargando…".
-    const cargabaMas = cargandoMas;
     cargandoMas = mas;
-    if (mas) pintar();
+    // El estado transitorio invalida la firma: la llamada que sobreviva repinta y el botón no se queda en "Cargando…".
+    if (mas) { pintado.alEmpezarMas(); pintar(); }
     const extras = !mas && modo === "mosaico" && f === "todo";
     try {
       const ruta = mas
@@ -123,8 +122,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     cargando = false;
     cargandoMas = false;
     const nueva = JSON.stringify([diaCDMX(new Date()), filtro, modo, cards, siguiente, porReenviar, avisos, panelExtra, tipos, error?.name, reintentos]);
-    if (debePintar({ mas, cargabaMas, firma, nueva })) pintar();
-    firma = nueva;
+    if (pintado.alTerminar(nueva)) pintar();
     const p = panelActual();
     if (p && !error) cargarDetallePanel(p.id, t);
   }
@@ -164,7 +162,8 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   }
 
   /** ¿Va en camino la marca del destino al que comparte el panel? (solo con un destino se comparte directo) */
-  const enEnvio = (c) => c.destinos.length === 1 && envioEnCurso(c.id, c.destinos[0].destino);
+  // También cuenta la marca ya guardada: el detalle nuevo llega antes de que la recarga repinte la tarjeta.
+  const enEnvio = (c) => panelYaMarcado(detallePanel, c) || (c.destinos.length === 1 && envioEnCurso(c.id, c.destinos[0].destino));
 
   function actualizarBotones() {
     if (!botonesPanel) return;
@@ -253,7 +252,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     reintentos++;
     cargando = true;
     error = null;
-    firma = "";
+    pintado.invalidar();
     pintar();
     cargar();
   }
@@ -309,7 +308,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     cargando = true;
     error = null;
     reintentos = 0;
-    firma = "";
+    pintado.invalidar();
     pintar();
     cargar();
   }
@@ -317,7 +316,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   function alternarModo() {
     modo = modo === "mosaico" ? "lista" : "mosaico";
     try { localStorage.setItem(CLAVE_VISTA, modo); } catch { /* sin almacenamiento */ }
-    firma = "";
+    pintado.invalidar();
     pintar();
     cargar();
   }

@@ -5,7 +5,7 @@ import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { cerrar } from "./sesion.js";
 import { ir } from "./rutas.js";
 import {
-  agregarDestino, quitarDestino, cuerpoConfig, hayCambiosConfig, ubicarErrorConfig, textoErrorCarga, textoErrorConfig, VARIABLES_PIE, MAX_DESTINO,
+  agregarDestino, quitarDestino, cuerpoConfig, hayCambiosConfig, ubicarErrorConfig, textoErrorCarga, textoErrorConfig, salirDeSesion, VARIABLES_PIE, MAX_DESTINO,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { mensajePanel } from "./lista.js";
@@ -127,23 +127,15 @@ export function vistaAjustes({ soloLectura = false } = {}) {
     actualizarGuardar();
   }
 
-  async function salir() {
-    if (cerrandoSesion) return;
-    // Sin conexión (solo lectura) no hay sesión del Worker: solo se cierra la local.
-    if (!soloLectura) {
-      cerrandoSesion = true;
-      try {
-        await pedir("/auth/salir", { metodo: "POST", sinBloqueo: true });
-      } catch (err) {
-        cerrandoSesion = false;
-        // Una sesión que el servidor ya no reconoce (401) está cerrada: se sigue al bloqueo.
-        if (!(err instanceof ErrorApi && err.estado === 401)) {
-          return aviso(err instanceof SinConexion ? "Sin conexión: no se pudo cerrar la sesión" : "No se pudo cerrar la sesión");
-        }
-      }
-    }
-    cerrar();
-    ir("#/bloqueo");
+  function salir() {
+    if (cerrandoSesion) return Promise.resolve();
+    cerrandoSesion = true;
+    // Sin sesión del Worker (solo lectura) no hay a quién avisar; sin red, la sesión local se cierra igual.
+    return salirDeSesion({
+      llamarApi: soloLectura ? null : () => pedir("/auth/salir", { metodo: "POST", sinBloqueo: true }),
+      cerrarLocal: cerrar,
+      irABloqueo: () => ir("#/bloqueo"),
+    });
   }
 
   // --- Piezas ---

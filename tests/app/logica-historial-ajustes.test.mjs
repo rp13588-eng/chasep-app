@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  consultaHistorial, errorRango, debeEnfocarBusqueda, debePintar,
+  consultaHistorial, errorRango, debeEnfocarBusqueda, controlPintado, panelYaMarcado, salirDeSesion,
   agregarDestino, quitarDestino, cuerpoConfig, hayCambiosConfig, ubicarErrorConfig, VARIABLES_PIE, MAX_DESTINOS,
 } from "../../app/js/logica.js";
 
@@ -27,12 +27,40 @@ test("debeEnfocarBusqueda: solo con puntero fino (en el iPhone el foco sin toque
   assert.equal(debeEnfocarBusqueda({ pedido: false, punteroFino: true }), false);
 });
 
-test("debePintar: tras cargar más, o si se estaba cargando más, siempre se repinta aunque la firma no cambie", () => {
-  assert.equal(debePintar({ mas: true, cargabaMas: false, firma: "a", nueva: "a" }), true);
-  // una recarga (chasep:tarjeta) descartó la petición de "Cargar más" y la firma quedó igual
-  assert.equal(debePintar({ mas: false, cargabaMas: true, firma: "a", nueva: "a" }), true);
-  assert.equal(debePintar({ mas: false, cargabaMas: false, firma: "a", nueva: "a" }), false);
-  assert.equal(debePintar({ mas: false, cargabaMas: false, firma: "a", nueva: "b" }), true);
+test("controlPintado: tras cargar más, encadenar dos recargas no deja el botón en Cargando… aunque los datos no cambien", () => {
+  const c = controlPintado();
+  assert.equal(c.alTerminar("a"), true); // primera carga
+  assert.equal(c.alTerminar("a"), false); // recarga sin cambios no repinta
+  // I1: "Cargar más" pinta el estado transitorio; luego chasep:tarjeta y otra recarga (tick, volver…) salen
+  // antes de que responda ninguna. Las dos primeras se descartan; solo termina la última, con los mismos datos.
+  c.alEmpezarMas();
+  assert.equal(c.alTerminar("a"), true, "la que sobrevive repinta y quita el Cargando…");
+  assert.equal(c.alTerminar("a"), false);
+  // una recarga normal con cambios sí repinta
+  assert.equal(c.alTerminar("b"), true);
+});
+
+test("panelYaMarcado: con el detalle nuevo ya marcado, el panel no reactiva Reenviar antes de la recarga", () => {
+  const card = { id: "c1", estado: "por_reenviar" };
+  assert.equal(panelYaMarcado({ id: "c1", estado: "reenviada" }, card), true);
+  assert.equal(panelYaMarcado({ id: "c1", estado: "por_reenviar" }, card), false);
+  assert.equal(panelYaMarcado({ id: "c2", estado: "reenviada" }, card), false);
+  assert.equal(panelYaMarcado({ id: "c1", fallo: true }, card), false);
+  assert.equal(panelYaMarcado(null, card), false);
+});
+
+test("salirDeSesion: con sesión llama a la API y cierra; sin red o con error, cierra igual la local", async () => {
+  for (const falla of [null, "sin red", "500"]) {
+    const pasos = [];
+    await salirDeSesion({
+      llamarApi: async () => { pasos.push("api"); if (falla) throw new Error(falla); },
+      cerrarLocal: () => pasos.push("cerrar"), irABloqueo: () => pasos.push("bloqueo"),
+    });
+    assert.deepEqual(pasos, ["api", "cerrar", "bloqueo"], String(falla));
+  }
+  const solo = [];
+  await salirDeSesion({ llamarApi: null, cerrarLocal: () => solo.push("cerrar"), irABloqueo: () => solo.push("bloqueo") });
+  assert.deepEqual(solo, ["cerrar", "bloqueo"]);
 });
 
 test("agregarDestino: recorta, evita repetidos, vacíos y pasarse de largo o de cantidad", () => {

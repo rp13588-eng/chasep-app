@@ -355,9 +355,36 @@ export function debeEnfocarBusqueda({ pedido, punteroFino }) {
   return Boolean(pedido && punteroFino);
 }
 
-/** La bandeja repinta si cambió algo, y siempre al cargar más o al descartarse un "Cargar más" en camino. */
-export function debePintar({ mas, cargabaMas, firma, nueva }) {
-  return mas || cargabaMas || nueva !== firma;
+/**
+ * Decide cuándo repinta la bandeja: solo si cambió la firma de lo que se ve. "Cargar más" pinta un estado
+ * transitorio ("Cargando…") y por eso invalida la firma: cualquier llamada que termine después repinta,
+ * aunque otras recargas encadenadas se hayan descartado y los datos no cambien.
+ */
+export function controlPintado() {
+  let firma = "";
+  return {
+    invalidar() { firma = ""; },
+    alEmpezarMas() { firma = ""; },
+    alTerminar(nueva) {
+      const cambio = nueva !== firma;
+      firma = nueva;
+      return cambio;
+    },
+  };
+}
+
+/** ¿El detalle nuevo del panel ya dice que la tarjeta se marcó? Hasta que la recarga repinte, el botón sigue desactivado. */
+export function panelYaMarcado(detalle, card) {
+  return Boolean(detalle && detalle.id === card.id && !detalle.fallo && detalle.estado !== "por_reenviar");
+}
+
+/** Cerrar sesión: avisa al servidor si hay sesión de Worker (`llamarApi`), pero cierra la local pase lo que pase. */
+export async function salirDeSesion({ llamarApi, cerrarLocal, irABloqueo }) {
+  if (llamarApi) {
+    try { await llamarApi(); } catch { /* sin red o sesión ya vencida: igual se cierra la local */ }
+  }
+  cerrarLocal();
+  irABloqueo();
 }
 
 export const MAX_DESTINOS = 10;
