@@ -26,7 +26,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Poner la versión en el service worker
-        run: sed -i "s/__VERSION__/${GITHUB_SHA::7}/" app/sw.js || true
+        shell: bash
+        run: |
+          corto="${GITHUB_SHA::7}"
+          sed -i "s/__VERSION__/${corto}/" app/sw.js
+          # Sin la versión, el SW quedaría en modo local en producción: si no quedó, el job falla.
+          grep -qF "const VERSION = \"${corto}\";" app/sw.js || { echo "app/sw.js no trae la versión ${corto}" >&2; exit 1; }
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
