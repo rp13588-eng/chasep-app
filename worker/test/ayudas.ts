@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import app from "../src/index";
 import type { EntradaIngest } from "../src/tipos";
-import { sha256Hex } from "../src/util";
+import { sha256Hex, tokenAleatorio } from "../src/util";
 
 export const TOKEN = "token-de-prueba";
 
@@ -47,4 +47,26 @@ export function ingestar(e: Partial<EntradaIngest>): Promise<Response> {
     headers: conToken({ "Content-Type": "application/json" }),
     body: JSON.stringify(cuerpo),
   });
+}
+
+/** Inserta una passkey de prueba directamente en D1. */
+export async function insertarPasskey(id = `pk-${crypto.randomUUID()}`): Promise<string> {
+  const ahora = new Date().toISOString();
+  await env.DB
+    .prepare("INSERT INTO passkeys (id, clave_publica, contador, transportes, equipo, creado) VALUES (?, ?, 0, NULL, 'Equipo de prueba', ?)")
+    .bind(id, "AAAA", ahora)
+    .run();
+  return id;
+}
+
+/** Passkey y sesión de 12 h insertadas directo en D1; devuelve el token Bearer. */
+export async function sesionDePrueba(): Promise<string> {
+  const pk = await insertarPasskey();
+  const token = tokenAleatorio();
+  const ahora = Date.now();
+  await env.DB
+    .prepare("INSERT INTO sesiones (token_hash, passkey_id, creado, expira) VALUES (?, ?, ?, ?)")
+    .bind(await sha256Hex(token), pk, new Date(ahora).toISOString(), new Date(ahora + 12 * 3_600_000).toISOString())
+    .run();
+  return token;
 }
