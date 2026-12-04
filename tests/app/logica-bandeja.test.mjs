@@ -1,0 +1,114 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  tarjetaPanel, textoEncabezado, textoHora, pieTarjeta, textoDestinos, nombreTipo,
+  partirKpi, textoAvisos, limiteRecarga,
+} from "../../app/js/logica.js";
+
+// 3-dic-2026 19:00 en CDMX (UTC-6)
+const ahora = new Date("2026-12-04T01:00:00Z");
+
+const card = (id, fecha, estado = "reenviada", extra = {}) => ({ id, fecha, estado, destinos: [], ...extra });
+
+test("tarjetaPanel: la por_reenviar de fecha más reciente aunque haya otra más nueva", () => {
+  const cards = [
+    card("reenviada-nueva", "2026-12-04T00:50:00Z"),
+    card("pendiente-vieja", "2026-12-01T00:46:00Z", "por_reenviar"),
+    card("pendiente-reciente", "2026-12-03T00:34:00Z", "por_reenviar"),
+    card("aviso", "2026-12-03T23:00:00Z", "aviso"),
+  ];
+  assert.equal(tarjetaPanel(cards).id, "pendiente-reciente");
+  // no depende del orden recibido
+  assert.equal(tarjetaPanel([...cards].reverse()).id, "pendiente-reciente");
+});
+
+test("tarjetaPanel: sin por_reenviar cae en la más reciente; vacía da null", () => {
+  const cards = [card("a", "2026-12-02T10:00:00Z"), card("b", "2026-12-03T10:00:00Z", "aviso"), card("c", "2026-12-01T10:00:00Z")];
+  assert.equal(tarjetaPanel(cards).id, "b");
+  assert.equal(tarjetaPanel([]), null);
+  assert.equal(tarjetaPanel(undefined), null);
+  // empate: se queda la primera (la API ya ordena por fecha y luego id)
+  assert.equal(tarjetaPanel([card("x", "2026-12-02T10:00:00Z", "por_reenviar"), card("y", "2026-12-02T10:00:00Z", "por_reenviar")]).id, "x");
+});
+
+test("textoEncabezado: día largo de CDMX y contador", () => {
+  assert.equal(textoEncabezado(ahora, 2), "Jueves 3 dic · 2 por reenviar");
+  assert.equal(textoEncabezado(ahora, 1), "Jueves 3 dic · 1 por reenviar");
+  assert.equal(textoEncabezado(ahora, 0), "Jueves 3 dic · nada por reenviar");
+  // 23:59 del 3-dic en CDMX ya es 4-dic en UTC
+  assert.equal(textoEncabezado(new Date("2026-12-04T05:59:00Z"), 5), "Jueves 3 dic · 5 por reenviar");
+  assert.equal(textoEncabezado(new Date("2026-12-04T06:00:00Z"), 5), "Viernes 4 dic · 5 por reenviar");
+  assert.equal(textoEncabezado(new Date("2026-12-02T18:00:00Z"), 3), "Miércoles 2 dic · 3 por reenviar");
+});
+
+test("textoHora: hora de CDMX en 24 h", () => {
+  assert.equal(textoHora("2026-12-04T00:38:00Z"), "18:38");
+  assert.equal(textoHora("2026-12-03T13:58:00Z"), "07:58");
+});
+
+test("pieTarjeta: pendiente con un destino o con varios grupos", () => {
+  const uno = card("q", "2026-11-30T19:34:00Z", "por_reenviar", { destinos: [{ destino: "Vane Oficina", marcado_en: null }] });
+  assert.deepEqual(pieTarjeta(uno, ahora), { estado: "pendiente", texto: "Vane Oficina", cuando: "lun 13:34" });
+  const tres = card("b", "2026-12-01T00:46:00Z", "por_reenviar", {
+    destinos: [{ destino: "A", marcado_en: null }, { destino: "B", marcado_en: null }, { destino: "C", marcado_en: null }],
+  });
+  assert.deepEqual(pieTarjeta(tres, ahora), { estado: "pendiente", texto: "3 grupos", cuando: "lun 18:46" });
+});
+
+test("pieTarjeta: progreso parcial", () => {
+  const c = card("b", "2026-12-01T00:46:00Z", "por_reenviar", {
+    destinos: [{ destino: "A", marcado_en: "2026-12-01T02:00:00Z" }, { destino: "B", marcado_en: null }, { destino: "C", marcado_en: null }],
+  });
+  assert.deepEqual(pieTarjeta(c, ahora), { estado: "parcial", texto: "1 de 3", cuando: "lun 18:46" });
+});
+
+test("pieTarjeta: reenviado con el día de la última marca en CDMX", () => {
+  const c = (marcas) => card("s", "2026-12-02T03:43:00Z", "reenviada", { destinos: marcas.map((m, i) => ({ destino: `G${i}`, marcado_en: m })) });
+  // 2-dic 21:00 CDMX = 3-dic 03:00Z (en UTC sería otro día)
+  assert.deepEqual(pieTarjeta(c(["2026-12-03T03:00:00Z"]), ahora), { estado: "reenviado", texto: "Reenviado", cuando: "ayer" });
+  assert.deepEqual(pieTarjeta(c(["2026-12-01T20:00:00Z", "2026-12-03T20:00:00Z"]), ahora), { estado: "reenviado", texto: "Reenviado", cuando: "hoy" });
+  assert.deepEqual(pieTarjeta(c(["2026-12-01T20:00:00Z"]), ahora), { estado: "reenviado", texto: "Reenviado", cuando: "mar" });
+  assert.deepEqual(pieTarjeta(c(["2026-11-20T20:00:00Z"]), ahora), { estado: "reenviado", texto: "Reenviado", cuando: "20 nov" });
+});
+
+test("pieTarjeta: aviso y tarjeta sin destinos", () => {
+  assert.deepEqual(pieTarjeta(card("a", "2026-12-03T13:58:00Z", "aviso"), ahora), { estado: "aviso", texto: "Solo para ti", cuando: "Hoy 07:58" });
+  assert.deepEqual(pieTarjeta(card("x", "2026-12-03T13:58:00Z", "por_reenviar"), ahora), { estado: "pendiente", texto: "", cuando: "Hoy 07:58" });
+});
+
+test("textoDestinos", () => {
+  const con = (nombres, estado = "por_reenviar") => ({ estado, destinos: nombres.map((destino) => ({ destino, marcado_en: null })) });
+  assert.equal(textoDestinos(con(["LÍDERES BUDGET - POR 88% CRECIMIENTO"]), "Va para"), "Va para LÍDERES BUDGET - POR 88% CRECIMIENTO");
+  assert.equal(textoDestinos(con(["Forza A & Arlissa", "DAMARO", "HENKEM"]), "Para"), "Para Forza A & Arlissa, DAMARO, HENKEM");
+  assert.equal(textoDestinos(con(["Elegir al reenviar"]), "Va para"), "Eliges el grupo al reenviar");
+  assert.equal(textoDestinos(con([], "aviso"), "Para"), "Solo para ti");
+  assert.equal(textoDestinos(con([]), "Para"), "");
+});
+
+test("nombreTipo: el nombre de la config o el id legible", () => {
+  const tipos = [{ id: "budget", nombre: "Budget" }, { id: "radiografia", nombre: "Radiografía" }];
+  assert.equal(nombreTipo("radiografia", tipos), "Radiografía");
+  assert.equal(nombreTipo("tmr_resumen", tipos), "tmr resumen");
+  assert.equal(nombreTipo("otros", null), "otros");
+});
+
+test("partirKpi: lo primero va grande y el resto aparte", () => {
+  assert.deepEqual(partirKpi("92% · +4 pts vs domingo"), { principal: "92%", resto: "+4 pts vs domingo" });
+  assert.deepEqual(partirKpi("Budget X: 92% · +4 pts vs D · semana 49"), { principal: "Budget X: 92%", resto: "+4 pts vs D · semana 49" });
+  assert.deepEqual(partirKpi("6 / 28"), { principal: "6 / 28", resto: "" });
+  assert.equal(partirKpi(null), null);
+  assert.equal(partirKpi("  "), null);
+});
+
+test("textoAvisos: nunca un conteo por debajo", () => {
+  assert.equal(textoAvisos(2, false), "Avisos para mí · 2");
+  assert.equal(textoAvisos(0, false), "Avisos para mí · 0");
+  assert.equal(textoAvisos(100, true), "Avisos para mí · 100+");
+});
+
+test("limiteRecarga: conserva lo ya cargado, entre 30 y 100", () => {
+  assert.equal(limiteRecarga(0), 30);
+  assert.equal(limiteRecarga(30), 30);
+  assert.equal(limiteRecarga(45), 45);
+  assert.equal(limiteRecarga(250), 100);
+});

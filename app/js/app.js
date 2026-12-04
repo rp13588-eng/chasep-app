@@ -6,6 +6,7 @@ import { debeBloquear } from "./logica.js";
 import { pedir } from "./api.js";
 import { vistaBloqueo } from "./bloqueo.js";
 import { vistaAlta } from "./alta.js";
+import { vistaBandeja } from "./bandeja.js";
 
 const PESTANAS = [
   { ruta: "bandeja", etiqueta: "Bandeja", trazos: ["M3 13l3-8h12l3 8", "M3 13v6h18v-6h-5l-2 3h-4l-2-3z"] },
@@ -37,7 +38,7 @@ function fijarSoloLectura(valor) {
   banda.hidden = !valor;
 }
 
-// Las demás tareas (7.3 a 7.5) reemplazan estas vistas; por ahora cada ruta es un marcador.
+// 7.4 y 7.5 reemplazan estas vistas; por ahora la tarjeta, Historial y Ajustes son marcadores.
 function vistaMarcador(ruta) {
   return h("section", { class: "vista" },
     h("header", { class: "encabezado" },
@@ -69,6 +70,38 @@ function crearVista(ruta) {
   return vistaMarcador(ruta);
 }
 
+// Bandeja y tarjeta comparten dos paneles, y la bandeja se conserva al abrir una tarjeta.
+// En ≥1024 px se ven lado a lado (app.css); en el iPhone, uno a la vez.
+const MAC = "(min-width: 1024px)";
+let paneles = null; // { raiz, detalle }
+let scrollBandeja = 0;
+
+/** Punto de montaje del detalle (7.4): lo que va en el panel derecho, `#detalle`. */
+function crearDetalle(ruta) {
+  if (ruta.nombre === "tarjeta") return vistaMarcador(ruta);
+  return h("div", { class: "panel panel-vacio" }, h("p", { class: "texto-suave" }, "Elige una tarjeta para verla aquí"));
+}
+
+function mostrarPaneles(ruta) {
+  const nuevos = !paneles?.raiz.isConnected;
+  if (nuevos) {
+    const detalle = h("div", { class: "panel-detalle", id: "detalle" });
+    const raiz = h("div", { class: "dos-paneles" }, h("div", { class: "panel-lista" }, vistaBandeja({ soloLectura })), detalle);
+    paneles = { raiz, detalle };
+    principal.replaceChildren(raiz);
+  }
+  const antes = paneles.raiz.dataset.ruta;
+  if (antes === "bandeja" && ruta.nombre === "tarjeta") scrollBandeja = window.scrollY;
+  paneles.raiz.dataset.ruta = ruta.nombre;
+  paneles.detalle.replaceChildren(crearDetalle(ruta));
+  // En la Mac la bandeja no se mueve; en el iPhone, al regresar, vuelve a donde se dejó.
+  if (nuevos) window.scrollTo(0, 0);
+  else if (!matchMedia(MAC).matches) {
+    if (ruta.nombre === "tarjeta") window.scrollTo(0, 0);
+    else if (antes === "tarjeta") window.scrollTo(0, scrollBandeja);
+  }
+}
+
 function mostrar(ruta) {
   const publica = ruta.nombre === "bloqueo" || ruta.nombre === "alta";
   // En localhost con sesión guardada (vista previa) no hay bloqueo.
@@ -80,10 +113,13 @@ function mostrar(ruta) {
   }
   if (!publica && !obtener() && !soloLectura) return ir("#/bloqueo");
   document.title = `${TITULOS[ruta.nombre]} · CHASEP Reportes`;
-  principal.replaceChildren(crearVista(ruta));
+  if (ruta.nombre === "bandeja" || ruta.nombre === "tarjeta") mostrarPaneles(ruta);
+  else {
+    principal.replaceChildren(crearVista(ruta));
+    window.scrollTo(0, 0);
+  }
   barra.hidden = publica;
   if (!publica) dibujarBarra(ruta);
-  window.scrollTo(0, 0);
 }
 
 function bloquear() {

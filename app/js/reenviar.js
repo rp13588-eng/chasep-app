@@ -1,0 +1,129 @@
+// Reenviar: la hoja de compartir del sistema con los archivos ya precargados y el pie en el portapapeles.
+// Safari solo abre la hoja dentro del toque, así que `reenviar` no espera nada antes de `share`.
+// La app no envía nada: el usuario elige el chat en la hoja. Nunca links wa.me.
+import { pedir, SinConexion } from "./api.js";
+import { clasificarErrorCompartir, SIN_DESTINO } from "./logica.js";
+import { h, aviso } from "./ui.js";
+
+const MAX_EN_MEMORIA = 4; // tarjetas con archivos en memoria (el panel navy y el detalle abierto)
+const memoria = new Map(); // id de tarjeta → { clave, promesa, archivos }
+
+/** Descarga los archivos de una DetalleCard como `File` y los guarda en memoria por id de tarjeta. */
+export function precargar(card) {
+  const lista = card.lista_archivos ?? [];
+  const clave = lista.map((a) => a.url).join("\n");
+  const previa = memoria.get(card.id);
+  if (previa?.clave === clave) return previa.promesa;
+  const entrada = { clave, archivos: null };
+  entrada.promesa = Promise.all(lista.map(async (a) => {
+    const r = await fetch(a.url);
+    if (!r.ok) throw new Error(`No se pudo descargar ${a.nombre} (${r.status})`);
+    return new File([await r.blob()], a.nombre, { type: a.mime });
+  }));
+  memoria.delete(card.id);
+  memoria.set(card.id, entrada);
+  while (memoria.size > MAX_EN_MEMORIA) memoria.delete(memoria.keys().next().value);
+  entrada.promesa.then(
+    (archivos) => { entrada.archivos = archivos; },
+    // Un fallo se olvida para que el siguiente intento vuelva a descargar.
+    () => { if (memoria.get(card.id) === entrada) memoria.delete(card.id); },
+  );
+  return entrada.promesa;
+}
+
+/** Copia sin esperar; resuelve `true` o `false` (sin foco, sin permiso…), nunca rechaza. */
+function copiarTexto(texto) {
+  try {
+    return navigator.clipboard.writeText(texto ?? "").then(() => true, () => false);
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
+/** "Copiar pie": copia y lo avisa. */
+export function copiarPie(card) {
+  return copiarTexto(card.pie).then((ok) => aviso(ok ? "Pie copiado" : "No se pudo copiar el pie"));
+}
+
+/** Se llama dentro del toque, con los archivos de `precargar` ya listos. */
+export function reenviar(card, destino, archivos) {
+  copiarTexto(card.pie); // no se espera
+  const datos = archivos.length ? { files: archivos } : { text: card.pie };
+  if (!navigator.canShare?.(datos)) return respaldo(card, destino);
+  return navigator.share(datos).then(() => marcar(card.id, destino, true),
+    (e) => (clasificarErrorCompartir(e) === "cancelado" ? null : respaldo(card, destino)));
+}
+
+/** PATCH de la marca ✓ de un destino. Avisa a las vistas con `chasep:tarjeta` (detalle: la DetalleCard nueva). */
+export async function marcar(id, destino, marcado) {
+  try {
+    const detalle = await pedir(`/cards/${encodeURIComponent(id)}`, { metodo: "PATCH", cuerpo: { destino: { nombre: destino, marcado } } });
+    globalThis.dispatchEvent(new CustomEvent("chasep:tarjeta", { detail: detalle }));
+    aviso(marcado ? "✓ Marcado como reenviado" : "Marca quitada");
+    return detalle;
+  } catch (err) {
+    aviso(err instanceof SinConexion ? "Sin conexión: no se guardó la marca" : "No se pudo guardar la marca");
+    return null;
+  }
+}
+
+/** Sin hoja de compartir: descarga cada archivo (`url?descargar=1`), copia el pie y ofrece marcar a mano. */
+export function respaldo(card, destino) {
+  const lista = card.lista_archivos ?? [];
+  const listos = memoria.get(card.id)?.archivos;
+  lista.forEach((a, i) => descargar(a, listos?.[i]));
+  copiarTexto(card.pie);
+  mostrarHoja(card, destino, lista.length);
+}
+
+// Varios `<a href>` a otro origen en el mismo instante se cancelan entre sí (cada uno es una navegación):
+// cada archivo se guarda desde un blob local, el precargado o el que baja de `url?descargar=1`.
+async function descargar(a, precargado) {
+  let blob = precargado;
+  try {
+    if (!blob) {
+      const u = new URL(a.url);
+      u.searchParams.set("descargar", "1");
+      const r = await fetch(u.href);
+      if (!r.ok) throw new Error(String(r.status));
+      blob = await r.blob();
+    }
+  } catch {
+    return aviso(`No se pudo descargar ${a.nombre}`);
+  }
+  const enlace = h("a", { href: URL.createObjectURL(blob), download: a.nombre, hidden: true });
+  document.body.append(enlace);
+  enlace.click();
+  enlace.remove();
+  setTimeout(() => URL.revokeObjectURL(enlace.href), 60000);
+}
+
+function mostrarHoja(card, destino, n) {
+  document.querySelector(".hoja-respaldo")?.remove();
+  const quitar = () => {
+    hoja.remove();
+    globalThis.removeEventListener("hashchange", quitar);
+  };
+  const botonMarcar = h("button", {
+    class: "boton", type: "button",
+    onclick: async () => {
+      botonMarcar.disabled = true;
+      if (await marcar(card.id, destino, true)) quitar();
+      else botonMarcar.disabled = false;
+    },
+  }, "Marcar como reenviado");
+  const archivos = n === 1 ? "el archivo" : `los ${n} archivos`;
+  const hoja = h("div", { class: "hoja-respaldo", role: "dialog", "aria-label": "Reenviar a mano" },
+    h("p", { class: "hoja-texto" }, n
+      ? `No se abrió el menú Compartir: se descargan ${archivos} y el pie queda copiado.`
+      : "No se abrió el menú Compartir: el pie queda copiado."),
+    h("p", { class: "texto-suave" }, destino === SIN_DESTINO
+      ? "Mándalo por WhatsApp al grupo que elijas y márcalo aquí."
+      : `Mándalo por WhatsApp a ${destino} y márcalo aquí.`),
+    h("div", { class: "hoja-botones" },
+      botonMarcar,
+      h("button", { class: "boton boton-claro", type: "button", onclick: () => copiarPie(card) }, "Copiar pie"),
+      h("button", { class: "boton boton-claro", type: "button", onclick: quitar }, "Cerrar")));
+  globalThis.addEventListener("hashchange", quitar);
+  document.body.append(hoja);
+}

@@ -137,3 +137,95 @@ export function mensajeErrorPasskey(err, contexto) {
 export function opcionesVigentes(en, ahora, vidaMs) {
   return Boolean(en) && ahora - en <= vidaMs;
 }
+
+// --- Bandeja ---
+
+const fmtSemanaLarga = new Intl.DateTimeFormat("es-MX", { timeZone: ZONA, weekday: "long" });
+
+/** El destino que guarda el Worker cuando un tipo no tiene destinos. */
+export const SIN_DESTINO = "Elegir al reenviar";
+
+/** La tarjeta del panel navy: la `por_reenviar` de `fecha` más reciente; si no hay, la más reciente. */
+export function tarjetaPanel(cards) {
+  let reciente = null;
+  let pendiente = null;
+  const despues = (a, b) => !b || Date.parse(a.fecha) > Date.parse(b.fecha);
+  for (const c of cards ?? []) {
+    if (despues(c, reciente)) reciente = c;
+    if (c.estado === "por_reenviar" && despues(c, pendiente)) pendiente = c;
+  }
+  return pendiente ?? reciente;
+}
+
+/** "Jueves 3 dic · 2 por reenviar" (día de CDMX). */
+export function textoEncabezado(ahora, porReenviar) {
+  const d = new Date(ahora);
+  const semana = fmtSemanaLarga.format(d);
+  const cuenta = porReenviar > 0 ? `${porReenviar} por reenviar` : "nada por reenviar";
+  return `${semana.charAt(0).toUpperCase()}${semana.slice(1)} ${fechaCorta(d)} · ${cuenta}`;
+}
+
+/** "18:38": la hora de CDMX. */
+export function textoHora(iso) {
+  return fmtHora.format(new Date(iso));
+}
+
+/** "hoy" | "ayer" | "mié" | "2 dic" */
+function textoDia(iso, ahora) {
+  const d = new Date(iso);
+  const dif = diasEntre(diaCDMX(d), diaCDMX(ahora));
+  if (dif === 0) return "hoy";
+  if (dif === 1) return "ayer";
+  if (dif > 1 && dif < 7) return limpiar(fmtSemana.format(d));
+  return fechaCorta(d);
+}
+
+/**
+ * Pie de una tarjeta del mosaico: `texto` (se puede cortar) y `cuando` (siempre se ve).
+ * estado: "reenviado" (✓ y el día de la última marca) | "parcial" ("1 de 3") | "pendiente" (a quién va) | "aviso".
+ */
+export function pieTarjeta(card, ahora = new Date()) {
+  const cuando = textoFecha(card.fecha, ahora);
+  if (card.estado === "aviso") return { estado: "aviso", texto: "Solo para ti", cuando };
+  const destinos = card.destinos ?? [];
+  const p = progresoDestinos(card);
+  if (p.total > 0 && p.hechos === p.total) {
+    const ultima = destinos.map((d) => d.marcado_en).sort().at(-1);
+    return { estado: "reenviado", texto: "Reenviado", cuando: textoDia(ultima, ahora) };
+  }
+  if (p.hechos > 0) return { estado: "parcial", texto: p.texto, cuando };
+  const texto = p.total > 1 ? `${p.total} grupos` : (destinos[0]?.destino ?? "");
+  return { estado: "pendiente", texto, cuando };
+}
+
+/** "Va para A, B" con el prefijo dado; "Solo para ti" en los avisos. */
+export function textoDestinos(card, prefijo) {
+  if (card.estado === "aviso") return "Solo para ti";
+  const nombres = (card.destinos ?? []).map((d) => d.destino);
+  if (!nombres.length) return "";
+  if (nombres.length === 1 && nombres[0] === SIN_DESTINO) return "Eliges el grupo al reenviar";
+  return `${prefijo} ${nombres.join(", ")}`;
+}
+
+/** Nombre del tipo según la config; si no está, el id con espacios. */
+export function nombreTipo(tipo, tipos) {
+  return (tipos ?? []).find((t) => t.id === tipo)?.nombre ?? String(tipo).replace(/_/g, " ");
+}
+
+/** "92% · +4 pts vs D" -> { principal: "92%", resto: "+4 pts vs D" }; sin KPI, null. */
+export function partirKpi(kpi) {
+  const t = String(kpi ?? "").trim();
+  if (!t) return null;
+  const i = t.indexOf(" · ");
+  return i < 0 ? { principal: t, resto: "" } : { principal: t.slice(0, i), resto: t.slice(i + 3) };
+}
+
+/** "Avisos para mí · 2"; con más páginas, "N+" para no contar de menos. */
+export function textoAvisos(n, hayMas) {
+  return `Avisos para mí · ${n}${hayMas ? "+" : ""}`;
+}
+
+/** Al recargar se piden tantas tarjetas como ya se ven (30 a 100, el máximo de la API). */
+export function limiteRecarga(cargadas) {
+  return Math.min(100, Math.max(30, cargadas));
+}
