@@ -313,13 +313,15 @@ test("marca pendiente: sin almacenamiento sigue valiendo la copia en memoria de 
   sembrarPendientes({ id: "c8", destino: "Grupo Este" });
   assert.equal(marcaPendiente("c8", "Grupo Este"), true);
   const local = globalThis.localStorage;
+  // defineProperty: Node trae un accesorio `localStorage` que avisa (ExperimentalWarning) si se lee estando sin archivo.
+  const poner = (valor) => Object.defineProperty(globalThis, "localStorage", { value: valor, configurable: true, writable: true });
   try {
-    globalThis.localStorage = { getItem() { throw new DOMException("bloqueado", "SecurityError"); } };
+    poner({ getItem() { throw new DOMException("bloqueado", "SecurityError"); } });
     assert.equal(marcaPendiente("c8", "Grupo Este"), true, "getItem lanza");
-    globalThis.localStorage = undefined;
+    poner(undefined);
     assert.equal(marcaPendiente("c8", "Grupo Este"), true, "no hay localStorage");
   } finally {
-    globalThis.localStorage = local;
+    poner(local);
     almacenLocal.delete(CLAVE_PENDIENTES);
   }
 });
