@@ -6,6 +6,7 @@
   "scripts": {
     "test": "vitest run",
     "deploy": "wrangler deploy",
+    "dev": "wrangler dev --port 8787",
     "tipos": "wrangler types",
     "migrar": "wrangler d1 migrations apply chasep-reportes --remote"
   },

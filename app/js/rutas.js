@@ -1,0 +1,25 @@
+// Rutas por hash: #/bandeja (por defecto), #/tarjeta/<id>, #/historial, #/ajustes, #/bloqueo y #/alta.
+const SIMPLES = new Set(["bandeja", "historial", "ajustes", "bloqueo", "alta"]);
+
+/** "#/tarjeta/abc" -> { nombre: "tarjeta", id: "abc" }. Lo desconocido cae en la bandeja. */
+export function analizar(hash) {
+  const partes = String(hash ?? "").replace(/^#\/?/, "").split("/").filter(Boolean);
+  const [nombre, id] = partes;
+  if (nombre === "tarjeta" && id) {
+    try { return { nombre, id: decodeURIComponent(id) }; } catch { /* id mal codificado */ }
+  }
+  if (SIMPLES.has(nombre)) return { nombre, id: null };
+  return { nombre: "bandeja", id: null };
+}
+
+export function ir(hash) {
+  if (globalThis.location.hash === hash) globalThis.dispatchEvent(new HashChangeEvent("hashchange"));
+  else globalThis.location.hash = hash;
+}
+
+/** Llama a `alCambiar(ruta)` ahora y en cada cambio de hash. */
+export function iniciar(alCambiar) {
+  const leer = () => alCambiar(analizar(globalThis.location.hash));
+  globalThis.addEventListener("hashchange", leer);
+  leer();
+}
