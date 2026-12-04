@@ -25,7 +25,7 @@
 |---|---|
 | Paso 1 · Diagnóstico, plan y diseños | ✅ Aprobado el 3-dic-2026, con los cambios de abajo |
 | Paso 2 · Cuenta de Cloudflare | ✅ Terminado el 3-dic-2026 |
-| Fase 1 · App, watcher e importación | ⏳ OK del 3-dic. Plan detallado en `docs/superpowers/plans/2026-12-03-fase-1.md`; espera el OK de Alejandro |
+| Fase 1 · App, watcher e importación | ⏳ En ejecución desde el 3-dic, con subagentes. Plan detallado en `docs/superpowers/plans/2026-12-03-fase-1.md`. Hecho: 1.1 (repo y Pages) |
 | Fase 3 · Texto para las tareas (va antes que la 2) | Pendiente |
 | Fase 2 · Avisos, silencio, 7:00 y Vanessa | Pendiente |
 
