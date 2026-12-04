@@ -398,3 +398,99 @@ test("sw: no guarda el Historial, las búsquedas ni las páginas siguientes (api
   await Promise.all(pendientes);
   assert.deepEqual([...almacen.get("api-v1").keys()], seGuardan);
 });
+
+// --- El límite de red del SW cubre también el cuerpo (residual R2) ---
+
+/** Una señal que se vence cuando la prueba quiere: `vencer()` la aborta, como `AbortSignal.timeout` a los 8 s. */
+function relojFalso() {
+  const reloj = { limites: [], vencer: null, globales: null };
+  reloj.globales = {
+    AbortSignal: {
+      timeout: (ms) => {
+        reloj.limites.push(ms);
+        const c = new AbortController();
+        reloj.vencer = () => c.abort(new DOMException("Tiempo agotado", "TimeoutError"));
+        return c.signal;
+      },
+    },
+  };
+  return reloj;
+}
+
+/** Cabeceras ya llegadas y cuerpo que no termina hasta `terminar()`; si la señal se aborta, el cuerpo falla. */
+function respuestaConCuerpoTarde(op, { status = 200, texto = JSON.stringify({ id: "c1", pie: "de red" }) } = {}) {
+  let terminar;
+  const cuerpo = new ReadableStream({
+    start(c) {
+      terminar = () => { c.enqueue(new TextEncoder().encode(texto)); c.close(); };
+      op.signal.addEventListener("abort", () => c.error(op.signal.reason));
+    },
+  });
+  return { respuesta: new Response(cuerpo, { status, headers: { "Content-Type": "application/json" } }), terminar };
+}
+
+test("sw: si las cabeceras llegan a tiempo pero el cuerpo termina después del límite, contesta con la copia de api-v1", async () => {
+  const { caches } = crearCaches();
+  const reloj = relojFalso();
+  const red = { f: async () => json({ id: "c1", pie: "guardado" }) };
+  const oyentes = cargarSw(publicada, { caches, red, globales: reloj.globales });
+  const primera = pedirAlSw(oyentes, new Request(`${API}/cards/c1`));
+  await (await primera.respuesta).json();
+  await primera.terminar();
+
+  let lenta;
+  red.f = async (_req, op) => { lenta = respuestaConCuerpoTarde(op); return lenta.respuesta; };
+  const p = pedirAlSw(oyentes, new Request(`${API}/cards/c1`));
+  await new Promise((r) => setImmediate(r)); // las cabeceras ya llegaron; el cuerpo sigue bajando
+  reloj.vencer();
+  const respuesta = await p.respuesta;
+  assert.equal((await respuesta.json()).pie, "guardado", "la página recibe la copia, no un error");
+});
+
+test("sw: cabeceras y cuerpo dentro del límite: la respuesta trae el cuerpo de red con su status y Content-Type, y se guarda", async () => {
+  const { caches, puts, almacen } = crearCaches();
+  const reloj = relojFalso();
+  const red = { f: async (_req, op) => {
+    const lenta = respuestaConCuerpoTarde(op, { status: 200, texto: JSON.stringify({ id: "c1", pie: "de red" }) });
+    setImmediate(lenta.terminar);
+    return new Response(lenta.respuesta.body, { status: 200, statusText: "Listo", headers: { "Content-Type": "application/json; charset=utf-8", "X-Prueba": "1" } });
+  } };
+  const oyentes = cargarSw(publicada, { caches, red, globales: reloj.globales });
+  const p = pedirAlSw(oyentes, new Request(`${API}/cards/c1`));
+  const r = await p.respuesta;
+  assert.equal(r.status, 200);
+  assert.equal(r.statusText, "Listo");
+  assert.equal(r.headers.get("Content-Type"), "application/json; charset=utf-8");
+  assert.equal(r.headers.get("X-Prueba"), "1");
+  assert.equal((await r.json()).pie, "de red");
+  await p.terminar();
+  assert.deepEqual(puts.map((x) => [x.cache, x.url]), [["api-v1", `${API}/cards/c1`]]);
+  assert.equal(JSON.parse(new TextDecoder().decode(almacen.get("api-v1").get(`${API}/cards/c1`).cuerpo)).pie, "de red");
+});
+
+test("sw: un 4xx de red llega tal cual (no se guarda) y un estado sin cuerpo (204) se reconstruye sin cuerpo", async () => {
+  const { caches, puts } = crearCaches();
+  const oyentes = cargarSw(publicada, { caches, red: { f: async () => new Response(JSON.stringify({ error: "no existe" }), { status: 404 }) } });
+  const p = pedirAlSw(oyentes, new Request(`${API}/cards/c9`));
+  const r = await p.respuesta;
+  assert.equal(r.status, 404);
+  assert.equal((await r.json()).error, "no existe");
+  const sin = cargarSw(publicada, { caches, red: { f: async () => new Response(null, { status: 204 }) } });
+  const q = pedirAlSw(sin, new Request(`${API}/config`));
+  const s = await q.respuesta;
+  assert.equal(s.status, 204);
+  assert.equal(await s.text(), "");
+  await q.terminar();
+  assert.equal(puts.length, 1, "el 204 es ok: se guarda como hoy; el 404 no");
+});
+
+test("sw: un /cards?vista=historial con el cuerpo tarde falla (no se guarda copia), como hoy sin copia", async () => {
+  const { caches } = crearCaches();
+  const reloj = relojFalso();
+  const red = { f: async (_req, op) => respuestaConCuerpoTarde(op, { texto: JSON.stringify({ cards: [] }) }).respuesta };
+  const oyentes = cargarSw(publicada, { caches, red, globales: reloj.globales });
+  const p = pedirAlSw(oyentes, new Request(`${API}/cards?vista=historial&limite=30`));
+  await new Promise((r) => setImmediate(r));
+  reloj.vencer();
+  await assert.rejects(p.respuesta);
+});

@@ -12,7 +12,8 @@ const ORIGENES_API = ["https://chasep-reportes.chasep13588.workers.dev", "http:/
 const MAX_DETALLES = 50;
 const MAX_ARCHIVOS = 300;
 const MAX_IMAGEN = 2 * 1024 * 1024;
-// La red primero se rinde antes que la página (api.js: 10 s): así la página alcanza a recibir la copia.
+// La red primero se rinde antes que la página (api.js: 10 s): así la página alcanza a recibir la copia. El
+// límite cubre la respuesta completa (cabeceras y cuerpo): el SW lee el cuerpo dentro de ese tiempo.
 const LIMITE_RED_MS = 8000;
 
 const ARCHIVOS_SHELL = [
@@ -207,13 +208,20 @@ function seGuarda(url) {
 const limite = (ms) => (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
   ? AbortSignal.timeout(ms) : undefined);
 
+// Estados que no aceptan cuerpo, ni vacío: `new Response("", { status: 204 })` lanza.
+const SIN_CUERPO = [101, 103, 204, 205, 304];
+
 async function redPrimero(e, req, url) {
   const k = clave(url);
   const n = ++salidas;
   const guardable = seGuarda(url);
   let r;
   try {
-    r = await fetch(req, { signal: limite(LIMITE_RED_MS) });
+    const red = await fetch(req, { signal: limite(LIMITE_RED_MS) });
+    if (red.type === "opaque" || red.type === "opaqueredirect") return red; // sin cuerpo que leer
+    // La misma señal corta el cuerpo: se lee aquí, dentro del límite, y no cuando la página lo pida (ya sin copia).
+    const cuerpo = SIN_CUERPO.includes(red.status) ? null : await red.arrayBuffer();
+    r = new Response(cuerpo, { status: red.status, statusText: red.statusText, headers: red.headers });
   } catch (err) {
     const copia = guardable ? await guardada(CACHE_API, k, { ignoreVary: true }) : undefined;
     if (copia) return copia;

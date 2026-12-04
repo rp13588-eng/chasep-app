@@ -137,11 +137,16 @@ export async function marcar(id, destino, marcado) {
   return detalle ?? null;
 }
 
-/** El PATCH y sus efectos, sin avisos: → { detalle } o { error }. Al guardar el ✓, el pendiente se borra. */
+/**
+ * El PATCH y sus efectos, sin avisos: → { detalle } o { error }. Cualquier PATCH bueno borra el pendiente de ese
+ * destino. Quitar la marca lo borra antes de salir: el ✓ solo se ofrece cuando el servidor ya la tiene, así que
+ * no se pierde nada, y si el PATCH falla la marca sigue en el servidor pero un reintento no la vuelve a mandar.
+ */
 async function pedirMarca(id, destino, marcado) {
+  if (!marcado) quitarPendiente(id, destino);
   try {
     const detalle = await pedir(`/cards/${encodeURIComponent(id)}`, { metodo: "PATCH", cuerpo: { destino: { nombre: destino, marcado } } });
-    if (marcado) quitarPendiente(id, destino);
+    quitarPendiente(id, destino);
     globalThis.dispatchEvent(new CustomEvent("chasep:tarjeta", { detail: detalle }));
     return { detalle };
   } catch (error) {
@@ -156,16 +161,22 @@ async function pedirMarca(id, destino, marcado) {
 // desbloquear. Sin sesión (solo lectura) no se reintenta: esperan a que la haya.
 
 const CLAVE_PENDIENTES = "chasep.marcas-pendientes";
-let pendientes = null; // [{ id, destino }], leído de localStorage la primera vez
+let pendientes = null; // [{ id, destino }]: copia de la última lectura de localStorage
 
+// La lista que manda es la de localStorage, no la copia de esta página: otra pestaña de la Mac puede haber guardado
+// o borrado pendientes (por ejemplo al quitar la marca). Por eso cada consulta vuelve a leerla (una lista de unos
+// pocos elementos) y no hace falta vigilar el evento `storage`. Sin almacenamiento, vale la copia en memoria.
 function listaPendientes() {
-  if (pendientes === null) {
-    pendientes = [];
-    try {
-      const guardadas = JSON.parse(globalThis.localStorage?.getItem(CLAVE_PENDIENTES) ?? "[]");
-      if (Array.isArray(guardadas)) pendientes = guardadas.filter((p) => typeof p?.id === "string" && typeof p?.destino === "string");
-    } catch { /* sin almacenamiento o dañado: se empieza sin pendientes */ }
-  }
+  let crudo;
+  try {
+    crudo = globalThis.localStorage?.getItem(CLAVE_PENDIENTES);
+  } catch { /* sin almacenamiento */ }
+  if (crudo === undefined) return (pendientes ??= []);
+  pendientes = [];
+  try {
+    const guardadas = JSON.parse(crudo ?? "[]");
+    if (Array.isArray(guardadas)) pendientes = guardadas.filter((p) => typeof p?.id === "string" && typeof p?.destino === "string");
+  } catch { /* dañado: se empieza sin pendientes */ }
   return pendientes;
 }
 

@@ -352,14 +352,15 @@ export function vistaDetalle({ id, soloLectura = false }) {
   }
 
   function filaDestino(d) {
-    const ocupado = marcando.has(d.destino);
+    // Mientras va un envío o reintento de este destino, ni el ✓ ni «Quitar marca» responden: se cruzarían.
+    const ocupado = marcando.has(d.destino) || envioEnCurso(card.id, d.destino);
     const cuando = d.marcado_en ? textoFechaHora(d.marcado_en) : "";
     const textos = textosMarca(d.destino, cuando);
     if (d.marcado_en && confirmando === d.destino) {
       return h("div", { class: "fila-destino confirmar", role: "group", "aria-label": "Quitar la marca" },
         h("p", { class: "confirmar-texto" }, textos.pregunta),
         h("div", { class: "confirmar-botones" },
-          h("button", { class: "boton boton-quitar", type: "button", onclick: () => quitarMarca(d.destino) }, "Quitar marca"),
+          h("button", { class: "boton boton-quitar", type: "button", disabled: ocupado, onclick: () => quitarMarca(d.destino) }, "Quitar marca"),
           h("button", { class: "boton boton-claro", type: "button", onclick: () => confirmar(null) }, "Cancelar")));
     }
     if (d.marcado_en) {
@@ -419,7 +420,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
   }
 
   async function quitarMarca(destino) {
-    if (soloLectura || marcando.has(destino)) return;
+    if (soloLectura || marcando.has(destino) || envioEnCurso(card.id, destino)) return;
     confirmando = null;
     marcando.add(destino);
     pintarDestinos();

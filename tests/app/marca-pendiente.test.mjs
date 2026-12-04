@@ -173,3 +173,153 @@ test("bandeja: si falla la petición de avisos, la fila de avisos no dice «Sin 
   assert.equal(texto(conClase(vista, "fila-avisos-ultimo")[0]), "No se pudieron cargar los avisos");
   salir(vista, "chasep:envio");
 });
+
+// --- Quitar la marca borra el pendiente viejo (residual R1) ---
+
+const sembrarPendientes = (...lista) => almacenLocal.set(CLAVE_PENDIENTES, JSON.stringify(lista));
+const pendientesGuardados = () => JSON.parse(almacenLocal.get(CLAVE_PENDIENTES) ?? "[]");
+const quitada = (d) => ({ ...d, estado: "por_reenviar", destinos: d.destinos.map((x) => ({ ...x, marcado_en: null })) });
+/** Abre «¿Quitar la marca?» del primer destino y devuelve el botón «Quitar marca». */
+function abrirConfirmar(vista) {
+  conClase(vista, "boton-marca")[0].oyentes.click[0]();
+  return buscar(vista, (n) => n.className === "boton boton-quitar")[0];
+}
+
+test("detalle: quitar la marca borra un pendiente viejo antes del PATCH; ese PATCH es el único y un reintento no vuelve a marcar", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  empezar();
+  const { reintentarMarcas } = await import("../../app/js/reenviar.js");
+  sembrarPendientes({ id: "c5", destino: "Grupo Oeste" }); // el servidor sí guardó el ✓, pero la respuesta se perdió
+  const d = marcada(detalle("c5", "Grupo Oeste"));
+  let pendienteAlPatch = null;
+  responder = ({ ruta, metodo }) => {
+    if (ruta !== "/cards/c5") return null;
+    if (metodo !== "PATCH") return d;
+    pendienteAlPatch = pendientesGuardados().length;
+    return quitada(d);
+  };
+  const vista = vistaDetalle({ id: "c5" });
+  await esperar();
+  assert.equal(filasDestino(vista)[0].className, "fila-destino hecho");
+
+  abrirConfirmar(vista).oyentes.click[0]();
+  await esperar();
+  assert.deepEqual(marcasPedidas(), [{ ruta: "/cards/c5", cuerpo: { destino: { nombre: "Grupo Oeste", marcado: false } } }]);
+  assert.equal(pendienteAlPatch, 0, "el pendiente ya no estaba cuando salió el PATCH");
+  assert.deepEqual(pendientesGuardados(), []);
+
+  await reintentarMarcas();
+  assert.equal(marcasPedidas().length, 1, "el reintento no manda ningún PATCH");
+  salir(vista, "hashchange");
+});
+
+test("detalle: si el PATCH que quita la marca falla, el pendiente tampoco vuelve y un reintento no manda marcado: true", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  empezar();
+  const { reintentarMarcas } = await import("../../app/js/reenviar.js");
+  sembrarPendientes({ id: "c5", destino: "Grupo Oeste" });
+  const d = marcada(detalle("c5", "Grupo Oeste"));
+  responder = ({ ruta, metodo }) => (ruta !== "/cards/c5" ? null
+    : metodo === "PATCH" ? new Response(JSON.stringify({ error: "falla" }), { status: 503 }) : d);
+  const vista = vistaDetalle({ id: "c5" });
+  await esperar();
+
+  abrirConfirmar(vista).oyentes.click[0]();
+  await esperar();
+  assert.equal(marcasPedidas().length, 1);
+  assert.deepEqual(pendientesGuardados(), []);
+  assert.equal(filasDestino(vista)[0].className, "fila-destino hecho", "el ✓ sigue en el servidor");
+
+  await reintentarMarcas();
+  assert.deepEqual(marcasPedidas().filter((p) => p.cuerpo.destino.marcado), []);
+  assert.equal(marcasPedidas().length, 1);
+  salir(vista, "hashchange");
+});
+
+test("detalle: con un reintento en curso para ese destino, el ✓ y «Quitar marca» están desactivados y quitarMarca no manda nada", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  empezar();
+  const { guardarMarcaPendiente, envioEnCurso } = await import("../../app/js/reenviar.js");
+  sembrarPendientes({ id: "c6", destino: "Grupo Centro" });
+  const d = marcada(detalle("c6", "Grupo Centro"));
+  responder = ({ ruta }) => (ruta === "/cards/c6" ? d : null);
+  const vista = vistaDetalle({ id: "c6" });
+  await esperar();
+  const botonQuitar = abrirConfirmar(vista); // la fila de confirmar ya está abierta cuando sale el reintento
+  assert.equal(desactivado(botonQuitar), false);
+
+  // El PATCH del reintento se queda esperando.
+  const red = globalThis.fetch;
+  let soltar;
+  const puerta = new Promise((r) => { soltar = r; });
+  globalThis.fetch = async (...a) => { if (a[1]?.method === "PATCH") await puerta; return red(...a); };
+  const reintento = guardarMarcaPendiente("c6", "Grupo Centro");
+  await esperar();
+  assert.equal(envioEnCurso("c6", "Grupo Centro"), true);
+  assert.equal(desactivado(buscar(vista, (n) => n.className === "boton boton-quitar")[0]), true, "Quitar marca desactivado");
+  botonQuitar.oyentes.click[0](); // el clic que llegue igual no hace nada
+  await esperar();
+  assert.equal(marcasPedidas().length, 0, "quitarMarca no mandó nada (el PATCH del reintento sigue esperando)");
+
+  soltar();
+  await reintento;
+  globalThis.fetch = red;
+  assert.deepEqual(marcasPedidas().map((p) => p.cuerpo.destino.marcado), [true], "solo el PATCH del reintento");
+  salir(vista, "hashchange");
+});
+
+test("detalle: el ✓ de la fila queda desactivado mientras va un envío de ese destino", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  empezar();
+  const { guardarMarcaPendiente } = await import("../../app/js/reenviar.js");
+  sembrarPendientes({ id: "c6", destino: "Grupo Centro" });
+  const d = marcada(detalle("c6", "Grupo Centro"));
+  responder = ({ ruta }) => (ruta === "/cards/c6" ? d : null);
+  const vista = vistaDetalle({ id: "c6" });
+  await esperar();
+  assert.equal(desactivado(conClase(vista, "boton-marca")[0]), false);
+
+  const red = globalThis.fetch;
+  let soltar;
+  const puerta = new Promise((r) => { soltar = r; });
+  globalThis.fetch = async (...a) => { if (a[1]?.method === "PATCH") await puerta; return red(...a); };
+  const reintento = guardarMarcaPendiente("c6", "Grupo Centro");
+  await esperar();
+  assert.equal(desactivado(conClase(vista, "boton-marca")[0]), true);
+  soltar();
+  await reintento;
+  globalThis.fetch = red;
+  await esperar();
+  assert.equal(desactivado(conClase(vista, "boton-marca")[0]), false);
+  salir(vista, "hashchange");
+});
+
+test("marca pendiente: si otra pestaña borra el pendiente, esta página no lo reintenta con su copia vieja", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  empezar();
+  const { reintentarMarcas, marcaPendiente } = await import("../../app/js/reenviar.js");
+  sembrarPendientes({ id: "c7", destino: "Grupo Sur" });
+  assert.equal(marcaPendiente("c7", "Grupo Sur"), true, "esta página ya leyó la lista");
+  almacenLocal.delete(CLAVE_PENDIENTES); // la otra pestaña quitó la marca y borró el pendiente
+  globalThis.dispatchEvent(new Event("storage"));
+  responder = () => ({});
+  await reintentarMarcas();
+  assert.deepEqual(marcasPedidas(), []);
+  assert.equal(marcaPendiente("c7", "Grupo Sur"), false);
+});
+
+test("marca pendiente: sin almacenamiento sigue valiendo la copia en memoria de esta página", async () => {
+  const { marcaPendiente } = await import("../../app/js/reenviar.js");
+  sembrarPendientes({ id: "c8", destino: "Grupo Este" });
+  assert.equal(marcaPendiente("c8", "Grupo Este"), true);
+  const local = globalThis.localStorage;
+  try {
+    globalThis.localStorage = { getItem() { throw new DOMException("bloqueado", "SecurityError"); } };
+    assert.equal(marcaPendiente("c8", "Grupo Este"), true, "getItem lanza");
+    globalThis.localStorage = undefined;
+    assert.equal(marcaPendiente("c8", "Grupo Este"), true, "no hay localStorage");
+  } finally {
+    globalThis.localStorage = local;
+    almacenLocal.delete(CLAVE_PENDIENTES);
+  }
+});
