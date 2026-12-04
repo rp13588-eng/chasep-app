@@ -7,8 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from agrupar import asignar_meta  # noqa: E402
+from agrupar import asignar_meta, asignar_reservado  # noqa: E402
 from constantes import MX  # noqa: E402
+from escaneo import escanear  # noqa: E402
 from meta import MetaInvalido, leer_meta, reservados  # noqa: E402
 from util import PruebaWatcher, sha, ts  # noqa: E402
 
@@ -42,6 +43,11 @@ class TestMeta(PruebaWatcher):
 
     def nombres(self, card_id):
         return sorted(m.nombre for m in self.estado.miembros(card_id))
+
+    def enviada(self, card_id):
+        """Como si el ciclo ya la hubiera mandado: sale de la cola."""
+        with self.estado.con:
+            self.estado.con.execute("DELETE FROM pendientes WHERE card_id = ?", (card_id,))
 
     def test_meta_despues_de_los_archivos_reemplaza(self):
         self.archivos_budget()
@@ -108,6 +114,73 @@ class TestMeta(PruebaWatcher):
             self.assertEqual(asignar_meta(listo, self.estado, ts(2026, 12, 9, 17, 15)), "budget-X-2026-12-09")
         self.assertIn("FALTA %s" % PDF, "\n".join(registro.output))
         self.assertEqual(self.nombres("budget-X-2026-12-09"), [PNG])
+
+    def test_archivo_que_llega_tarde_a_un_meta_procesado_se_suma(self):
+        ruta = self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(), ts(2026, 12, 9, 17, 5))
+        self.escribir(self.salida.ruta / PNG, b"png", ts(2026, 12, 9, 17, 5))
+        ahora = ts(2026, 12, 9, 17, 15)
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.assertEqual(asignar_meta(self.listo_de(ruta, ahora), self.estado, ahora), "budget-X-2026-12-09")
+        self.assertIn("FALTA %s" % PDF, "\n".join(registro.output))
+        self.enviada("budget-X-2026-12-09")
+        # El PDF llega pasados los 10 min; ya estable, su meta lo suma a la tarjeta.
+        pdf = self.escribir(self.salida.ruta / PDF, b"pdf", ts(2026, 12, 9, 17, 20))
+        ahora = ts(2026, 12, 9, 17, 21)
+        [listo] = self.listos([self.salida], ahora)
+        self.assertEqual(listo.ruta, pdf)
+        res = reservados([self.salida])
+        self.assertEqual(asignar_reservado(listo, res[pdf], self.estado, ahora), "budget-X-2026-12-09")
+        self.assertEqual(self.nombres("budget-X-2026-12-09"), sorted([PNG, PDF]))
+        self.assertEqual(self.pendientes(), ["budget-X-2026-12-09"])
+        self.assertEqual(self.listos([self.salida], ahora + 60), [])
+
+    def test_reescribir_un_archivo_de_un_meta_actualiza_la_tarjeta(self):
+        png, _ = self.archivos_budget()
+        ruta = self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(), ts(2026, 12, 9, 17, 5))
+        ahora = ts(2026, 12, 9, 17, 6)
+        self.assertEqual(asignar_meta(self.listo_de(ruta, ahora), self.estado, ahora), "budget-X-2026-12-09")
+        self.enviada("budget-X-2026-12-09")
+        # La tarea vuelve a generar el PNG; el meta no cambia.
+        self.escribir(png, b"png corregido", ts(2026, 12, 9, 17, 30))
+        ahora = ts(2026, 12, 9, 17, 31)
+        [listo] = self.listos([self.salida], ahora)
+        self.assertEqual(listo.ruta, png)
+        self.assertEqual(asignar_reservado(listo, reservados([self.salida])[png], self.estado, ahora),
+                         "budget-X-2026-12-09")
+        miembro = {m.nombre: m for m in self.estado.miembros("budget-X-2026-12-09")}[PNG]
+        self.assertEqual((miembro.sha256, miembro.tiempo), (sha(b"png corregido"), ts(2026, 12, 9, 17, 30)))
+        self.assertEqual(self.pendientes(), ["budget-X-2026-12-09"])
+
+    def test_reservado_que_su_meta_ya_tomo_no_rehace_la_tarjeta(self):
+        self.archivos_budget()
+        ruta = self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(), ts(2026, 12, 9, 17, 5))
+        ahora = ts(2026, 12, 9, 17, 6)
+        listos = self.listos([self.salida], ahora)  # un mismo escaneo trae el meta y sus archivos
+        res = reservados([self.salida])
+        with self.assertLogs("chasep", "INFO") as registro:
+            for l in listos:  # el orden del ciclo: primero el meta y luego sus archivos
+                if l.ruta == ruta:
+                    self.assertEqual(asignar_meta(l, self.estado, ahora), "budget-X-2026-12-09")
+            for l in listos:
+                if l.ruta in res:
+                    self.assertEqual(asignar_reservado(l, res[l.ruta], self.estado, ahora), "budget-X-2026-12-09")
+        # El meta ya tomó sus archivos en este ciclo: no se vuelve a armar por cada uno.
+        self.assertEqual([x for x in registro.output if "CLASIFICADO" in x],
+                         ["INFO:chasep:CLASIFICADO corte.meta.json tipo=budget card=budget-X-2026-12-09"])
+
+    def test_reservado_con_meta_sin_procesar_espera_a_su_meta(self):
+        png = self.escribir(self.salida.ruta / "reporte_semanal.png", b"png", ts(2026, 11, 19, 10, 57))
+        escanear([self.salida], self.estado, ts(2026, 11, 19, 11, 0), "importacion")
+        # El meta llega cuando el PNG ya lleva 10 s quieto; el meta mismo todavía no.
+        meta = {"id": "radiografia-2026-11-19", "tipo": "radiografia", "titulo": "Radiografía semanal",
+                "fecha": "2026-11-19T11:00:00-06:00", "archivos": ["reporte_semanal.png"]}
+        self.escribir_meta(self.salida.ruta / "radiografia.meta.json", meta, ts(2026, 11, 19, 11, 0))
+        ahora = ts(2026, 11, 19, 11, 0, 10)
+        [listo] = escanear([self.salida], self.estado, ahora, "importacion")
+        self.assertEqual(listo.ruta, png)
+        self.assertIsNone(asignar_reservado(listo, reservados([self.salida])[png], self.estado, ahora))
+        self.assertEqual(self.tarjetas(), [])
+        self.assertEqual(self.estado.archivo(png).situacion, "esperando")
 
     def test_meta_invalido_se_ignora_y_se_registra(self):
         roto = self.escribir(self.salida.ruta / "roto.meta.json", b'{"id": "budget-X-2026-12-09", ', ts(2026, 12, 9, 17, 5))
@@ -225,16 +298,101 @@ class TestMeta(PruebaWatcher):
                 self.assertEqual((Path(m.ruta), m.sha256), (flyer, sha(b"flyer")))
         self.assertEqual(self.estado.tarjeta("tmr_ponentes-ana_perez-2026-12-07").datos["reemplaza"], [])
 
+    def test_meta_no_reemplaza_tarjeta_automatica_de_otro_tipo(self):
+        [flyers] = self.carpetas("tmr_flyers")
+        flyer = self.escribir(flyers.ruta / "2026-12-07.png", b"flyer", ts(2026, 12, 4, 10, 0))
+        ahora = ts(2026, 12, 4, 10, 1)
+        self.assertEqual(self.asignar(self.listos([flyers], ahora), ahora), {flyer: "tmr_flyer-2026-12-07"})
+        # El mensaje a la ponente lleva una copia del mismo flyer (mismo SHA) en otra carpeta.
+        copia = self.escribir(self.salida.ruta / "flyer_ana.png", b"flyer", ts(2026, 12, 5, 10, 0))
+        a_ponente = {
+            "id": "tmr_ponentes-ana_perez-2026-12-07", "tipo": "tmr_ponentes", "titulo": "TMR · mensaje a Ana Perez",
+            "fecha": "2026-12-05T10:00:00-06:00", "destinos": ["Ana Perez"], "archivos": ["flyer_ana.png"],
+            "pie": "Hola Ana, te comparto el flyer del lunes.",
+        }
+        ruta = self.escribir_meta(self.salida.ruta / "ana.meta.json", a_ponente, ts(2026, 12, 5, 10, 0))
+        ahora = ts(2026, 12, 5, 10, 1)
+        self.assertEqual(asignar_meta(self.listo_de(ruta, ahora), self.estado, ahora),
+                         "tmr_ponentes-ana_perez-2026-12-07")
+        self.assertEqual(self.estado.tarjeta("tmr_ponentes-ana_perez-2026-12-07").datos["reemplaza"], [])
+        # El envío a CHASEP GLOBAL sigue en pie y en la cola; el flyer vive en las dos tarjetas.
+        self.assertEqual(self.tarjetas(), ["tmr_flyer-2026-12-07", "tmr_ponentes-ana_perez-2026-12-07"])
+        self.assertEqual(self.pendientes(), ["tmr_flyer-2026-12-07", "tmr_ponentes-ana_perez-2026-12-07"])
+        [del_flyer] = self.estado.miembros("tmr_flyer-2026-12-07")
+        [del_meta] = self.estado.miembros("tmr_ponentes-ana_perez-2026-12-07")
+        self.assertEqual((Path(del_flyer.ruta), del_flyer.sha256), (flyer, sha(b"flyer")))
+        self.assertEqual((Path(del_meta.ruta), del_meta.sha256), (copia, sha(b"flyer")))
+
+    def test_meta_no_reemplaza_si_la_automatica_tiene_mas_archivos(self):
+        self.archivos_budget()
+        ahora = ts(2026, 12, 9, 17, 6)
+        self.asignar(self.listos([self.salida], ahora), ahora)
+        self.assertEqual(self.nombres("budget-X-2026-12-09"), sorted([PNG, PDF]))
+        ruta = self.escribir_meta(self.salida.ruta / "imagen.meta.json",
+                                  meta_budget(id="budget-X09-imagen", archivos=[PNG]), ts(2026, 12, 9, 17, 10))
+        ahora = ts(2026, 12, 9, 17, 11)
+        self.assertEqual(asignar_meta(self.listo_de(ruta, ahora), self.estado, ahora), "budget-X09-imagen")
+        self.assertEqual(self.estado.tarjeta("budget-X09-imagen").datos["reemplaza"], [])
+        # Reemplazarla escondería el PDF, que el meta no nombra.
+        self.assertEqual(self.nombres("budget-X-2026-12-09"), sorted([PNG, PDF]))
+        self.assertEqual(self.nombres("budget-X09-imagen"), [PNG])
+
+    def test_meta_reemplaza_la_automatica_otros_de_sus_archivos(self):
+        self.escribir(self.salida.ruta / "reporte_semanal.png", b"png", ts(2026, 11, 19, 10, 57))
+        self.escribir(self.salida.ruta / "reporte_semanal.pdf", b"pdf", ts(2026, 11, 19, 10, 58))
+        ahora = ts(2026, 11, 19, 11, 0)
+        self.assertEqual(set(self.asignar(self.listos([self.salida], ahora), ahora).values()), {"otros-20261119-1057"})
+        meta = {"id": "radiografia-2026-11-19", "tipo": "radiografia", "titulo": "Radiografía semanal",
+                "fecha": "2026-11-19T11:05:00-06:00", "archivos": ["reporte_semanal.png", "reporte_semanal.pdf"]}
+        ruta = self.escribir_meta(self.salida.ruta / "radiografia.meta.json", meta, ts(2026, 11, 19, 11, 5))
+        ahora = ts(2026, 11, 19, 11, 6)
+        self.assertEqual(asignar_meta(self.listo_de(ruta, ahora), self.estado, ahora), "radiografia-2026-11-19")
+        self.assertEqual(self.estado.tarjeta("radiografia-2026-11-19").datos["reemplaza"], ["otros-20261119-1057"])
+        self.assertEqual(self.tarjetas(), ["radiografia-2026-11-19"])
+
+    def test_meta_reemplaza_la_automatica_de_copias_de_sus_archivos(self):
+        self.archivos_budget()
+        ahora = ts(2026, 12, 9, 17, 6)
+        self.asignar(self.listos([self.salida], ahora), ahora)
+        # Copias idénticas en reportes_salida/X09 con su meta: la automática se cubre por SHA.
+        [reportes] = self.carpetas("reportes_salida")
+        x09 = reportes.ruta / "X09"
+        self.escribir(x09 / PNG, b"png", ts(2026, 12, 9, 17, 8))
+        self.escribir(x09 / PDF, b"pdf", ts(2026, 12, 9, 17, 8))
+        ruta = self.escribir_meta(x09 / "envio.meta.json", meta_budget(id="budget-X09-reportes"), ts(2026, 12, 9, 17, 8))
+        ahora = ts(2026, 12, 9, 17, 9)
+        self.assertEqual(asignar_meta(self.listo_de(ruta, ahora, [reportes]), self.estado, ahora),
+                         "budget-X09-reportes")
+        self.assertEqual(self.estado.tarjeta("budget-X09-reportes").datos["reemplaza"], ["budget-X-2026-12-09"])
+        self.assertEqual(self.tarjetas(), ["budget-X09-reportes"])
+
+    def test_meta_reemplaza_la_automatica_aunque_un_archivo_se_reescribiera(self):
+        png, _ = self.archivos_budget()
+        ahora = ts(2026, 12, 9, 17, 6)
+        self.asignar(self.listos([self.salida], ahora), ahora)
+        # La tarea corrige el PNG y escribe su meta: la automática tenía la versión vieja, cubierta por ruta.
+        self.escribir(png, b"png corregido", ts(2026, 12, 9, 17, 10))
+        ruta = self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(id="budget-X09-envio"),
+                                  ts(2026, 12, 9, 17, 10))
+        ahora = ts(2026, 12, 9, 17, 11)
+        self.assertEqual(asignar_meta(self.listo_de(ruta, ahora), self.estado, ahora), "budget-X09-envio")
+        self.assertEqual(self.estado.tarjeta("budget-X09-envio").datos["reemplaza"], ["budget-X-2026-12-09"])
+        self.assertEqual(self.tarjetas(), ["budget-X09-envio"])
+
     def test_reservados_son_los_archivos_que_nombra_un_meta(self):
         [reportes] = self.carpetas("reportes_salida")
-        self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(), None)
-        self.escribir_meta(reportes.ruta / "X09" / "envio.meta.json",
-                           meta_budget(id="budget-X09-reportes", archivos=["01 Global por subterritorio X09.png"]), None)
+        corte = self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(), None)
+        imagen = self.escribir_meta(self.salida.ruta / "imagen.meta.json",
+                                    meta_budget(id="budget-X09-imagen", archivos=[PNG]), None)
+        envio = self.escribir_meta(reportes.ruta / "X09" / "envio.meta.json",
+                                   meta_budget(id="budget-X09-reportes", archivos=["01 Global por subterritorio X09.png"]),
+                                   None)
         self.escribir(self.salida.ruta / "roto.meta.json", b"{")
+        # Cada archivo, con los metas que lo nombran.
         self.assertEqual(reservados([self.salida, reportes]), {
-            self.salida.ruta / PNG,
-            self.salida.ruta / PDF,
-            reportes.ruta / "X09" / "01 Global por subterritorio X09.png",
+            self.salida.ruta / PNG: [corte, imagen],
+            self.salida.ruta / PDF: [corte],
+            reportes.ruta / "X09" / "01 Global por subterritorio X09.png": [envio],
         })
 
 

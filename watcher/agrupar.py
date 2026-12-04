@@ -1,8 +1,9 @@
 """Reglas de agrupación: a qué tarjeta va cada archivo suelto, cada texto y cada meta. Todas usan `tiempo`.
 
-Orden de un ciclo: primero los metas (`asignar_meta`), luego los archivos sueltos que no están en `reservados`
-(`asignar`) y al final los textos (`asignar_texto`). None siempre quiere decir "nada que mandar por ahora":
-el archivo queda `esperando` y vuelve a salir en el siguiente escaneo, o quedó `ignorado` y ya no sale.
+Orden de un ciclo: primero los metas (`asignar_meta`); luego los archivos, los que están en `reservados` con
+`asignar_reservado` y los sueltos con `asignar`; al final los textos (`asignar_texto`). None siempre quiere
+decir "nada que mandar por ahora": el archivo queda `esperando` y vuelve a salir en el siguiente escaneo, o
+quedó `ignorado` y ya no sale.
 """
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import logging
 import os
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional, Set
 
 from constantes import ESPERA_SIN_GRUPO_S, ESTABILIDAD_S, GRACIA_META_S, MX, VENTANA_GRUPO_S
 from escaneo import Listo, sha256_de
@@ -152,12 +153,26 @@ def _estable(ruta: Path, estado: Estado, ahora: float) -> Optional[Archivo]:
     return a
 
 
+def _reemplazables(meta_id: str, meta_tipo: str, estables: List[Archivo], shas: List[str], estado: Estado) -> Set[str]:
+    """Las tarjetas automáticas que el meta reemplaza: de su mismo tipo (o `otros`) y con todos sus miembros
+    entre los archivos del meta, por ruta o por SHA. Otra automática que solo comparte un archivo se queda
+    como está y el archivo vive en las dos: una tarjeta de más se ve; un envío perdido, no."""
+    rutas, firmas = {a.ruta for a in estables}, set(shas)
+    ids = set()
+    for a, sha in zip(estables, shas):
+        for t in estado.tarjetas_con(a.ruta, sha):
+            if (t.meta_ruta is None and t.id != meta_id and t.tipo in (meta_tipo, "otros")
+                    and all(m.ruta in rutas or m.sha256 in firmas for m in estado.miembros(t.id))):
+                ids.add(t.id)
+    return ids
+
+
 def asignar_meta(listo: Listo, estado: Estado, ahora: float) -> Optional[str]:
     """Arma la tarjeta de un `.meta.json`: su id manda y sus archivos pueden estar ya en otras tarjetas.
 
     Espera hasta VENTANA_GRUPO_S (desde el `tiempo` del meta) a que todos sus archivos estén estables;
-    después sigue con los que haya y registra los que faltan. Las tarjetas automáticas que tenían esos
-    archivos salen del estado y van en `reemplaza`. None si espera o si el meta no cuadra (se ignora).
+    después sigue con los que haya y registra los que faltan. Las tarjetas automáticas que reemplaza
+    (`_reemplazables`) salen del estado y van en `reemplaza`. None si espera o si el meta no cuadra (se ignora).
     """
     nombre = listo.ruta.name
     try:
@@ -179,9 +194,7 @@ def asignar_meta(listo: Listo, estado: Estado, ahora: float) -> Optional[str]:
         log.info("FALTA %s (meta %s)", n, meta.id)
 
     shas = [sha256_de(a.ruta) for a in estables]
-    reemplaza = set()
-    for a, sha in zip(estables, shas):
-        reemplaza.update(t.id for t in estado.tarjetas_con(a.ruta, sha) if t.meta_ruta is None and t.id != meta.id)
+    reemplaza = _reemplazables(meta.id, meta.tipo, estables, shas, estado)
     for vieja in sorted(reemplaza):
         estado.reemplazar_tarjeta(vieja, meta.id)
         log.info("REEMPLAZADA %s por %s", vieja, meta.id)
@@ -213,3 +226,29 @@ def asignar_meta(listo: Listo, estado: Estado, ahora: float) -> Optional[str]:
     estado.marcar_pendiente(meta.id, ahora)
     log.info("CLASIFICADO %s tipo=%s card=%s", nombre, meta.tipo, meta.id)
     return meta.id
+
+
+def asignar_reservado(listo: Listo, metas: List[Path], estado: Estado, ahora: float) -> Optional[str]:
+    """Un archivo que nombra un meta (`reservados`) y que llegó tarde o se reescribió: cada meta suyo que ya se
+    procesó vuelve a armar su tarjeta, con el archivo dentro, y la tarjeta vuelve a `pendientes`.
+
+    Devuelve el último id que tocó, o None si ningún meta suyo se ha procesado: el que aún espera toma el
+    archivo en su propia pasada.
+    """
+    previo = estado.archivo(listo.ruta)
+    ya_tomado = (previo is not None and previo.situacion == "listo"
+                 and (previo.tamano, previo.mtime) == (listo.tamano, listo.mtime))
+    if ya_tomado:  # su meta lo tomó en este mismo ciclo, después del escaneo: no hay nada que rehacer
+        return previo.card_id
+    card_id = None
+    for ruta_meta in metas:
+        a = estado.archivo(ruta_meta)
+        if a is None or a.situacion != "listo":
+            continue
+        try:
+            st = os.stat(ruta_meta)
+        except OSError:
+            continue
+        rehecha = asignar_meta(Listo(Path(ruta_meta), listo.carpeta, st.st_size, st.st_mtime, a.tiempo), estado, ahora)
+        card_id = rehecha or card_id
+    return card_id

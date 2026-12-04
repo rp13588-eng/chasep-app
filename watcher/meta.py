@@ -7,7 +7,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional, Set
+from typing import Dict, List, Optional
 
 from constantes import MX
 from escaneo import recorrer
@@ -106,9 +106,12 @@ def leer_meta(ruta) -> Meta:
     )
 
 
-def reservados(carpetas: List[Carpeta]) -> Set[Path]:
-    """Los archivos que nombra algún meta válido de las carpetas: un archivo suelto que esté aquí lo agrupa su meta."""
-    nombrados = set()
+def reservados(carpetas: List[Carpeta]) -> Dict[Path, List[Path]]:
+    """Cada archivo que nombra algún meta válido de las carpetas, con las rutas de los metas que lo nombran.
+
+    Un archivo que esté aquí no se agrupa suelto: lo toma su meta (`asignar_reservado`).
+    """
+    nombrados: Dict[Path, List[Path]] = {}
     for carpeta in carpetas:
         for ruta in recorrer(carpeta):
             if not es_meta(ruta.name):
@@ -117,5 +120,6 @@ def reservados(carpetas: List[Carpeta]) -> Set[Path]:
                 meta = leer_meta(ruta)
             except (MetaInvalido, OSError):
                 continue
-            nombrados.update(ruta.parent / n for n in meta.archivos)
+            for n in meta.archivos:
+                nombrados.setdefault(ruta.parent / n, []).append(ruta)
     return nombrados
