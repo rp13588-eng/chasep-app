@@ -260,3 +260,36 @@ test("precargar: la memoria guarda 4 tarjetas y suelta la que se usó hace más 
   await precargar(tarjeta("m2"));
   assert.deepEqual(bajadas(), ["m1", "m2", "m3", "m4", "m5", "m2"]);
 });
+
+test("reenviar: mientras viaja la marca, otro toque al mismo destino no abre otra hoja (no se manda dos veces)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const marcas = []; // PATCH en camino, con la red lenta del celular
+  globalThis.fetch = async (url, op = {}) => {
+    peticiones.push({ url: String(url), metodo: op.method ?? "GET", cuerpo: op.body ? JSON.parse(op.body) : null });
+    await new Promise((listo) => marcas.push(listo));
+    return new Response(JSON.stringify({ id: "c1", estado: "reenviada" }), { status: 200 });
+  };
+  const vaciar = () => new Promise((r) => setImmediate(r));
+  const shares = () => llamadas.filter((l) => l[0] === "share").length;
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  const dos = { ...card, destinos: [{ destino: "Grupo Norte", marcado_en: null }, { destino: "Grupo Sur", marcado_en: null }] };
+
+  const p1 = reenviar(dos, "Grupo Norte", []);
+  await vaciar(); // ya se mandó desde la hoja y la marca va en camino
+  assert.equal(peticiones.length, 1);
+  assert.equal(reenviar(dos, "Grupo Norte", []), null, "la fila todavía dice Reenviar, pero no abre otra hoja");
+  assert.equal(shares(), 1);
+  // Otro destino de la misma tarjeta sí.
+  const p2 = reenviar(dos, "Grupo Sur", []);
+  assert.equal(shares(), 2);
+  await vaciar();
+  for (const listo of marcas.splice(0)) listo();
+  await Promise.all([p1, p2]);
+  // Con la marca ya guardada, ese destino vuelve a poder reenviarse (p. ej. tras quitar la marca).
+  const p3 = reenviar(dos, "Grupo Norte", []);
+  assert.equal(shares(), 3);
+  await vaciar();
+  for (const listo of marcas.splice(0)) listo();
+  await p3;
+});

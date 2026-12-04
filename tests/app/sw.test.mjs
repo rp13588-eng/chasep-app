@@ -35,7 +35,13 @@ function crearCaches({ fallaPut = false } = {}) {
       },
       async delete(req) { return m.delete(href(req)); },
       async keys() { return [...m.keys()].map((u) => new Request(u)); },
-      async addAll(lista) { for (const u of lista) await cache.put(u, await red(new Request(href(u)))); },
+      // Como la real: un texto se vuelve Request (modo de caché por defecto); un Request se pide tal cual.
+      async addAll(lista) {
+        for (const u of lista) {
+          const req = typeof u === "string" ? new Request(href(u)) : u;
+          await cache.put(req, await red(req));
+        }
+      },
     };
     return cache;
   };
@@ -45,6 +51,13 @@ function crearCaches({ fallaPut = false } = {}) {
     delete: async (nombre) => almacen.delete(nombre),
   };
   return { caches, puts, almacen, usarRed: (f) => { red = f; } };
+}
+
+// En el SW, una URL relativa se resuelve contra la del propio sw.js (en Node no hay base).
+class RequestSw extends Request {
+  constructor(entrada, init) {
+    super(typeof entrada === "string" ? new URL(entrada, `${APP}/sw.js`).href : entrada, init);
+  }
 }
 
 /** Carga sw.js en un contexto aislado y devuelve sus oyentes. */
@@ -57,14 +70,17 @@ function cargarSw(codigo, { caches, red }) {
     clients: { claim: async () => {} },
   };
   const contexto = vm.createContext({
-    self, caches, fetch: (...a) => red.f(...a), Request, Response, Headers, URL, Blob, DOMException, console,
+    self, caches, fetch: (...a) => red.f(...a), Request: RequestSw, Response, Headers, URL, Blob, DOMException, console,
   });
   vm.runInContext(codigo, contexto);
   return oyentes;
 }
 
-/** Despacha un fetch al SW: `respuesta` es lo de respondWith; `terminar()` espera los waitUntil. */
-function pedirAlSw(oyentes, request) {
+/**
+ * Despacha un fetch al SW: `respuesta` es lo de respondWith; `terminar()` espera los waitUntil.
+ * Si el SW no lo atiende, el navegador va a la red por su cuenta: con `red`, eso es `respuesta`.
+ */
+function pedirAlSw(oyentes, request, red = null) {
   const pendientes = [];
   let respuesta = null;
   oyentes.fetch({
@@ -72,6 +88,7 @@ function pedirAlSw(oyentes, request) {
     respondWith(p) { respuesta = Promise.resolve(p); },
     waitUntil(p) { pendientes.push(p); },
   });
+  if (respuesta === null && red) respuesta = Promise.resolve().then(() => red.f(request));
   return { respuesta, terminar: () => Promise.all(pendientes) };
 }
 
@@ -229,4 +246,82 @@ test("sw: /f/ que no es imagen va con la petición original (conserva Range) y u
   red.f = async (req) => { llamadas.push(req); throw new TypeError("Failed to fetch"); };
   await assert.rejects(pedirAlSw(oyentes, new Request(`${API}/f/tok-pdf2?descargar=1`)).respuesta);
   assert.equal(llamadas.length, 2);
+});
+
+// --- Ronda de arreglos 1 ---
+
+const json = (datos) => new Response(JSON.stringify(datos), { status: 200, headers: { "Content-Type": "application/json" } });
+const patchTarjeta = (id, cuerpo) => new Request(`${API}/cards/${id}`, {
+  method: "PATCH", body: JSON.stringify(cuerpo), headers: { "Content-Type": "application/json" },
+});
+const sinRed = async () => { throw new TypeError("Failed to fetch"); };
+
+test("sw: al instalar, el shell se pide sin la caché HTTP (Pages manda max-age=600 y las rutas no llevan hash)", async () => {
+  const { caches, usarRed } = crearCaches();
+  const pedidos = [];
+  const red = { f: async (req) => { pedidos.push(req); return new Response("x", { status: 200 }); } };
+  usarRed((r) => red.f(r));
+  await instalar(cargarSw(publicada, { caches, red }));
+  assert.ok(pedidos.length > 30, "pidió todo el shell");
+  assert.deepEqual(pedidos.filter((r) => r.cache !== "reload").map((r) => r.url), []);
+  assert.ok(pedidos.some((r) => r.url === `${APP}/index.html`));
+});
+
+test("sw: en local, lo que se guarda en el shell (también la página) se pide sin la caché HTTP", async () => {
+  const { caches, puts } = crearCaches();
+  const pedidos = [];
+  const red = { f: async (req) => { pedidos.push(req); return new Response("x", { status: 200 }); } };
+  const oyentes = cargarSw(fuente, { caches, red });
+  const navegacion = { url: `${APP}/`, method: "GET", mode: "navigate", destination: "document", cache: "default", headers: new Headers() };
+  for (const req of [navegacion, new Request(`${APP}/js/app.js`)]) {
+    const p = pedirAlSw(oyentes, req);
+    await (await p.respuesta).text();
+    await p.terminar();
+  }
+  assert.equal(puts.length, 2, "las dos se guardaron en el shell");
+  assert.deepEqual(pedidos.map((r) => [r.url, ["no-cache", "reload"].includes(r.cache)]), [[`${APP}/`, true], [`${APP}/js/app.js`, true]]);
+});
+
+test("sw: la tarjeta que devuelve un PATCH queda como la copia sin conexión", async () => {
+  const { caches } = crearCaches();
+  const red = { f: async () => json({ id: "c1", pie: "viejo", destinos: [{ destino: "Grupo Norte", marcado_en: null }] }) };
+  const oyentes = cargarSw(publicada, { caches, red });
+  const get = pedirAlSw(oyentes, new Request(`${API}/cards/c1`));
+  await (await get.respuesta).json();
+  await get.terminar();
+
+  // Se edita el pie y se marca: el Worker responde con la tarjeta nueva.
+  red.f = async () => json({ id: "c1", pie: "nuevo", destinos: [{ destino: "Grupo Norte", marcado_en: "2026-12-04T10:00:00.000Z" }] });
+  const patch = pedirAlSw(oyentes, patchTarjeta("c1", { pie: "nuevo" }), red);
+  assert.equal((await (await patch.respuesta).json()).pie, "nuevo", "la app recibe la respuesta del Worker");
+  await patch.terminar();
+
+  // Al volver a la app sin red, la copia es la del PATCH, no la del GET de antes.
+  red.f = sinRed;
+  const copia = await (await pedirAlSw(oyentes, new Request(`${API}/cards/c1`)).respuesta).json();
+  assert.equal(copia.pie, "nuevo");
+  assert.equal(copia.destinos[0].marcado_en, "2026-12-04T10:00:00.000Z");
+  // Un PATCH sin red falla: nunca se contesta con la copia.
+  await assert.rejects(pedirAlSw(oyentes, patchTarjeta("c1", { pie: "otro" }), red).respuesta);
+});
+
+test("sw: un GET que salió antes que el PATCH y llega después no pisa la copia del PATCH", async () => {
+  const { caches } = crearCaches();
+  let soltarGet;
+  const red = {
+    f: async (req) => (req.method === "PATCH"
+      ? json({ id: "c1", pie: "nuevo" })
+      : new Promise((listo) => { soltarGet = () => listo(json({ id: "c1", pie: "antes" })); })),
+  };
+  const oyentes = cargarSw(publicada, { caches, red });
+  const get = pedirAlSw(oyentes, new Request(`${API}/cards/c1`)); // al volver a la app, con la red lenta
+  const patch = pedirAlSw(oyentes, patchTarjeta("c1", { pie: "nuevo" }), red);
+  await (await patch.respuesta).json();
+  await patch.terminar();
+  soltarGet();
+  await (await get.respuesta).json();
+  await get.terminar();
+
+  red.f = sinRed;
+  assert.equal((await (await pedirAlSw(oyentes, new Request(`${API}/cards/c1`)).respuesta).json()).pie, "nuevo");
 });

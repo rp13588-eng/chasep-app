@@ -50,10 +50,13 @@ export function copiarPie(card) {
 
 // Con la hoja de compartir abierta, un segundo `share` se rechaza (InvalidStateError) y caería en el respaldo.
 let compartiendo = false;
+// Ya enviado y con la marca en camino ("id\ndestino"): la fila aún dice Reenviar y otro toque lo mandaría dos veces.
+const marcandoEnvio = new Set();
 
 /** Se llama dentro del toque, con los archivos de `precargar` ya listos. Un doble toque se ignora. */
 export function reenviar(card, destino, archivos) {
-  if (compartiendo) return null;
+  const envio = `${card.id}\n${destino}`;
+  if (compartiendo || marcandoEnvio.has(envio)) return null;
   const copia = copiarTexto(card.pie); // no se espera
   const datos = archivos.length ? { files: archivos } : { text: card.pie };
   if (!navigator.canShare?.(datos)) return respaldo(card, destino, copia);
@@ -65,8 +68,11 @@ export function reenviar(card, destino, archivos) {
     hoja = Promise.reject(e); // un navegador que lanza en vez de rechazar no deja Reenviar bloqueado
   }
   const terminar = () => { compartiendo = false; };
-  return hoja.then(() => { terminar(); return marcar(card.id, destino, true); },
-    (e) => { terminar(); return clasificarErrorCompartir(e) === "cancelado" ? null : respaldo(card, destino, copia); });
+  return hoja.then(() => {
+    terminar();
+    marcandoEnvio.add(envio);
+    return marcar(card.id, destino, true).finally(() => marcandoEnvio.delete(envio));
+  }, (e) => { terminar(); return clasificarErrorCompartir(e) === "cancelado" ? null : respaldo(card, destino, copia); });
 }
 
 /** PATCH de la marca ✓ de un destino. Avisa a las vistas con `chasep:tarjeta` (detalle: la DetalleCard nueva). */

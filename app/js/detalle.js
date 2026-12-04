@@ -83,6 +83,61 @@ export function guardadoPie({ guardado, enviar, alEstado = () => {}, esperaMs = 
   return { escribir, ahora, servidor, soltar, pendiente: () => Boolean(enVuelo) || cambio() };
 }
 
+/**
+ * De dónde sale la tarjeta que se ve: `cargar()` la pide (GET) y `cambio(d)` aplica la que devolvió un PATCH
+ * (`chasep:tarjeta`). `alLlegar(d, primera)` la pinta; `alFallar(err)` solo si todavía no hay tarjeta.
+ * La respuesta de un GET solo se aplica si nada salió ni se aplicó después: un GET en camino al llegar un
+ * PATCH trae la tarjeta de antes (el pie viejo, la marca sin poner) y se descarta.
+ */
+export function fuenteTarjeta({ pedirTarjeta, alLlegar, alFallar }) {
+  let turno = 0;
+  let hay = false;
+  let viva = true;
+
+  async function cargar() {
+    const t = ++turno;
+    let d;
+    try {
+      d = await pedirTarjeta();
+    } catch (err) {
+      // Si ya se ve la tarjeta, un fallo al actualizarla no la quita.
+      if (viva && t === turno && !hay) alFallar(err);
+      return;
+    }
+    if (!viva || t !== turno) return;
+    const primera = !hay;
+    hay = true;
+    alLlegar(d, primera);
+  }
+
+  function cambio(d) {
+    if (!viva || !hay) return;
+    turno++; // descarta el GET que ya iba en camino
+    alLlegar(d, false);
+  }
+
+  return { cargar, cambio, soltar: () => { viva = false; } };
+}
+
+/**
+ * Reenviar a un destino: `iniciar()` llama a `reenviar` o `respaldo` en el acto (dentro del toque) y devuelve
+ * su promesa, o null si no hubo envío. Mientras corre (la hoja abierta y la marca en camino), el destino queda
+ * en `ocupados` y su fila desactivada: con la red lenta la fila seguiría diciendo "Reenviar a …" e invitaría a
+ * mandarlo dos veces. `alCambiar()` repinta al ocuparse y al liberarse.
+ */
+export function envioOcupado(ocupados, destino, iniciar, alCambiar) {
+  if (ocupados.has(destino)) return null;
+  const envio = iniciar();
+  if (!envio) return null;
+  ocupados.add(destino);
+  alCambiar();
+  const liberar = () => {
+    ocupados.delete(destino);
+    alCambiar();
+  };
+  return Promise.resolve(envio).then(liberar, liberar);
+}
+
 const abrir = (url) => window.open(url, "_blank", "noopener");
 /** replaceChildren con listas y huecos (null), como los hijos de `h()`: el DOM pondría "null" o "[object …]". */
 const poner = (el, ...hijos) => el.replaceChildren(...hijos.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
@@ -102,7 +157,6 @@ export function vistaDetalle({ id, soloLectura = false }) {
   let confirmando = null; // destino con "¿Quitar la marca?" abierto
   const marcando = new Set(); // destinos con un PATCH en curso
   let vivo = true;
-  let turno = 0;
 
   const cabecera = h("header", { class: "detalle-cabecera" });
   const visor = h("section", { class: "panel detalle-seccion", "aria-label": "Archivos" });
@@ -115,19 +169,16 @@ export function vistaDetalle({ id, soloLectura = false }) {
     h("a", { class: "regresar", href: "#/bandeja", "aria-label": "Regresar a la bandeja" }, icono(TRAZOS.regresar, 18), "Bandeja"),
     contenido);
 
-  async function cargar() {
-    const t = ++turno;
-    try {
+  const fuente = fuenteTarjeta({
+    pedirTarjeta: async () => {
       const [d, config] = await Promise.all([pedir(ruta), tipos ? null : pedir("/config").catch(() => null)]);
-      if (!vivo || t !== turno) return;
       if (config?.tipos) tipos = config.tipos;
-      if (card) aplicar(d);
-      else construir(d);
-    } catch (err) {
-      // Si ya se ve la tarjeta, un fallo al actualizarla no la quita.
-      if (vivo && t === turno && !card) contenido.replaceChildren(mensajeError(err));
-    }
-  }
+      return d;
+    },
+    alLlegar: (d, primera) => (primera ? construir(d) : aplicar(d)),
+    alFallar: (err) => contenido.replaceChildren(mensajeError(err)),
+  });
+  const cargar = () => fuente.cargar();
 
   function construir(d) {
     card = d;
@@ -334,8 +385,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
     const conPie = { ...card, pie: areaPie.value };
     const accion = accionDestino();
     // Dentro del toque y sin esperar nada: Safari solo abre la hoja de compartir así.
-    if (accion === "compartir") reenviar(conPie, destino, precarga.archivos);
-    else if (accion === "respaldo") respaldo(conPie, destino);
+    envioOcupado(marcando, destino, () => (accion === "compartir" ? reenviar(conPie, destino, precarga.archivos)
+      : accion === "respaldo" ? respaldo(conPie, destino) : null), () => { if (vivo) pintarDestinos(); });
     pie?.ahora(); // el pie editado también se guarda, ya con la hoja abierta
   }
 
@@ -397,7 +448,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
 
   function alCambiarTarjeta(e) {
     if (!vista.isConnected) return salir();
-    if (card && e.detail?.id === id) aplicar(e.detail);
+    if (e.detail?.id === id) fuente.cambio(e.detail);
   }
   function alCambiarRuta() {
     if (!vista.isConnected) salir();
@@ -417,7 +468,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
   function salir() {
     if (!vivo) return;
     vivo = false;
-    turno++;
+    fuente.soltar();
     pie?.ahora(); // sin perder lo escrito: lo que falte se manda ya
     pie?.soltar();
     globalThis.removeEventListener("chasep:tarjeta", alCambiarTarjeta);

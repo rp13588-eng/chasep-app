@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-// detalle.js no toca el DOM al cargarse: aquí se prueba solo el guardado del pie.
-const { guardadoPie } = await import("../../app/js/detalle.js");
+// detalle.js no toca el DOM al cargarse: aquí se prueban sus piezas sin DOM (pie, recargas y envíos).
+const { guardadoPie, fuenteTarjeta, envioOcupado } = await import("../../app/js/detalle.js");
 
 const vaciar = () => new Promise((r) => setImmediate(r));
 
@@ -137,4 +137,83 @@ test("pie: soltar() quita el temporizador", (t) => {
   g.soltar();
   t.mock.timers.tick(5000);
   assert.deepEqual(enviados, []);
+});
+
+// --- Ronda de arreglos 1 ---
+
+/** Una fuente con GET controlados a mano: cada `cargar()` queda abierto hasta `responder` o `fallar`. */
+function prepararFuente() {
+  const abiertos = [];
+  const llegadas = [];
+  const f = fuenteTarjeta({
+    pedirTarjeta: () => new Promise((resolver, rechazar) => abiertos.push({ resolver, rechazar })),
+    alLlegar: (d, primera) => llegadas.push([d.pie, primera]),
+    alFallar: (err) => llegadas.push(["fallo", err.message]),
+  });
+  return {
+    f, llegadas,
+    responder: async (pie) => { abiertos.shift().resolver({ pie }); await vaciar(); },
+    fallar: async () => { abiertos.shift().rechazar(new Error("sin red")); await vaciar(); },
+  };
+}
+
+test("tarjeta: un GET que salió antes de aplicar la respuesta de un PATCH no pisa lo que se ve", async () => {
+  const { f, llegadas, responder } = prepararFuente();
+  f.cargar();
+  await responder("Pie de antes");
+  f.cargar(); // al volver a la app, con la red lenta
+  f.cambio({ pie: "Pie editado" }); // se guardó el pie (o una marca): llegó `chasep:tarjeta`
+  await responder("Pie de antes"); // el GET trae la tarjeta de antes del PATCH
+  assert.deepEqual(llegadas, [["Pie de antes", true], ["Pie editado", false]]);
+  // Un GET que sale después sí se aplica.
+  f.cargar();
+  await responder("Pie del Mac");
+  assert.deepEqual(llegadas.at(-1), ["Pie del Mac", false]);
+});
+
+test("tarjeta: gana la última petición; un fallo solo se ve sin tarjeta; al salir no llega nada", async () => {
+  const { f, llegadas, responder, fallar } = prepararFuente();
+  f.cambio({ pie: "Antes de cargar" }); // sin tarjeta todavía: se ignora
+  f.cargar();
+  await fallar();
+  assert.deepEqual(llegadas, [["fallo", "sin red"]]);
+  f.cargar();
+  await responder("Primera");
+  f.cargar();
+  f.cargar();
+  await responder("Vieja"); // la penúltima: ya no cuenta
+  await responder("Nueva");
+  f.cargar();
+  await fallar(); // con la tarjeta a la vista, un fallo no la quita
+  assert.deepEqual(llegadas, [["fallo", "sin red"], ["Primera", true], ["Nueva", false]]);
+  f.cargar();
+  f.soltar(); // se salió de la vista
+  await responder("Tarde");
+  f.cambio({ pie: "Tarde" });
+  assert.equal(llegadas.length, 3);
+});
+
+test("destinos: el destino queda ocupado (fila desactivada) mientras corre el envío; otro toque no reenvía", async () => {
+  const ocupados = new Set();
+  const repintados = [];
+  const alCambiar = () => repintados.push([...ocupados]);
+  let terminar;
+  let iniciados = 0;
+  const iniciar = () => { iniciados++; return new Promise((listo) => { terminar = listo; }); };
+
+  const envio = envioOcupado(ocupados, "Grupo Norte", iniciar, alCambiar);
+  assert.equal(iniciados, 1, "se llama en el acto, dentro del toque");
+  assert.deepEqual([...ocupados], ["Grupo Norte"], "mientras se comparte y viaja la marca");
+  assert.equal(envioOcupado(ocupados, "Grupo Norte", iniciar, alCambiar), null, "un segundo toque no reenvía");
+  assert.equal(iniciados, 1);
+  terminar(null);
+  await envio;
+  assert.deepEqual([...ocupados], []);
+  assert.deepEqual(repintados, [["Grupo Norte"], []]);
+  // Sin envío (el doble toque que `reenviar` ignora), no ocupa nada.
+  assert.equal(envioOcupado(ocupados, "Grupo Norte", () => null, alCambiar), null);
+  assert.deepEqual([...ocupados], []);
+  // Si el envío falla, el destino se libera igual.
+  await envioOcupado(ocupados, "Grupo Sur", () => Promise.reject(new Error("falla")), alCambiar);
+  assert.deepEqual([...ocupados], []);
 });

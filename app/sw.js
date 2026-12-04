@@ -59,8 +59,11 @@ const ARCHIVOS_SHELL = [
   "icons/icon-512.png",
 ];
 
+// Todo lo que entra al shell se pide sin la caché HTTP: Pages manda `max-age=600` y las rutas no llevan hash,
+// así que un deploy a menos de 10 min del anterior guardaría archivos viejos (o una mezcla) en el shell nuevo.
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(ARCHIVOS_SHELL)).then(() => self.skipWaiting()));
+  const pedidos = ARCHIVOS_SHELL.map((u) => new Request(u, { cache: "reload" }));
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(pedidos)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -76,16 +79,18 @@ self.addEventListener("activate", (e) => {
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
-  if (req.method !== "GET") return;
   const url = new URL(req.url);
 
   if (ORIGENES_API.includes(url.origin)) {
-    if (/^\/(cards(\/[^/]+)?|config)$/.test(url.pathname)) e.respondWith(redPrimero(e, req, url));
+    // La tarjeta que devuelve un PATCH (pie, marca, visto) pasa a ser la copia sin conexión.
+    if (req.method === "PATCH" && DETALLE.test(url.pathname)) e.respondWith(patchTarjeta(e, req, url));
+    else if (req.method !== "GET") return;
+    else if (/^\/(cards(\/[^/]+)?|config)$/.test(url.pathname)) e.respondWith(redPrimero(e, req, url));
     else if (url.pathname.startsWith("/f/")) e.respondWith(archivo(e, req, url));
     return;
   }
 
-  if (url.origin === self.location.origin) e.respondWith(SIN_VERSION ? shellLocal(e, req) : shell(req));
+  if (req.method === "GET" && url.origin === self.location.origin) e.respondWith(SIN_VERSION ? shellLocal(e, req) : shell(req));
 });
 
 /**
@@ -121,11 +126,16 @@ async function shell(req) {
   }
 }
 
-// Vista previa local: primero la red (sin la caché HTTP heurística) y, sin red, la copia.
+// Vista previa local: primero la red, sin la caché HTTP (lo que llega también se guarda en el shell), y sin red, la copia.
+// Una navegación se vuelve a armar desde su URL (un Request de navegación no acepta opciones en todos los navegadores),
+// con `redirect: "manual"` como la navegación misma.
 async function shellLocal(e, req) {
+  const pedido = req.mode === "navigate"
+    ? new Request(req.url, { cache: "no-cache", redirect: "manual" })
+    : new Request(req, { cache: "no-cache" });
   let r;
   try {
-    r = await fetch(req.mode === "navigate" ? req : new Request(req, { cache: "no-cache" }));
+    r = await fetch(pedido);
   } catch (err) {
     return (await guardada(SHELL, req, { ignoreSearch: true })) ?? respaldoShell(req, err);
   }
@@ -148,8 +158,34 @@ async function respaldoShell(req, err) {
 const clave = (url) => new Request(url.origin + url.pathname + url.search);
 const DETALLE = /^\/cards\/[^/]+$/;
 
+// Orden de las copias de la API: cada petición toma un número al salir y su respuesta solo se guarda si no hay
+// ya una copia de una petición que salió después. Así un GET lento que salió antes que un PATCH no lo pisa, y la
+// copia nunca es más vieja que lo que vio la app. Las escrituras de una misma clave terminan en ese orden.
+let salidas = 0;
+const guardadas = new Map(); // url de la clave → número de la petición cuya respuesta se guardó
+const escrituras = new Map(); // url de la clave → la última escritura en curso
+
+function guardarApi(e, k, r, n) {
+  if (n < (guardadas.get(k.url) ?? 0)) return;
+  guardadas.set(k.url, n);
+  const copia = r.clone();
+  const esDetalle = DETALLE.test(new URL(k.url).pathname);
+  const escritura = (escrituras.get(k.url) ?? Promise.resolve())
+    .then(async () => {
+      const c = await caches.open(CACHE_API);
+      if (esDetalle) await c.delete(k); // al volver a guardarse pasa al final de la lista
+      await c.put(k, copia);
+      if (esDetalle) await recortar(c, MAX_DETALLES, (u) => DETALLE.test(new URL(u).pathname));
+    })
+    .catch(() => {})
+    .finally(() => { if (escrituras.get(k.url) === escritura) escrituras.delete(k.url); });
+  escrituras.set(k.url, escritura);
+  enSegundoPlano(e, () => escritura);
+}
+
 async function redPrimero(e, req, url) {
   const k = clave(url);
+  const n = ++salidas;
   let r;
   try {
     r = await fetch(req);
@@ -158,16 +194,15 @@ async function redPrimero(e, req, url) {
     if (copia) return copia;
     throw err;
   }
-  if (r.ok) {
-    const copia = r.clone();
-    const esDetalle = DETALLE.test(url.pathname);
-    enSegundoPlano(e, async () => {
-      const c = await caches.open(CACHE_API);
-      if (esDetalle) await c.delete(k); // al volver a guardarse pasa al final de la lista
-      await c.put(k, copia);
-      if (esDetalle) await recortar(c, MAX_DETALLES, (u) => DETALLE.test(new URL(u).pathname));
-    });
-  }
+  if (r.ok) guardarApi(e, k, r, n);
+  return r;
+}
+
+// Un PATCH nunca se contesta con la copia: sin red, falla. Su respuesta buena es la tarjeta más nueva.
+async function patchTarjeta(e, req, url) {
+  const n = ++salidas;
+  const r = await fetch(req);
+  if (r.ok) guardarApi(e, clave(url), r, n);
   return r;
 }
 
