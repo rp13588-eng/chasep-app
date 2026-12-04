@@ -1,6 +1,7 @@
 #!/bin/bash
 # Pide al Worker un código de alta de un solo uso (vence en 15 min) para registrar un equipo nuevo.
-# El token de ingesta sale del Llavero y viaja solo por tuberías: nunca en argumentos ni archivos.
+# El token de ingesta y el código son credenciales: viajan solo por tuberías y variables del shell
+# (printf es builtin), nunca por argv de otro proceso ni por archivos.
 set -euo pipefail
 
 URL="https://chasep-reportes.chasep13588.workers.dev/auth/alta-codigo"
@@ -10,15 +11,15 @@ if ! security find-generic-password -s chasep-reportes -a ingest -w >/dev/null 2
   exit 1
 fi
 
-cuerpo="$(mktemp)"
-trap 'rm -f "$cuerpo"' EXIT
-
-estado="$(security find-generic-password -s chasep-reportes -a ingest -w \
+# El cuerpo y el código HTTP llegan juntos: el código HTTP es la última línea.
+respuesta="$(security find-generic-password -s chasep-reportes -a ingest -w \
   | sed 's/^/Authorization: Bearer /' \
-  | curl -sS -X POST -A chasep-alta/1.0 -H @- -o "$cuerpo" -w '%{http_code}' "$URL")" || {
+  | curl -sS -X POST -A chasep-alta/1.0 -H @- -w '\n%{http_code}' "$URL")" || {
   echo "Error: no pude conectar con el Worker." >&2
   exit 1
 }
+estado="${respuesta##*$'\n'}"
+cuerpo="${respuesta%$'\n'*}"
 
 if [ "$estado" != "200" ]; then
   echo "Error: el Worker respondió HTTP $estado al pedir el código de alta." >&2
@@ -26,11 +27,25 @@ if [ "$estado" != "200" ]; then
   exit 1
 fi
 
-codigo="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["codigo"])' < "$cuerpo")"
-if [ -z "$codigo" ]; then
-  echo "Error: la respuesta del Worker no trae código." >&2
+codigo="$(printf '%s' "$cuerpo" | python3 -c '
+import json, sys
+try:
+    c = json.load(sys.stdin)["codigo"]
+    assert isinstance(c, str) and c
+    print(c)
+except Exception:
+    sys.exit(1)
+')" || {
+  echo "Error: la respuesta del Worker no trae un código de alta válido." >&2
+  exit 1
+}
+
+# security -i lee el comando por stdin: el código no aparece en el argv de ningún proceso.
+printf 'add-generic-password -U -s chasep-reportes -a alta -w %s\n' "$codigo" | security -i >/dev/null 2>&1 || true
+guardado="$(security find-generic-password -s chasep-reportes -a alta -w 2>/dev/null || true)"
+if [ "$guardado" != "$codigo" ]; then
+  echo "Error: no pude guardar el código de alta en el Llavero." >&2
   exit 1
 fi
 
-security add-generic-password -U -s chasep-reportes -a alta -w "$codigo"
 echo "Código de alta: $codigo (vence en 15 min)"
