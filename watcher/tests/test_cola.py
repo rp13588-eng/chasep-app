@@ -6,7 +6,9 @@ from typing import List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import ciclo  # noqa: E402
 from ciclo import enviar_pendientes  # noqa: E402
+from unittest import mock  # noqa: E402
 from cliente import ClienteAPI  # noqa: E402
 from escaneo import sha256_de  # noqa: E402
 from estado import Archivo  # noqa: E402
@@ -142,6 +144,46 @@ class TestCola(PruebaCola):
         self.assertEqual([a["nombre"] for a in post.json()["archivos"]], [otro.name])
         self.assertEqual([m.nombre for m in self.estado.miembros(ID)], [otro.name])
         self.assertIn("QUITADO %s de %s (el archivo cambió o ya no está)" % (NOMBRE, ID), self.lineas(registro))
+
+    def test_archivo_de_mas_de_50_mb_sale_y_el_resto_se_envia(self):
+        chico = self.preparar()
+        grande = self.preparar("Bootcamp_corte_2026-12-02_2.png", png_de(40, 40) + b"0" * 3000)
+        self.assertLess(chico.stat().st_size, 1000)
+        with mock.patch.object(ciclo, "MAX_BYTES", 1000), self.assertLogs("chasep", "INFO") as registro:
+            enviar_pendientes(self.estado, self.cliente, AHORA)
+        [post] = self.srv.de("POST")
+        self.assertEqual([a["nombre"] for a in post.json()["archivos"]], [chico.name])
+        self.assertEqual([m.nombre for m in self.estado.miembros(ID)], [chico.name])
+        self.assertEqual(self.estado.archivo(grande).situacion, "ignorado")
+        self.assertEqual([l for l in self.lineas(registro) if l.startswith("IGNORADO")],
+                         ["IGNORADO %s (más de 50 MB)" % grande.name])
+        self.assertEqual(self.pendientes(), [])
+        # Si era el único miembro, sigue la regla de las tarjetas sin miembros.
+        solo = self.preparar("Bootcamp_corte_2026-12-03.png", png_de(40, 40) + b"0" * 3000)
+        with mock.patch.object(ciclo, "MAX_BYTES", 1000), self.assertLogs("chasep", "INFO") as registro:
+            enviar_pendientes(self.estado, self.cliente, AHORA)
+        self.assertEqual(len(self.srv.de("POST")), 1)
+        self.assertIn("OMITIDA bootcamp_corte-2026-12-03 (se quedó sin archivos)", self.lineas(registro))
+        self.assertEqual(self.estado.archivo(solo).situacion, "ignorado")
+
+    def test_archivo_sin_permiso_al_subir_no_quita_el_miembro(self):
+        ruta = self.preparar()
+        self.ilegible(ruta)
+        with self.assertLogs("chasep", "INFO") as registro:
+            enviar_pendientes(self.estado, self.cliente, AHORA)
+            enviar_pendientes(self.estado, self.cliente, AHORA + 15)  # otro fallo: la línea ERROR no se repite
+        lineas = self.lineas(registro)
+        self.assertEqual([l for l in lineas if l.startswith("ERROR")], ["ERROR %s: Permission denied" % NOMBRE])
+        self.assertEqual(len([l for l in lineas if l.startswith("REINTENTO")]), 2)
+        self.assertEqual([l for l in lineas if l.startswith("QUITADO")], [])
+        self.assertEqual([m.nombre for m in self.estado.miembros(ID)], [NOMBRE])
+        self.assertEqual((self.srv.de("POST"), self.fila()[0]), ([], 2))
+        ruta.chmod(0o644)
+        with self.assertLogs("chasep", "INFO"):
+            enviar_pendientes(self.estado, self.cliente, AHORA + 15 + 30)
+        [post] = self.srv.de("POST")
+        self.assertEqual([a["nombre"] for a in post.json()["archivos"]], [NOMBRE])
+        self.assertEqual(self.pendientes(), [])
 
     def test_tarjeta_que_se_quedo_sin_archivos_no_se_envia(self):
         ruta = self.preparar()

@@ -2,6 +2,7 @@
 import logging
 import logging.handlers
 import signal
+import sqlite3
 import sys
 import threading
 import unittest
@@ -110,6 +111,63 @@ class TestWatcher(PruebaEnvio):
                 mock.patch.object(chasep_watcher.signal, "signal", lambda n, f: manejadores.update({n: f})), \
                 self.assertLogs("chasep", "INFO"):
             self.assertEqual(chasep_watcher.main(), 0)
+
+    def test_senal_pone_la_bandera_y_main_sale_con_cero(self):
+        manejadores, vistos = {}, {}
+
+        def bucle_falso(estado, cliente, carpetas, parar, *a, **k):
+            vistos["parar"] = parar
+            self.assertFalse(parar.is_set())
+            manejadores[signal.SIGINT](signal.SIGINT, None)
+            self.assertTrue(parar.is_set())
+        with mock.patch.object(chasep_watcher, "configurar_registro", return_value=logging.NullHandler()), \
+                mock.patch.object(chasep_watcher, "esperar_token", return_value=TOKEN_DE_PRUEBA), \
+                mock.patch.object(chasep_watcher, "Estado"), mock.patch.object(chasep_watcher, "bucle", bucle_falso), \
+                mock.patch.object(chasep_watcher.signal, "signal", lambda n, f: manejadores.update({n: f})), \
+                self.assertLogs("chasep", "INFO"):
+            self.assertEqual(chasep_watcher.main(), 0)
+        self.assertEqual(set(manejadores), {signal.SIGTERM, signal.SIGINT})
+        # La bandera no usa candados: es lo que hace seguro tocarla desde un manejador de señal.
+        self.assertNotIsInstance(vistos["parar"], threading.Event)
+
+    def test_la_bandera_duerme_en_tramos_y_sale_al_levantarse(self):
+        bandera = chasep_watcher.Bandera()
+        tramos = []
+        bandera.dormir = lambda s: (tramos.append(s), bandera.set())  # la señal llega durante el primer tramo
+        self.assertTrue(bandera.wait(60))
+        self.assertEqual(tramos, [chasep_watcher.TRAMO_S])
+        self.assertTrue(chasep_watcher.Bandera().wait(0) is False)
+
+    def test_estado_que_no_abre_se_registra_y_se_reintenta(self):
+        intentos = []
+
+        def abrir(ruta):
+            intentos.append(ruta)
+            if len(intentos) < 3:
+                raise sqlite3.OperationalError("unable to open database file")
+            return "el-estado"
+        with mock.patch.object(chasep_watcher, "Estado", abrir), self.assertLogs("chasep", "INFO") as registro:
+            self.assertEqual(chasep_watcher.abrir_estado(Parar(10), "ruta", pausa=0), "el-estado")
+        errores = [r for r in registro.records if r.levelname == "ERROR"]
+        self.assertEqual([r.getMessage() for r in errores], ["ERROR estado: unable to open database file"])
+        self.assertIsNotNone(errores[0].exc_info)  # log.exception: con su traceback
+
+    def test_main_reintenta_el_estado_y_sigue_con_el_bucle(self):
+        llamadas = []
+
+        def abrir(ruta):
+            llamadas.append(1)
+            if len(llamadas) == 1:
+                raise sqlite3.OperationalError("disk I/O error")
+            return mock.sentinel.estado
+        with mock.patch.object(chasep_watcher, "configurar_registro", return_value=logging.NullHandler()), \
+                mock.patch.object(chasep_watcher, "esperar_token", return_value=TOKEN_DE_PRUEBA), \
+                mock.patch.object(chasep_watcher, "ESPERA_TOKEN_S", 0), mock.patch.object(chasep_watcher, "Estado", abrir), \
+                mock.patch.object(chasep_watcher, "bucle") as bucle, mock.patch.object(chasep_watcher.signal, "signal"), \
+                self.assertLogs("chasep", "INFO"):
+            self.assertEqual(chasep_watcher.main(), 0)
+        self.assertEqual(len(llamadas), 2)
+        self.assertIs(bucle.call_args[0][0], mock.sentinel.estado)
 
     def test_main_con_ctrl_c_termina_con_cero(self):
         with mock.patch.object(chasep_watcher, "configurar_registro", return_value=logging.NullHandler()), \

@@ -7,7 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import ciclo as modulo_ciclo  # noqa: E402
 from ciclo import ciclo, payload  # noqa: E402
+from unittest import mock  # noqa: E402
 from escaneo import sha256_de  # noqa: E402
 from estado import Miembro, Tarjeta  # noqa: E402
 from miniaturas import miniatura  # noqa: E402
@@ -78,6 +80,19 @@ class TestCiclo(PruebaEnvio):
         malo.chmod(0o644)
         ciclo([self.salida], self.estado, self.cliente, ahora + 15)
         self.assertEqual([p.json()["id"] for p in self.srv.de("POST")], ["bootcamp_corte-2026-12-02"])
+
+    def test_pendientes_salen_aunque_escanear_falle(self):
+        self.escribir(self.salida.ruta / "Bootcamp_corte_2026-12-02.png", png_de(40, 40), ts(2026, 12, 2, 12, 0))
+        self.ciclo([self.salida], ts(2026, 12, 2, 13, 0))  # lo agrupa y queda pendiente, sin red de por medio
+        self.assertEqual((self.srv.de("POST"), self.pendientes()), ([], ["bootcamp_corte-2026-12-02"]))
+        ahora = ahora_de_prueba()
+        with mock.patch.object(modulo_ciclo, "escanear", side_effect=RuntimeError("disco roto")), \
+                self.assertLogs("chasep", "INFO") as registro:
+            ciclo([self.salida], self.estado, self.cliente, ahora)
+        self.assertEqual([p.json()["id"] for p in self.srv.de("POST")], ["bootcamp_corte-2026-12-02"])
+        errores = [r for r in registro.records if r.levelname == "ERROR"]
+        self.assertEqual([r.getMessage() for r in errores], ["ERROR ciclo: disco roto"])
+        self.assertIsNotNone(errores[0].exc_info)
 
     def test_lo_que_ya_se_envio_no_se_reenvia(self):
         self.escribir(self.salida.ruta / "Bootcamp_corte_2026-12-02.png", png_de(40, 40))

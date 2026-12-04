@@ -89,10 +89,14 @@ def _verificado(estado: Estado, m: Miembro) -> Optional[Tuple[str, bytes]]:
     for ruta in [m.ruta] + [r for r in estado.rutas_con_sha(m.sha256) if r != m.ruta]:
         try:
             if Path(ruta).stat().st_size > MAX_BYTES:
-                raise ErrorPermanente("%s pesa más de 50 MB" % Path(ruta).name)
+                continue  # creció después de agruparse: ya no es el contenido del miembro
             datos = Path(ruta).read_bytes()
-        except OSError:
-            continue
+        except (FileNotFoundError, NotADirectoryError):
+            continue  # ya no está en esa ruta: se busca otra
+        except OSError as error:  # sin permiso, EIO…: pasajero, no prueba que el archivo cambió
+            error_una_vez("envio", ruta, "ERROR %s: %s", Path(ruta).name, error.strerror or error, error=error)
+            raise ErrorRed("no se pudo leer %s (%s)" % (Path(ruta).name, error.strerror or type(error).__name__)) from None
+        ya_no_falla("envio", ruta)
         if hashlib.sha256(datos).hexdigest() == m.sha256:
             return ruta, datos
     return None
@@ -107,7 +111,10 @@ def _miniatura_de(estado: Estado, m: Miembro) -> Optional[Tuple[str, bytes]]:
     """(SHA, PNG) de la miniatura del miembro; None si no se puede (sin sips, archivo que cambió…)."""
     if m.sha256 in _miniaturas:
         return _miniaturas[m.sha256]
-    hallado = _verificado(estado, m)
+    try:
+        hallado = _verificado(estado, m)
+    except ErrorRed:  # la miniatura nunca bloquea el envío
+        return None
     datos = miniatura(Path(hallado[0])) if hallado else None
     if datos is None:
         return None
@@ -125,6 +132,14 @@ def _enviar(estado: Estado, cliente: ClienteAPI, p: Pendiente) -> None:
     conocidos = set()      # SHA que el Worker ya tiene: por HEAD o porque se subieron en este intento
     quitados = 0
     for m in miembros:
+        if m.bytes > MAX_BYTES:  # el Worker lo rechazaría (413) y bloquearía la tarjeta: el archivo se deja fuera
+            estado.quitar_miembro(m)
+            a = estado.archivo(m.ruta)
+            if a is not None:
+                estado.guardar_archivo(a._replace(card_id=None, situacion="ignorado"))
+            quitados += 1
+            log.info("IGNORADO %s (más de 50 MB)", m.nombre)
+            continue
         if m.sha256 in conocidos:
             continue
         if cliente.existe(m.sha256):
@@ -242,6 +257,31 @@ def ciclo(carpetas, estado: Estado, cliente: ClienteAPI, ahora: float,
     """
     if estado.marca("importacion_hecha") is None:
         return
+    try:
+        _agrupar(carpetas, estado, ahora)
+    except Exception as error:  # que falle el escaneo no debe dejar sin enviar lo que ya estaba pendiente
+        _falla_de_ciclo("escaneo", error)
+    else:
+        _fallas.pop("escaneo", None)
+    try:
+        enviar_pendientes(estado, cliente, ahora, detener)
+    except Exception as error:
+        _falla_de_ciclo("envio", error)
+    else:
+        _fallas.pop("envio", None)
+
+
+_fallas: Dict[str, str] = {}   # la última falla de cada etapa: la misma, repetida ciclo tras ciclo, se registra una vez
+
+
+def _falla_de_ciclo(etapa: str, error: BaseException) -> None:
+    este = "%s: %s" % (type(error).__name__, error)
+    if _fallas.get(etapa) != este:
+        _fallas[etapa] = este
+        log.error("ERROR ciclo: %s", error, exc_info=(type(error), error, error.__traceback__))
+
+
+def _agrupar(carpetas, estado: Estado, ahora: float) -> None:
     listos = escanear(carpetas, estado, ahora, "vivo")
     for l in (l for l in listos if es_meta(l.ruta.name)):
         _seguro(l.ruta, lambda: asignar_meta(l, estado, ahora))
@@ -259,4 +299,3 @@ def ciclo(carpetas, estado: Estado, cliente: ClienteAPI, ahora: float,
             rol = rol_texto(l.ruta.name)
             if rol is not None and l.ruta not in res:
                 _seguro(l.ruta, lambda: asignar_texto(l, rol, leer_texto(l.ruta), estado, ahora))
-    enviar_pendientes(estado, cliente, ahora, detener)

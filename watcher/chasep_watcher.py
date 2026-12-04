@@ -10,9 +10,9 @@ import logging
 import logging.handlers
 import signal
 import sys
-import threading
 import time
 from pathlib import Path
+from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -24,6 +24,34 @@ from tipos import CARPETAS  # noqa: E402
 
 log = logging.getLogger("chasep")
 ESPERA_TOKEN_S = 60
+TRAMO_S = 0.5   # cada cuánto el bucle revisa la bandera de cierre
+
+
+class Bandera:
+    """La bandera de cierre. `set()` solo asigna un booleano: no toma candados, así que es seguro llamarlo desde
+    un manejador de señal (un `threading.Event` toma uno y puede bloquearse si la señal llega en ese momento).
+    Quien espera lo hace en tramos cortos (`wait`) y la revisa entre uno y otro."""
+
+    def __init__(self):
+        self._puesta = False
+
+    def set(self) -> None:
+        self._puesta = True
+
+    def is_set(self) -> bool:
+        return self._puesta
+
+    def dormir(self, segundos: float) -> None:
+        time.sleep(segundos)
+
+    def wait(self, segundos: float) -> bool:
+        """Espera hasta `segundos` o hasta que se levante la bandera; devuelve si está levantada."""
+        restante = segundos
+        while restante > 0 and not self._puesta:
+            tramo = min(TRAMO_S, restante)
+            self.dormir(tramo)
+            restante -= tramo
+        return self._puesta
 
 
 def configurar_registro(ruta=SYNC_LOG) -> logging.Handler:
@@ -38,7 +66,7 @@ def configurar_registro(ruta=SYNC_LOG) -> logging.Handler:
     return manejador
 
 
-def esperar_token(parar: threading.Event, leer=leer_token, pausa: float = ESPERA_TOKEN_S):
+def esperar_token(parar, leer=leer_token, pausa: float = ESPERA_TOKEN_S):
     """El token, reintentando cada `pausa` s; None si se pidió parar antes. La falla se registra una vez."""
     ultimo = None
     while not parar.is_set():
@@ -52,7 +80,7 @@ def esperar_token(parar: threading.Event, leer=leer_token, pausa: float = ESPERA
     return None
 
 
-def bucle(estado: Estado, cliente: ClienteAPI, carpetas, parar: threading.Event, pausa: float = CICLO_S,
+def bucle(estado: Estado, cliente: ClienteAPI, carpetas, parar, pausa: float = CICLO_S,
           reloj=time.time) -> None:
     """Un ciclo y luego `pausa` s, hasta que `parar` se active. Una excepción se registra (con su traceback) y
     el bucle sigue; la misma falla repetida no vuelve a llenar el registro mientras no cambie."""
@@ -76,16 +104,32 @@ def bucle(estado: Estado, cliente: ClienteAPI, carpetas, parar: threading.Event,
             return
 
 
+def abrir_estado(parar, ruta, pausa: Optional[float] = None):
+    """El estado SQLite, reintentando cada `pausa` s si no abre (disco lleno, permisos, archivo dañado…); None
+    si se pidió parar antes. La falla se registra con su traceback, una vez mientras no cambie."""
+    ultimo = None
+    while not parar.is_set():
+        try:
+            return Estado(ruta)
+        except Exception as error:
+            if str(error) != ultimo:
+                log.exception("ERROR estado: %s", error)
+                ultimo = str(error)
+            parar.wait(ESPERA_TOKEN_S if pausa is None else pausa)
+    return None
+
+
 def main() -> int:
     manejador = configurar_registro()
-    parar = threading.Event()
+    parar = Bandera()
     for senal in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(senal, lambda *_: parar.set())  # solo avisa: el paso en curso termina solo
+        signal.signal(senal, lambda *_: parar.set())  # solo levanta la bandera: el paso en curso termina solo
     try:
         log.info("INICIO watcher")
         token = esperar_token(parar)
-        if token is not None:
-            bucle(Estado(ESTADO_DB), ClienteAPI(API_BASE, token), CARPETAS, parar)
+        estado = abrir_estado(parar, ESTADO_DB) if token is not None else None
+        if estado is not None:
+            bucle(estado, ClienteAPI(API_BASE, token), CARPETAS, parar)
     except KeyboardInterrupt:
         pass
     finally:
