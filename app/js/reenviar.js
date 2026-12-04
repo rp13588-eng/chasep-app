@@ -52,10 +52,23 @@ export function copiarPie(card) {
 let compartiendo = false;
 // Ya enviado y con la marca en camino ("id\ndestino"): la fila aún dice Reenviar y otro toque lo mandaría dos veces.
 const marcandoEnvio = new Set();
+const claveEnvio = (id, destino) => `${id}\n${destino}`;
+
+/** ¿Va en camino la marca de este envío? Las vistas desactivan su botón Reenviar mientras sea verdadero. */
+export function envioEnCurso(id, destino) {
+  return marcandoEnvio.has(claveEnvio(id, destino));
+}
+
+/** Cambia el conjunto y avisa con `chasep:envio` para que las vistas actualicen sus botones. */
+function cambiarEnvio(envio, enCurso) {
+  if (enCurso) marcandoEnvio.add(envio);
+  else marcandoEnvio.delete(envio);
+  globalThis.dispatchEvent(new Event("chasep:envio"));
+}
 
 /** Se llama dentro del toque, con los archivos de `precargar` ya listos. Un doble toque se ignora. */
 export function reenviar(card, destino, archivos) {
-  const envio = `${card.id}\n${destino}`;
+  const envio = claveEnvio(card.id, destino);
   if (compartiendo || marcandoEnvio.has(envio)) return null;
   const copia = copiarTexto(card.pie); // no se espera
   const datos = archivos.length ? { files: archivos } : { text: card.pie };
@@ -70,8 +83,8 @@ export function reenviar(card, destino, archivos) {
   const terminar = () => { compartiendo = false; };
   return hoja.then(() => {
     terminar();
-    marcandoEnvio.add(envio);
-    return marcar(card.id, destino, true).finally(() => marcandoEnvio.delete(envio));
+    cambiarEnvio(envio, true);
+    return marcar(card.id, destino, true).finally(() => cambiarEnvio(envio, false));
   }, (e) => { terminar(); return clasificarErrorCompartir(e) === "cancelado" ? null : respaldo(card, destino, copia); });
 }
 

@@ -293,3 +293,30 @@ test("reenviar: mientras viaja la marca, otro toque al mismo destino no abre otr
   for (const listo of marcas.splice(0)) listo();
   await p3;
 });
+
+test("envioEnCurso: es verdadero mientras viaja la marca y avisa con chasep:envio al empezar y al terminar", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const marcas = [];
+  globalThis.fetch = async (url, op = {}) => {
+    await new Promise((listo) => marcas.push(listo));
+    return new Response(JSON.stringify({ id: "c1", estado: "reenviada" }), { status: 200 });
+  };
+  const vaciar = () => new Promise((r) => setImmediate(r));
+  const { reenviar, envioEnCurso } = await import("../../app/js/reenviar.js");
+  const eventos = [];
+  const oyente = () => eventos.push(envioEnCurso("c1", "Grupo Norte"));
+  globalThis.addEventListener("chasep:envio", oyente);
+
+  assert.equal(envioEnCurso("c1", "Grupo Norte"), false);
+  const p = reenviar(card, "Grupo Norte", []);
+  await vaciar();
+  assert.equal(envioEnCurso("c1", "Grupo Norte"), true);
+  assert.equal(envioEnCurso("c1", "Otro destino"), false);
+  assert.equal(envioEnCurso("c2", "Grupo Norte"), false);
+  for (const listo of marcas.splice(0)) listo();
+  await p;
+  assert.equal(envioEnCurso("c1", "Grupo Norte"), false);
+  assert.deepEqual(eventos, [true, false]);
+  globalThis.removeEventListener("chasep:envio", oyente);
+});

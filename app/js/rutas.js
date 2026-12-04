@@ -23,3 +23,15 @@ export function iniciar(alCambiar) {
   globalThis.addEventListener("hashchange", leer);
   leer();
 }
+
+// El botón de buscar de la bandeja lleva a Historial con el foco en el texto; Historial lo consulta al montarse.
+let focoBusqueda = false;
+export function irABuscar() {
+  focoBusqueda = true;
+  ir("#/historial");
+}
+export function tomarFocoBusqueda() {
+  const v = focoBusqueda;
+  focoBusqueda = false;
+  return v;
+}

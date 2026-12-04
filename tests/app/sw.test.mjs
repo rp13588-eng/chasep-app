@@ -325,3 +325,10 @@ test("sw: un GET que salió antes que el PATCH y llega después no pisa la copia
   red.f = sinRed;
   assert.equal((await (await pedirAlSw(oyentes, new Request(`${API}/cards/c1`)).respuesta).json()).pie, "nuevo");
 });
+
+test("el shell precarga cada módulo de app/js (un módulo fuera de la lista no abre sin conexión)", async () => {
+  const { readdir } = await import("node:fs/promises");
+  const modulos = (await readdir(new URL("../../app/js/", import.meta.url))).filter((n) => n.endsWith(".js"));
+  const faltan = modulos.filter((n) => !fuente.includes(`"js/${n}"`));
+  assert.deepEqual(faltan, []);
+});

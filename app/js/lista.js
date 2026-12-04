@@ -1,0 +1,56 @@
+// Piezas compartidas por la Bandeja y el Historial: lista por día, filas, "Cargar más" y mensajes.
+// No importa la red ni las demás vistas: solo arma nodos con los datos que recibe.
+import { agruparPorDia, progresoDestinos, textoDestinos, textoHora, nombreTipo } from "./logica.js";
+import { h, icono } from "./ui.js";
+
+export const TRAZOS_LISTA = {
+  campana: ["M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z", "M10 20a2 2 0 0 0 4 0"],
+  documento: ["M7 3h7l5 5v13H7z", "M14 3v5h5"],
+  check: ["M5 12.5l4.5 4.5L19 7.5"],
+};
+
+export const rutaTarjeta = (id) => `#/tarjeta/${encodeURIComponent(id)}`;
+
+export function miniatura(c, tamano) {
+  return h("img", { class: `mini mini-${tamano}`, src: c.miniatura, alt: "", loading: "lazy", width: tamano, height: tamano });
+}
+
+/** Lista por día (diseño B): la Bandeja en modo lista y el Historial. */
+export function listaPorDia(cards, { tipos = null, ahora = new Date() } = {}) {
+  return h("div", { class: "lista" }, agruparPorDia(cards, ahora).map((g) =>
+    h("section", { class: "grupo-dia" },
+      h("h2", { class: "grupo-titulo" }, g.etiqueta),
+      g.cards.map((c) => filaLista(c, tipos)))));
+}
+
+function filaLista(c, tipos) {
+  const p = progresoDestinos(c);
+  const parcial = p.hechos > 0 && p.hechos < p.total ? p.texto : "";
+  const sub = [parcial, textoDestinos(c, "Para")].filter(Boolean).join(" · ");
+  const pendiente = c.estado === "por_reenviar";
+  return h("a", { class: `fila${pendiente ? " pendiente" : ""}${c.roja ? " roja" : ""}`, href: rutaTarjeta(c.id), "data-id": c.id },
+    c.miniatura ? miniatura(c, 48)
+      : h("span", { class: "mini mini-48 mini-icono", "aria-hidden": "true" }, icono(c.estado === "aviso" ? TRAZOS_LISTA.campana : TRAZOS_LISTA.documento)),
+    h("span", { class: "fila-textos" },
+      h("span", { class: "tipo" }, nombreTipo(c.tipo, tipos)),
+      h("span", { class: "fila-titulo" }, c.titulo),
+      sub ? h("span", { class: "fila-sub" }, sub) : null,
+      c.kpi ? h("span", { class: "fila-kpi" }, c.kpi) : null),
+    h("span", { class: "fila-lado" },
+      h("span", { class: "fila-hora" }, textoHora(c.fecha)),
+      c.estado === "reenviada" ? [h("span", { class: "verde" }, icono(TRAZOS_LISTA.check, 16)), h("span", { class: "sr" }, "Reenviado")] : null,
+      pendiente ? [h("span", { class: "punto" }), h("span", { class: "sr" }, c.roja ? "Atrasada, por reenviar" : "Por reenviar")] : null));
+}
+
+/** "Cargar más": desactivado y con "Cargando…" mientras pide la página siguiente. */
+export function botonCargarMas({ cargando, alPulsar }) {
+  return h("button", { class: "boton-mas", type: "button", disabled: cargando, onclick: alPulsar },
+    cargando ? "Cargando…" : "Cargar más");
+}
+
+/** Panel con un mensaje (vacío, cargando, error) y, si hay `alReintentar`, el botón Reintentar. */
+export function mensajePanel(texto, { alReintentar = null } = {}) {
+  return h("div", { class: "panel panel-mensaje" },
+    h("p", { class: "texto-suave" }, texto),
+    alReintentar ? h("button", { class: "boton", type: "button", onclick: alReintentar }, "Reintentar") : null);
+}

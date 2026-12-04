@@ -327,3 +327,89 @@ export function enlaceSeguro(link) {
 export function mismoPie(a, b) {
   return String(a ?? "").normalize("NFC") === String(b ?? "").normalize("NFC");
 }
+
+// --- Historial y Ajustes ---
+
+/** Ruta de `GET /cards` para el Historial; solo manda los filtros con valor. `tipo: "todos"` es sin filtro. */
+export function consultaHistorial({ q = "", tipo = "", desde = "", hasta = "", cursor = "", limite = 30 } = {}) {
+  const p = new URLSearchParams({ vista: "historial", limite: String(limite) });
+  const texto = String(q).trim();
+  if (texto) p.set("q", texto);
+  if (tipo && tipo !== "todos") p.set("tipo", tipo);
+  if (desde) p.set("desde", desde);
+  if (hasta) p.set("hasta", hasta);
+  if (cursor) p.set("cursor", cursor);
+  return `/cards?${p}`;
+}
+
+/** Error de un rango de días `YYYY-MM-DD` (el Worker también lo rechaza con 400), o null. */
+export function errorRango(desde, hasta) {
+  return desde && hasta && desde > hasta ? "La fecha inicial es posterior a la final" : null;
+}
+
+/**
+ * El botón de buscar de la bandeja pide el foco en el texto de Historial. En el iPhone, enfocar fuera del
+ * toque no abre el teclado: solo se enfoca con puntero fino (Mac); en el iPhone se toca el campo.
+ */
+export function debeEnfocarBusqueda({ pedido, punteroFino }) {
+  return Boolean(pedido && punteroFino);
+}
+
+/** La bandeja repinta si cambió algo, y siempre al cargar más o al descartarse un "Cargar más" en camino. */
+export function debePintar({ mas, cargabaMas, firma, nueva }) {
+  return mas || cargabaMas || nueva !== firma;
+}
+
+export const MAX_DESTINOS = 10;
+export const MAX_DESTINO = 80;
+export const VARIABLES_PIE = ["<fecha>", "<link>", "<etiqueta>", "<nombre>", "<periodo>"];
+
+/** Agrega un destino (chip) recortado; sin texto no hace nada. → { destinos, error } */
+export function agregarDestino(destinos, texto) {
+  const nombre = String(texto ?? "").trim().normalize("NFC");
+  if (!nombre) return { destinos, error: null };
+  if (nombre.length > MAX_DESTINO) return { destinos, error: `Un destino admite hasta ${MAX_DESTINO} caracteres` };
+  if (destinos.includes(nombre)) return { destinos, error: "Ese destino ya está" };
+  if (destinos.length >= MAX_DESTINOS) return { destinos, error: `Hasta ${MAX_DESTINOS} destinos por tipo` };
+  return { destinos: [...destinos, nombre], error: null };
+}
+
+export function quitarDestino(destinos, nombre) {
+  return destinos.filter((d) => d !== nombre);
+}
+
+/** Cuerpo de `PUT /config`: lo editable, con los mismos ids (`solo_lectura` lo conserva el servidor). */
+export function cuerpoConfig(config) {
+  return {
+    tipos: config.tipos.map(({ id, nombre, destinos, pie, aviso, solo_lectura }) => ({ id, nombre, destinos: [...destinos], pie, aviso, solo_lectura })),
+    silencio: { activo: config.silencio.activo, inicio: config.silencio.inicio, fin: config.silencio.fin },
+  };
+}
+
+/** ¿Lo editable de la config difiere de lo guardado? (`actualizado` no cuenta) */
+export function hayCambiosConfig(guardada, actual) {
+  return JSON.stringify(cuerpoConfig(guardada)) !== JSON.stringify(cuerpoConfig(actual));
+}
+
+/** El `campo` de un 400 de `PUT /config` → dónde mostrarlo: { tipo, campo } | { silencio } | { general }. */
+export function ubicarErrorConfig(campo) {
+  const t = /^tipos\.([^.]+)\.([^.]+)$/.exec(String(campo ?? ""));
+  if (t) return { tipo: t[1], campo: t[2] };
+  const s = /^silencio(?:\.(.+))?$/.exec(String(campo ?? ""));
+  if (s) return { silencio: s[1] ?? "" };
+  return { general: true };
+}
+
+/** Mensaje de error al cargar `que`; tras cada "Reintentar" (`reintentos`) cambia, para que se note que volvió a intentar. */
+export function textoErrorCarga(que, sinConexion, reintentos = 0, conCopia = true) {
+  const sin = conCopia ? `Sin conexión y sin copia guardada de ${que}.` : "Sin conexión.";
+  const base = sinConexion ? sin : `No se pudo cargar ${que}.`;
+  return reintentos > 0 ? `${base} Sigue igual (intento ${reintentos + 1}).` : base;
+}
+
+/** Mensaje del 400 de `PUT /config` ("tipos.budget.nombre inválido: de 1 a 60 caracteres") → "De 1 a 60 caracteres". */
+export function textoErrorConfig(mensaje) {
+  if (!mensaje) return "No se pudo guardar";
+  const regla = /inválido: (.+)$/.exec(mensaje)?.[1];
+  return regla ? regla[0].toUpperCase() + regla.slice(1) : mensaje;
+}

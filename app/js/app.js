@@ -8,6 +8,8 @@ import { vistaBloqueo } from "./bloqueo.js";
 import { vistaAlta } from "./alta.js";
 import { vistaBandeja } from "./bandeja.js";
 import { vistaDetalle } from "./detalle.js";
+import { vistaHistorial } from "./historial.js";
+import { vistaAjustes } from "./ajustes.js";
 
 const PESTANAS = [
   { ruta: "bandeja", etiqueta: "Bandeja", trazos: ["M3 13l3-8h12l3 8", "M3 13v6h18v-6h-5l-2 3h-4l-2-3z"] },
@@ -39,15 +41,6 @@ function fijarSoloLectura(valor) {
   banda.hidden = !valor;
 }
 
-// 7.5 reemplaza estas vistas; por ahora Historial y Ajustes son marcadores.
-function vistaMarcador(ruta) {
-  return h("section", { class: "vista" },
-    h("header", { class: "encabezado" },
-      h("span", { class: "marca" }, "CHASEP REPORTES"),
-      h("h1", { class: "titulo" }, TITULOS[ruta.nombre])),
-    h("div", { class: "panel" }, h("p", { class: "texto-suave" }, "En construcción")));
-}
-
 function dibujarBarra(ruta) {
   barra.replaceChildren(...PESTANAS.map((p) =>
     h("a", { href: `#/${p.ruta}`, "aria-current": p.ruta === (ruta.nombre === "tarjeta" ? "bandeja" : ruta.nombre) ? "page" : null },
@@ -68,7 +61,8 @@ function entrarSoloLectura() {
 function crearVista(ruta) {
   if (ruta.nombre === "bloqueo") return vistaBloqueo({ alEntrar: entrar, alSoloLectura: entrarSoloLectura });
   if (ruta.nombre === "alta") return vistaAlta({ alEntrar: entrar });
-  return vistaMarcador(ruta);
+  if (ruta.nombre === "historial") return vistaHistorial();
+  return vistaAjustes({ soloLectura });
 }
 
 // Bandeja y tarjeta comparten dos paneles, y la bandeja se conserva al abrir una tarjeta.

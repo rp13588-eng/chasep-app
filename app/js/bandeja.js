@@ -2,14 +2,15 @@
 // Se recarga al volver a la app, cada 60 s mientras se ve y cuando una tarjeta cambia (`chasep:tarjeta`).
 // En ≥1024 px vive en el panel izquierdo y la tarjeta elegida se marca con aria-current.
 import { pedir, SinConexion } from "./api.js";
-import { analizar, ir } from "./rutas.js";
+import { analizar, ir, irABuscar } from "./rutas.js";
 import { obtener } from "./sesion.js";
 import {
-  agruparPorDia, diaCDMX, mensajeFiltro, progresoDestinos, resumenArchivos, textoFecha, tarjetaPanel, textoEncabezado,
-  textoHora, pieTarjeta, textoDestinos, nombreTipo, partirKpi, textoAvisos, limiteRecarga, precargaTras, accionReenviar,
+  diaCDMX, mensajeFiltro, resumenArchivos, textoFecha, tarjetaPanel, textoEncabezado, pieTarjeta, textoDestinos, nombreTipo,
+  partirKpi, textoAvisos, limiteRecarga, precargaTras, accionReenviar, debePintar, textoErrorCarga,
 } from "./logica.js";
 import { h, icono } from "./ui.js";
-import { precargar, reenviar, respaldo, copiarPie } from "./reenviar.js";
+import { precargar, reenviar, respaldo, copiarPie, envioEnCurso } from "./reenviar.js";
+import { listaPorDia, botonCargarMas, mensajePanel, miniatura, rutaTarjeta, TRAZOS_LISTA } from "./lista.js";
 
 const CLAVE_VISTA = "chasep.vista";
 const RECARGA_MS = 60000;
@@ -25,21 +26,9 @@ const TRAZOS = {
   mosaico: ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"],
   reenviar: ["M12 3v12", "M7 8l5-5 5 5", "M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"],
   copiar: ["M11 9h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z", "M5 15V5a2 2 0 0 1 2-2h10"],
-  campana: ["M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z", "M10 20a2 2 0 0 0 4 0"],
-  documento: ["M7 3h7l5 5v13H7z", "M14 3v5h5"],
   flecha: ["M9 6l6 6-6 6"],
-  check: ["M5 12.5l4.5 4.5L19 7.5"],
+  ...TRAZOS_LISTA,
 };
-
-const rutaTarjeta = (id) => `#/tarjeta/${encodeURIComponent(id)}`;
-
-// El botón de buscar lleva a Historial con el foco en el texto: Historial (7.5) lo consulta al montarse.
-let focoBusqueda = false;
-export function tomarFocoBusqueda() {
-  const v = focoBusqueda;
-  focoBusqueda = false;
-  return v;
-}
 
 function leerModo() {
   try { return localStorage.getItem(CLAVE_VISTA) === "lista" ? "lista" : "mosaico"; } catch { return "mosaico"; }
@@ -48,37 +37,6 @@ function leerModo() {
 function ponerBadge(n) {
   // Sin permiso de avisos (llega en la Fase 2) falla: se ignora.
   try { navigator.setAppBadge?.(n)?.catch(() => {}); } catch { /* sin Badging API */ }
-}
-
-function miniatura(c, tamano) {
-  return h("img", { class: `mini mini-${tamano}`, src: c.miniatura, alt: "", loading: "lazy", width: tamano, height: tamano });
-}
-
-/** Lista por día (diseño B); Historial (7.5) la reutiliza. */
-export function listaPorDia(cards, { tipos = null, ahora = new Date() } = {}) {
-  return h("div", { class: "lista" }, agruparPorDia(cards, ahora).map((g) =>
-    h("section", { class: "grupo-dia" },
-      h("h2", { class: "grupo-titulo" }, g.etiqueta),
-      g.cards.map((c) => filaLista(c, tipos)))));
-}
-
-function filaLista(c, tipos) {
-  const p = progresoDestinos(c);
-  const parcial = p.hechos > 0 && p.hechos < p.total ? p.texto : "";
-  const sub = [parcial, textoDestinos(c, "Para")].filter(Boolean).join(" · ");
-  const pendiente = c.estado === "por_reenviar";
-  return h("a", { class: `fila${pendiente ? " pendiente" : ""}${c.roja ? " roja" : ""}`, href: rutaTarjeta(c.id), "data-id": c.id },
-    c.miniatura ? miniatura(c, 48)
-      : h("span", { class: "mini mini-48 mini-icono", "aria-hidden": "true" }, icono(c.estado === "aviso" ? TRAZOS.campana : TRAZOS.documento)),
-    h("span", { class: "fila-textos" },
-      h("span", { class: "tipo" }, nombreTipo(c.tipo, tipos)),
-      h("span", { class: "fila-titulo" }, c.titulo),
-      sub ? h("span", { class: "fila-sub" }, sub) : null,
-      c.kpi ? h("span", { class: "fila-kpi" }, c.kpi) : null),
-    h("span", { class: "fila-lado" },
-      h("span", { class: "fila-hora" }, textoHora(c.fecha)),
-      c.estado === "reenviada" ? [h("span", { class: "verde" }, icono(TRAZOS.check, 16)), h("span", { class: "sr" }, "Reenviado")] : null,
-      pendiente ? [h("span", { class: "punto" }), h("span", { class: "sr" }, c.roja ? "Atrasada, por reenviar" : "Por reenviar")] : null));
 }
 
 /** ctx: { soloLectura } — sin conexión no hay sesión: nada que modifique datos queda activo. */
@@ -95,6 +53,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   let cargandoMas = false;
   let error = null;
   let turno = 0;
+  let reintentos = 0; // veces que se tocó Reintentar sin lograr cargar
   let firma = "";
   let detallePanel = null; // DetalleCard del panel navy, o { id, fallo: true }
   let archivosPanel = null; // { id, clave, archivos: File[] | null, fallo }
@@ -112,7 +71,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
         subtitulo),
       h("div", { class: "encabezado-acciones" },
         botonModo,
-        h("button", { class: "boton-redondo", type: "button", "aria-label": "Buscar", onclick: buscar }, icono(TRAZOS.buscar, 20)))),
+        h("button", { class: "boton-redondo", type: "button", "aria-label": "Buscar", onclick: irABuscar }, icono(TRAZOS.buscar, 20)))),
     h("div", { class: "filtros", role: "group", "aria-label": "Filtro" }, chips),
     contenido);
 
@@ -127,6 +86,8 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     if (mas && (!siguiente || cargandoMas)) return;
     const t = ++turno;
     const f = filtro;
+    // Una recarga descarta el "Cargar más" en camino: hay que repintar para que el botón no se quede en "Cargando…".
+    const cargabaMas = cargandoMas;
     cargandoMas = mas;
     if (mas) pintar();
     const extras = !mas && modo === "mosaico" && f === "todo";
@@ -153,6 +114,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
         panelExtra = r2?.cards[0] ?? null;
       }
       error = null;
+      reintentos = 0;
       ponerBadge(porReenviar);
     } catch (err) {
       if (t !== turno) return;
@@ -160,8 +122,8 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     }
     cargando = false;
     cargandoMas = false;
-    const nueva = JSON.stringify([diaCDMX(new Date()), filtro, modo, cards, siguiente, porReenviar, avisos, panelExtra, tipos, error?.name]);
-    if (mas || nueva !== firma) pintar();
+    const nueva = JSON.stringify([diaCDMX(new Date()), filtro, modo, cards, siguiente, porReenviar, avisos, panelExtra, tipos, error?.name, reintentos]);
+    if (debePintar({ mas, cargabaMas, firma, nueva })) pintar();
     firma = nueva;
     const p = panelActual();
     if (p && !error) cargarDetallePanel(p.id, t);
@@ -201,19 +163,24 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     });
   }
 
+  /** ¿Va en camino la marca del destino al que comparte el panel? (solo con un destino se comparte directo) */
+  const enEnvio = (c) => c.destinos.length === 1 && envioEnCurso(c.id, c.destinos[0].destino);
+
   function actualizarBotones() {
     if (!botonesPanel) return;
     const { card: c, reenviar: br, etiqueta, copiar } = botonesPanel;
     copiar.disabled = !(detallePanel?.id === c.id && !detallePanel.fallo);
     if (soloLectura) return;
     const esperar = accionPanel(c) === "esperar";
-    br.disabled = esperar;
-    etiqueta.textContent = esperar ? "Preparando archivos…" : "Reenviar";
+    // Con la marca en camino la tarjeta aún dice "por reenviar": el botón se ve ocupado y no abre otra hoja.
+    const enviando = enEnvio(c);
+    br.disabled = esperar || enviando;
+    etiqueta.textContent = enviando ? "Guardando marca…" : esperar ? "Preparando archivos…" : "Reenviar";
   }
 
   function tocarReenviar() {
     const c = botonesPanel?.card;
-    if (!c || soloLectura) return;
+    if (!c || soloLectura || enEnvio(c)) return;
     const accion = accionPanel(c);
     // Con varios destinos (o sin detalle) se reenvía desde el detalle, destino por destino.
     if (accion === "detalle") return ir(rutaTarjeta(c.id));
@@ -279,34 +246,37 @@ export function vistaBandeja({ soloLectura = false } = {}) {
       icono(TRAZOS.flecha, 18));
   }
 
-  function mensaje(texto, reintentar = false) {
-    return h("div", { class: "panel panel-mensaje" },
-      h("p", { class: "texto-suave" }, texto),
-      reintentar ? h("button", { class: "boton", type: "button", onclick: () => cargar() }, "Reintentar") : null);
+  const mensaje = (texto, conReintento = false) => mensajePanel(texto, { alReintentar: conReintento ? reintentar : null });
+
+  // Reintentar pasa a "Cargando…" y, si vuelve a fallar, el texto lo dice (textoErrorCarga).
+  function reintentar() {
+    reintentos++;
+    cargando = true;
+    error = null;
+    firma = "";
+    pintar();
+    cargar();
   }
 
   function dibujarContenido(ahora) {
     if (!cards.length && cargando) return [mensaje("Cargando…")];
-    if (!cards.length && error) {
-      return [mensaje(error instanceof SinConexion ? "Sin conexión y sin copia guardada de la bandeja." : "No se pudo cargar la bandeja.", true)];
-    }
+    if (!cards.length && error) return [mensaje(textoErrorCarga("la bandeja", error instanceof SinConexion, reintentos), true)];
     const partes = [];
     if (error) partes.push(h("p", { class: "nota" }, error instanceof SinConexion ? "Sin conexión: se ve lo último que se cargó." : "No se pudo actualizar la bandeja."));
+    // "Cargar más" va al final de la lista que pagina; la fila de avisos es otra lista y queda debajo.
+    const mas = siguiente ? botonCargarMas({ cargando: cargandoMas, alPulsar: () => cargar({ mas: true }) }) : null;
     if (modo === "mosaico") {
       const p = panelActual();
       const resto = visiblesMosaico().filter((c) => c.id !== p?.id);
       if (p) partes.push(dibujarPanel(p, ahora));
       if (resto.length) partes.push(h("div", { class: "mosaico" }, resto.map((c) => dibujarTarjeta(c, ahora))));
       if (!p && !resto.length) partes.push(mensaje(mensajeFiltro(filtro)));
+      partes.push(mas);
       if (filtro === "todo") partes.push(filaAvisos());
     } else {
-      partes.push(cards.length ? listaPorDia(cards, { tipos, ahora }) : mensaje(mensajeFiltro(filtro)));
+      partes.push(cards.length ? listaPorDia(cards, { tipos, ahora }) : mensaje(mensajeFiltro(filtro)), mas);
     }
-    if (siguiente) {
-      partes.push(h("button", { class: "boton-mas", type: "button", disabled: cargandoMas, onclick: () => cargar({ mas: true }) },
-        cargandoMas ? "Cargando…" : "Cargar más"));
-    }
-    return partes;
+    return partes.filter(Boolean); // replaceChildren escribiría "null" por cada hueco
   }
 
   function pintar() {
@@ -338,6 +308,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     panelExtra = null;
     cargando = true;
     error = null;
+    reintentos = 0;
     firma = "";
     pintar();
     cargar();
@@ -349,11 +320,6 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     firma = "";
     pintar();
     cargar();
-  }
-
-  function buscar() {
-    focoBusqueda = true;
-    ir("#/historial");
   }
 
   // Recargas: al volver a la app, cada 60 s mientras se ve, al regresar del detalle y cuando cambia una tarjeta.
@@ -377,8 +343,13 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     if (e.detail?.id && e.detail.id === detallePanel?.id) detallePanel = e.detail;
     cargar();
   }
+  function alCambiarEnvio() {
+    if (!vista.isConnected) return limpiar();
+    actualizarBotones();
+  }
   function limpiar() {
     clearInterval(reloj);
+    globalThis.removeEventListener("chasep:envio", alCambiarEnvio);
     turno++;
     document.removeEventListener("visibilitychange", alVolver);
     globalThis.removeEventListener("hashchange", alCambiarRuta);
@@ -387,6 +358,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   document.addEventListener("visibilitychange", alVolver);
   globalThis.addEventListener("hashchange", alCambiarRuta);
   globalThis.addEventListener("chasep:tarjeta", alCambiarTarjeta);
+  globalThis.addEventListener("chasep:envio", alCambiarEnvio);
 
   pintar();
   cargar();
