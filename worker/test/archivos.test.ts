@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { env } from "cloudflare:workers";
-import { conToken, pedir, subirArchivo } from "./ayudas";
+import { conToken, ingestar, pedir, subirArchivo } from "./ayudas";
 import { sha256Hex } from "../src/util";
 
 const NOMBRE_ACENTOS = "Radiografía (dashboard, contraste).pdf";
@@ -56,6 +56,60 @@ describe("archivos", () => {
     expect(r.status).toBe(422);
     const h = await pedir(`/ingest/archivos/${sha}`, { method: "HEAD", headers: conToken() });
     expect(h.status).toBe(404);
+    expect(await env.ARCHIVOS.head(`archivos/${sha}`)).toBeNull();
+  });
+
+  it("PUT sin Content-Length responde 411", async () => {
+    const sha = await shaDe("sin largo");
+    const r = await pedir(`/ingest/archivos/${sha}`, {
+      method: "PUT",
+      headers: conToken({ "Content-Type": "text/plain" }),
+      body: "sin largo",
+    });
+    expect(r.status).toBe(411);
+  });
+
+  it("PUT con Content-Length de más de 50 MB responde 413 (solo el header, sin cuerpo)", async () => {
+    const sha = await shaDe("demasiado grande");
+    const r = await pedir(`/ingest/archivos/${sha}`, {
+      method: "PUT",
+      headers: conToken({ "Content-Type": "application/pdf", "Content-Length": String(50 * 1024 * 1024 + 1) }),
+    });
+    expect(r.status).toBe(413);
+    expect(await env.ARCHIVOS.head(`archivos/${sha}`)).toBeNull();
+  });
+
+  it("sha mal formado responde 400 en PUT y en HEAD", async () => {
+    for (const sha of ["abc", "A".repeat(64), "g".repeat(64)]) {
+      expect((await put(sha, "x")).status, sha).toBe(400);
+      expect((await pedir(`/ingest/archivos/${sha}`, { method: "HEAD", headers: conToken() })).status, sha).toBe(400);
+    }
+  });
+
+  it("sin token y con sha mal formado responde 401: el token va primero", async () => {
+    expect((await put("abc", "x", "text/plain", {})).status).toBe(401);
+    expect((await pedir("/ingest/archivos/abc", { method: "HEAD" })).status).toBe(401);
+  });
+
+  it("sha ya guardado con un cuerpo que no coincide responde 200 {existe:true} sin leer el cuerpo", async () => {
+    const sha = await subirArchivo("contenido original", "text/plain");
+    const r = await put(sha, "otro contenido que no coincide");
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ existe: true });
+    expect(await (await env.ARCHIVOS.get(`archivos/${sha}`))!.text()).toBe("contenido original");
+  });
+
+  it("bytes en objetos sale del tamaño real del objeto en R2, no del Content-Length", async () => {
+    const contenido = "veinte bytes exactos";
+    const sha = await shaDe(contenido);
+    const r = await pedir(`/ingest/archivos/${sha}`, {
+      method: "PUT",
+      headers: conToken({ "Content-Type": "text/plain", "Content-Length": "999" }),
+      body: contenido,
+    });
+    expect(r.status).toBe(201);
+    const fila = await env.DB.prepare("SELECT bytes FROM objetos WHERE sha256 = ?").bind(sha).first<{ bytes: number }>();
+    expect(fila!.bytes).toBe(20);
   });
 
   it("PUT y HEAD sin token responden 401", async () => {
@@ -114,5 +168,31 @@ describe("archivos", () => {
   it("GET /f/ con token desconocido responde 404", async () => {
     const r = await pedir("/f/no-existe");
     expect(r.status).toBe(404);
+  });
+
+  it("la miniatura de una tarjeta ingerida tiene token y /f/ la sirve como image/png", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const sha = await subirArchivo(png, "image/png");
+    expect((await ingestar({ id: "c-miniatura", miniatura: { sha256: sha } })).status).toBe(201);
+    const fila = await env.DB.prepare("SELECT miniatura_token FROM cards WHERE id = 'c-miniatura'").first<{
+      miniatura_token: string | null;
+    }>();
+    expect(fila!.miniatura_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    const r = await pedir(`/f/${fila!.miniatura_token}`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("Content-Type")).toBe("image/png");
+    expect(new Uint8Array(await r.arrayBuffer())).toEqual(png);
+  });
+
+  it("GET /f/ responde 404 si las filas existen pero falta el objeto en R2", async () => {
+    const sha = await shaDe("nunca llegó a R2");
+    const token = await tarjetaConArchivo("c-sin-objeto", "perdido.pdf", sha, "application/pdf", 17);
+    expect((await pedir(`/f/${token}`)).status).toBe(404);
+
+    await env.DB.prepare("UPDATE cards SET miniatura_sha = ?, miniatura_token = 'tok-mini-sin-objeto' WHERE id = 'c-sin-objeto'")
+      .bind(sha)
+      .run();
+    expect((await pedir("/f/tok-mini-sin-objeto")).status).toBe(404);
   });
 });
