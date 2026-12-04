@@ -138,3 +138,34 @@ test("mensajeErrorPasskey", () => {
   assert.match(mensajeErrorPasskey(e("ErrorApi", 401), "entrada"), /No se reconoció/);
   assert.match(mensajeErrorPasskey(new Error("raro"), "entrada"), /No se pudo/);
 });
+
+import { opcionesVigentes } from "../../app/js/logica.js";
+
+test("api: con sinBloqueo, un 401 no cierra la sesión ni dispara chasep:bloquear", async () => {
+  const sesion = await import("../../app/js/sesion.js");
+  sesion.guardar({ token: "t2", expira: "2099-01-01T00:00:00Z" });
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "no verificada" }), { status: 401 });
+  const { pedir, ErrorApi } = await import("../../app/js/api.js");
+  let bloqueos = 0;
+  const cuenta = () => bloqueos++;
+  globalThis.addEventListener("chasep:bloquear", cuenta);
+  await assert.rejects(
+    pedir("/auth/entrada/verificar", { metodo: "POST", cuerpo: {}, sinBloqueo: true }),
+    (e) => e instanceof ErrorApi && e.estado === 401,
+  );
+  assert.equal(bloqueos, 0);
+  assert.equal(sesion.obtener()?.token, "t2");
+  // sin la opción, el mismo 401 sí bloquea
+  await assert.rejects(pedir("/cards"));
+  assert.equal(bloqueos, 1);
+  assert.equal(sesion.obtener(), null);
+  globalThis.removeEventListener?.("chasep:bloquear", cuenta);
+});
+
+test("opcionesVigentes: límites", () => {
+  const vida = 4 * 60 * 1000;
+  assert.equal(opcionesVigentes(null, 1000, vida), false);
+  assert.equal(opcionesVigentes(0, 0, vida), false); // 0 = nunca cargadas
+  assert.equal(opcionesVigentes(1000, 1000 + vida, vida), true);
+  assert.equal(opcionesVigentes(1000, 1000 + vida + 1, vida), false);
+});

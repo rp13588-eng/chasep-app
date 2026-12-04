@@ -132,3 +132,8 @@ export function mensajeErrorPasskey(err, contexto) {
   }
   return "No se pudo completar. Intenta de nuevo.";
 }
+
+/** ¿Las opciones pedidas en `en` (ms; falsy = nunca) siguen vigentes en `ahora`? */
+export function opcionesVigentes(en, ahora, vidaMs) {
+  return Boolean(en) && ahora - en <= vidaMs;
+}

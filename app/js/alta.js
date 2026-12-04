@@ -3,7 +3,7 @@
 import { startRegistration } from "../vendor/simplewebauthn-browser/index.js";
 import { pedir } from "./api.js";
 import { guardar } from "./sesion.js";
-import { codigoCompleto, formatearCodigo, mensajeErrorPasskey, nombreEquipo } from "./logica.js";
+import { codigoCompleto, formatearCodigo, mensajeErrorPasskey, nombreEquipo, opcionesVigentes } from "./logica.js";
 import { h } from "./ui.js";
 
 const VIDA_OPCIONES_MS = 4 * 60 * 1000;
@@ -30,7 +30,7 @@ export function vistaAlta({ alEntrar }) {
   const equipo = () => campoEquipo.value.trim();
   const valido = () => codigoCompleto(campoCodigo.value) && equipo().length >= 1;
   const claveActual = () => `${codigo()}|${equipo()}`;
-  const listo = () => opciones !== null && clave === claveActual() && Date.now() - opcionesEn <= VIDA_OPCIONES_MS;
+  const listo = () => opciones !== null && clave === claveActual() && opcionesVigentes(opcionesEn, Date.now(), VIDA_OPCIONES_MS);
 
   function decir(texto) {
     mensaje.textContent = texto ?? "";
@@ -39,7 +39,7 @@ export function vistaAlta({ alEntrar }) {
 
   function pintar() {
     boton.disabled = ocupado || !listo();
-    boton.textContent = ocupado ? "Verificando…" : "Dar de alta";
+    boton.textContent = ocupado ? "Verificando…" : valido() && !listo() && mensaje.hidden ? "Preparando…" : "Dar de alta";
   }
 
   function alEscribir() {
@@ -55,7 +55,7 @@ export function vistaAlta({ alEntrar }) {
     if (pidiendoClave === k || (clave === k && listo())) return;
     pidiendoClave = k;
     try {
-      const o = await pedir("/auth/registro/opciones", { metodo: "POST", cuerpo: { codigo: codigo(), equipo: equipo() } });
+      const o = await pedir("/auth/registro/opciones", { metodo: "POST", cuerpo: { codigo: codigo(), equipo: equipo() }, sinBloqueo: true });
       if (k !== claveActual()) return; // el usuario siguió escribiendo
       opciones = o;
       clave = k;
@@ -72,7 +72,13 @@ export function vistaAlta({ alEntrar }) {
   }
 
   async function tocar() {
-    if (ocupado || !listo()) return;
+    if (ocupado) return;
+    if (!listo()) {
+      // Opciones vencidas o ausentes: nada de WebAuthn; se piden otras y el botón queda en "Preparando…".
+      if (valido()) cargarOpciones();
+      pintar();
+      return;
+    }
     decir("");
     ocupado = true;
     pintar();
@@ -84,7 +90,7 @@ export function vistaAlta({ alEntrar }) {
       return fallar(err, false);
     }
     try {
-      guardar(await pedir("/auth/registro/verificar", { metodo: "POST", cuerpo: { ...enviado, respuesta } }));
+      guardar(await pedir("/auth/registro/verificar", { metodo: "POST", cuerpo: { ...enviado, respuesta }, sinBloqueo: true }));
       alEntrar();
     } catch (err) {
       fallar(err, true);
@@ -101,7 +107,31 @@ export function vistaAlta({ alEntrar }) {
     pintar();
   }
 
-  return h("section", { class: "vista vista-centrada" },
+  function limpiar() {
+    clearInterval(reloj);
+    document.removeEventListener("visibilitychange", alVolver);
+    globalThis.removeEventListener("hashchange", revisarPresencia);
+  }
+  function revisarPresencia() {
+    if (!vista.isConnected) limpiar();
+  }
+  // Renueva las opciones vencidas y repinta el botón (iOS pausa los temporizadores en segundo plano).
+  function refrescar() {
+    if (valido() && !ocupado) cargarOpciones();
+    pintar();
+  }
+  function alVolver() {
+    if (!vista.isConnected) return limpiar();
+    if (!document.hidden) refrescar();
+  }
+  const reloj = setInterval(() => {
+    if (!vista.isConnected) return limpiar();
+    refrescar();
+  }, 30000);
+  document.addEventListener("visibilitychange", alVolver);
+  globalThis.addEventListener("hashchange", revisarPresencia);
+
+  const vista = h("section", { class: "vista vista-centrada" },
     h("header", { class: "encabezado" },
       h("span", { class: "marca" }, "CHASEP REPORTES"),
       h("h1", { class: "titulo" }, "Alta de este equipo")),
@@ -112,4 +142,6 @@ export function vistaAlta({ alEntrar }) {
       boton,
       mensaje,
       h("a", { class: "enlace-aparte", href: "#/bloqueo" }, "Ya tengo la passkey: Desbloquear")));
+
+  return vista;
 }

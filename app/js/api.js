@@ -14,7 +14,7 @@ export class ErrorApi extends Error {
   }
 }
 
-export async function pedir(ruta, { metodo = "GET", cuerpo } = {}) {
+export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false } = {}) {
   const headers = {};
   const s = obtener();
   if (s) headers.Authorization = `Bearer ${s.token}`;
@@ -30,7 +30,8 @@ export async function pedir(ruta, { metodo = "GET", cuerpo } = {}) {
     throw new SinConexion();
   }
   const datos = await r.json().catch(() => null);
-  if (r.status === 401) {
+  // `sinBloqueo`: un 401 de /auth/* es "passkey no verificada", no una sesión vencida.
+  if (r.status === 401 && !sinBloqueo) {
     // Solo se cierra la sesión: la copia sin conexión del service worker se conserva.
     cerrar();
     globalThis.dispatchEvent(new Event("chasep:bloquear"));

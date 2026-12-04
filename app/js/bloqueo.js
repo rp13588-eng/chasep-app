@@ -4,7 +4,7 @@ import { startAuthentication } from "../vendor/simplewebauthn-browser/index.js";
 import { pedir, SinConexion } from "./api.js";
 import { guardar } from "./sesion.js";
 import { RP_ID } from "./config.js";
-import { mensajeErrorPasskey } from "./logica.js";
+import { mensajeErrorPasskey, opcionesVigentes } from "./logica.js";
 import { h, icono } from "./ui.js";
 
 const VIDA_OPCIONES_MS = 4 * 60 * 1000; // el reto del Worker dura 5 min
@@ -39,11 +39,25 @@ export function vistaBloqueo({ alEntrar, alSoloLectura }) {
     mensaje.hidden = !texto;
   }
 
+  const vigentes = () => opcionesVigentes(opcionesEn, Date.now(), VIDA_OPCIONES_MS);
+
+  // Renueva las opciones si faltan o vencieron (iOS pausa los temporizadores en segundo plano).
+  function refrescar() {
+    if (ocupado || pidiendo) return;
+    if (estado === "listo" && vigentes()) return;
+    if (estado === "listo" || estado === "error") {
+      opciones = null;
+      estado = "cargando";
+      pintar();
+    }
+    cargarOpciones();
+  }
+
   async function cargarOpciones() {
     if (pidiendo) return;
     pidiendo = true;
     try {
-      opciones = await pedir("/auth/entrada/opciones", { metodo: "POST" });
+      opciones = await pedir("/auth/entrada/opciones", { metodo: "POST", sinBloqueo: true });
       opcionesEn = Date.now();
       estado = "listo";
     } catch (err) {
@@ -59,9 +73,11 @@ export function vistaBloqueo({ alEntrar, alSoloLectura }) {
     if (ocupado) return;
     decir("");
     if (estado === "sin-red") return entrarSinConexion();
-    if (estado === "error" || !opciones) {
-      decir("No se pudo preparar el desbloqueo. Intenta de nuevo.");
+    if (estado === "error" || !opciones || !vigentes()) {
+      // Nunca se llama a WebAuthn con opciones vencidas ni se espera la red dentro del toque.
+      if (estado === "error") decir("No se pudo preparar el desbloqueo. Intenta de nuevo.");
       estado = "cargando";
+      opciones = null;
       pintar();
       cargarOpciones();
       return;
@@ -76,7 +92,7 @@ export function vistaBloqueo({ alEntrar, alSoloLectura }) {
       return terminarConError(err, false);
     }
     try {
-      guardar(await pedir("/auth/entrada/verificar", { metodo: "POST", cuerpo: { respuesta } }));
+      guardar(await pedir("/auth/entrada/verificar", { metodo: "POST", cuerpo: { respuesta }, sinBloqueo: true }));
       alEntrar();
     } catch (err) {
       terminarConError(err, true);
@@ -107,11 +123,24 @@ export function vistaBloqueo({ alEntrar, alSoloLectura }) {
     pintar();
   }
 
+  function limpiar() {
+    clearInterval(reloj);
+    document.removeEventListener("visibilitychange", alVolver);
+    globalThis.removeEventListener("hashchange", revisarPresencia);
+  }
+  function revisarPresencia() {
+    if (!vista.isConnected) limpiar();
+  }
+  function alVolver() {
+    if (!vista.isConnected) return limpiar();
+    if (!document.hidden) refrescar();
+  }
   const reloj = setInterval(() => {
-    if (!vista.isConnected) return clearInterval(reloj);
-    const vieja = Date.now() - opcionesEn > VIDA_OPCIONES_MS;
-    if (!ocupado && (estado === "sin-red" || estado === "error" || (estado === "listo" && vieja))) cargarOpciones();
+    if (!vista.isConnected) return limpiar();
+    refrescar();
   }, 30000);
+  document.addEventListener("visibilitychange", alVolver);
+  globalThis.addEventListener("hashchange", revisarPresencia);
 
   const vista = h("section", { class: "vista vista-centrada" },
     h("header", { class: "encabezado" },
