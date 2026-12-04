@@ -30,6 +30,7 @@ ESPERA_RED_BASE_S = 15
 ESPERA_RED_MAX_S = 900
 ESPERA_PERMANENTE_S = 3600
 MAX_BYTES = 50 * 1024 * 1024          # el Worker rechaza más (413)
+MAX_TITULO = 200                      # unidades UTF-16: el Worker responde 400 a un título más largo
 _COPIAS_MINIATURA = 32                # miniaturas recordadas, para no volver a correr sips en cada reintento
 
 # SHA del archivo de origen → (SHA de la miniatura, sus bytes). Solo éxitos; vive en la memoria del proceso.
@@ -57,6 +58,16 @@ def _iso(t: float) -> str:
     return datetime.fromtimestamp(t, MX).isoformat(timespec="seconds")
 
 
+def recortar_utf16(texto: str, maximo: int) -> str:
+    """`texto` con a lo más `maximo` unidades UTF-16 (las que cuenta el Worker), sin partir un par sustituto."""
+    unidades = 0
+    for i, ch in enumerate(texto):
+        unidades += 2 if ord(ch) > 0xFFFF else 1
+        if unidades > maximo:
+            return texto[:i]
+    return texto
+
+
 def payload(card_id: str, estado: Estado, miniatura_sha: Optional[str] = None) -> dict:
     """El cuerpo de `POST /ingest` (`EntradaIngest`) de una tarjeta. `None` es "no viene" y el Worker lo trata
     como ausente: con `pie` en None usa la plantilla del tipo con `variables`."""
@@ -67,8 +78,8 @@ def payload(card_id: str, estado: Estado, miniatura_sha: Optional[str] = None) -
     generado = _iso(t.primer_tiempo)
     destinos = d.get("destinos") or ([d["persona"]] if t.tipo == "invitaciones" and d.get("persona") else None)
     cuerpo = {
-        "id": t.id, "tipo": t.tipo, "titulo": d.get("titulo") or t.id, "fecha": d.get("fecha") or generado,
-        "generado": generado,
+        "id": t.id, "tipo": t.tipo, "titulo": recortar_utf16(d.get("titulo") or t.id, MAX_TITULO),
+        "fecha": d.get("fecha") or generado, "generado": generado,
         "archivos": [{"nombre": m.nombre, "sha256": m.sha256, "mime": m.mime, "bytes": m.bytes}
                      for m in _ordenar(estado.miembros(card_id))],
         "pie": d.get("pie"), "texto_extra": d.get("texto_extra"), "link": d.get("link"), "kpi": d.get("kpi"),

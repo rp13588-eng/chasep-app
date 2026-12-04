@@ -149,13 +149,17 @@ def _local(tiempo: datetime) -> datetime:
     return tiempo.replace(tzinfo=MX) if tiempo.tzinfo is None else tiempo.astimezone(MX)
 
 
-def fecha_tarjeta(fecha_nombre: Optional[date], tiempo: datetime) -> datetime:
+def fecha_tarjeta(fecha_nombre: Optional[date], tiempo: datetime, max_dias: Optional[int] = None) -> datetime:
+    """La fecha de la tarjeta: el día del nombre, con la hora de `tiempo`, si es anterior al día de `tiempo` (CDMX);
+    si no, `tiempo`. Con `max_dias` (en vivo), un día del nombre de más de `max_dias` días antes de la llegada no
+    cuenta: es la copia de un reporte viejo que acaba de llegar, y va arriba con su hora de llegada."""
     if fecha_nombre is None:
         return tiempo
     local = _local(tiempo)
-    if fecha_nombre < local.date():
-        return datetime.combine(fecha_nombre, local.timetz())
-    return tiempo
+    dias = (local.date() - fecha_nombre).days
+    if dias <= 0 or (max_dias is not None and dias > max_dias):
+        return tiempo
+    return datetime.combine(fecha_nombre, local.timetz())
 
 
 def _iso(texto: str) -> Optional[date]:

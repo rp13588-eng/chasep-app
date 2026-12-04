@@ -6,11 +6,14 @@ from zoneinfo import ZoneInfo
 
 MX = ZoneInfo("America/Mexico_City")
 
-API_BASE = os.environ.get("CHASEP_API", "https://chasep-reportes.chasep13588.workers.dev")
+API_PRODUCCION = "https://chasep-reportes.chasep13588.workers.dev"
+API_BASE = os.environ.get("CHASEP_API", API_PRODUCCION)
 USER_AGENT = "chasep-watcher/1.0"  # workers.dev bloquea el de Python (error 1010)
 
 DESDE = datetime(2026, 11, 3, 0, 0, tzinfo=MX)   # inicio de la importación
 CORTE = datetime(2026, 12, 3, 9, 9, tzinfo=MX)   # corte de "ya enviado"
+
+DIAS_FECHA_NOMBRE = 2   # en vivo, la fecha del nombre cuenta si es de hasta 2 días antes de la llegada
 
 ESTABILIDAD_S = 10
 VENTANA_GRUPO_S = 600

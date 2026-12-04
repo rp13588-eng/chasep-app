@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-from constantes import ESPERA_SIN_GRUPO_S, ESTABILIDAD_S, GRACIA_META_S, MX, VENTANA_GRUPO_S
+from constantes import DIAS_FECHA_NOMBRE, ESPERA_SIN_GRUPO_S, ESTABILIDAD_S, GRACIA_META_S, MX, VENTANA_GRUPO_S
 from escaneo import Listo, error_una_vez, sha256_de, ya_no_falla
 from estado import Archivo, Estado, Miembro, Tarjeta, nfc
 from meta import MetaInvalido, leer_meta
@@ -111,8 +111,9 @@ def _sumar(card_id: str, clave: Optional[str], clasif: Clasificacion, listo: Lis
         t = Tarjeta(card_id, clasif.tipo, clave, listo.tiempo, listo.tiempo, None, _datos_nuevos())
     datos = dict(t.datos)  # conserva las llaves que no son de aquí (las de la importación, por ejemplo)
     if nueva or (t.meta_ruta is None and listo.tiempo < t.primer_tiempo):
-        datos.update(titulo=clasif.titulo, fecha=_iso(fecha_tarjeta(clasif.fecha, _local(listo.tiempo))),
-                     variables=dict(clasif.variables), persona=clasif.persona)
+        # En vivo, la fecha del nombre solo cuenta si es reciente (DIAS_FECHA_NOMBRE); la importación no tiene límite.
+        fecha = fecha_tarjeta(clasif.fecha, _local(listo.tiempo), DIAS_FECHA_NOMBRE if listo.modo == "vivo" else None)
+        datos.update(titulo=clasif.titulo, fecha=_iso(fecha), variables=dict(clasif.variables), persona=clasif.persona)
     primer = min(t.primer_tiempo, listo.tiempo)
     datos["generado"] = _iso(_local(primer))
     estado.guardar_tarjeta(t._replace(primer_tiempo=primer, ultimo_tiempo=max(t.ultimo_tiempo, listo.tiempo),
@@ -327,7 +328,8 @@ def asignar_reservado(listo: Listo, metas: List[Path], estado: Estado, ahora: fl
             st = os.stat(ruta_meta)
         except OSError:
             continue
-        rehecha = asignar_meta(Listo(Path(ruta_meta), listo.carpeta, st.st_size, st.st_mtime, a.tiempo), estado, ahora)
+        rehecha = asignar_meta(Listo(Path(ruta_meta), listo.carpeta, st.st_size, st.st_mtime, a.tiempo, listo.modo),
+                               estado, ahora)
         if rehecha is None:
             espera = True  # su meta todavía espera otro archivo: este vuelve a salir en el siguiente escaneo
         else:

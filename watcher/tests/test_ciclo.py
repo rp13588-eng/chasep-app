@@ -1,14 +1,17 @@
 """Pruebas del ciclo: de los archivos a la tarjeta enviada; el payload, las miniaturas y el plist de launchd."""
+import os
 import plistlib
 import sys
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import ciclo as modulo_ciclo  # noqa: E402
 from ciclo import ciclo, payload  # noqa: E402
+from constantes import MX  # noqa: E402
 from unittest import mock  # noqa: E402
 from escaneo import sha256_de  # noqa: E402
 from estado import Miembro, Tarjeta  # noqa: E402
@@ -46,6 +49,16 @@ class TestCiclo(PruebaEnvio):
         self.assertEqual(self.pendientes(), [])
         self.assertIn("ENVIADA icebreakers-2026-12-02 (1 archivos)", "\n".join(registro.output))
         self.assertIn("SUBIDO %s %d B" % (sha256_de(pdf)[:12], pdf.stat().st_size), "\n".join(registro.output))
+
+    def test_ciclo_copia_de_un_reporte_viejo_llega_arriba_con_su_hora_de_llegada(self):
+        pdf = self.pdf_de(self.salida.ruta / "Icebreakers_CHASEP_MEJAB_corte_2026-09-30.pdf")
+        os.utime(pdf, (ts(2026, 9, 30, 9, 0), ts(2026, 9, 30, 9, 0)))  # Finder conserva el mtime de origen
+        with self.assertLogs("chasep", "INFO"):
+            ciclo([self.salida], self.estado, self.cliente, ahora_de_prueba())
+        [post] = self.srv.de("POST")
+        llegada = datetime.fromtimestamp(self.estado.archivo(pdf).tiempo, MX)
+        self.assertEqual(post.json()["id"], "icebreakers-2026-09-30")
+        self.assertEqual(post.json()["fecha"], llegada.isoformat(timespec="seconds"))
 
     def test_ciclo_sin_importacion_no_envia_nada(self):
         self.estado.con.execute("DELETE FROM marcas")
@@ -159,6 +172,18 @@ class TestPayload(PruebaEnvio):
         self.assertEqual([a["nombre"] for a in payload(c, self.estado)["archivos"]],
                          ["02 foto.jpg", "2 x.png", "10 x.png", "A.png", "01 Resumen.pdf", "Corte.pdf",
                           "tablero.html", "notas.txt"])
+
+    def test_payload_recorta_el_titulo_a_200_unidades_utf16_sin_partir_un_par_sustituto(self):
+        # El Worker responde 400 a un título de más de 200: un `otros` de nombre largo quedaría así para siempre.
+        largo = self.tarjeta("x-largo", titulo="a" * 210)
+        self.assertEqual(payload(largo, self.estado)["titulo"], "a" * 200)
+        # 😀 cuenta 2 unidades: con 199 antes no cabe entero y no se parte.
+        partido = self.tarjeta("x-par", titulo="a" * 199 + "😀b")
+        self.assertEqual(payload(partido, self.estado)["titulo"], "a" * 199)
+        justo = self.tarjeta("x-justo", titulo="a" * 198 + "😀b")
+        self.assertEqual(payload(justo, self.estado)["titulo"], "a" * 198 + "😀")
+        corto = self.tarjeta("x-corto", titulo="Corte budget miércoles")
+        self.assertEqual(payload(corto, self.estado)["titulo"], "Corte budget miércoles")
 
     def test_payload_con_miniatura(self):
         c = self.tarjeta(miembros=[("a.png", "image/png")])

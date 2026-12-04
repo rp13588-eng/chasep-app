@@ -2,12 +2,15 @@
 
     python3 watcher/importar.py --seco [--excluir <id>]…    reporte en estado/importacion-seco.txt; no envía nada
     python3 watcher/importar.py --real  [--excluir <id>]…    importa de verdad y pone la marca `importacion_hecha`
+    CHASEP_API=… CHASEP_TOKEN=… CHASEP_RAIZ=<carpeta temporal> python3 watcher/importar.py --real --ensayo
+                                                             el ensayo local de 6.1, contra `wrangler dev`
 
 Recorre las carpetas con `escanear(modo="importacion")` (lo anterior a DESDE queda como línea base, `ignorado`),
 agrupa con el mismo paso que el ciclo vivo y marca cada tarjeta: `reenviada` si su primer archivo es anterior al
 CORTE, `por_reenviar` si no; las invitaciones `reenviada` van solo al Historial (`en_bandeja` False).
 El seco usa un estado temporal y nunca escribe en las carpetas vigiladas. `--real` usa el estado real, no
-duplica si se corre otra vez (mismos ids, mismos SHA) y nunca imprime ni registra el token.
+duplica si se corre otra vez (mismos ids, mismos SHA) y nunca imprime ni registra el token. Al empezar dice a qué
+API y a qué estado manda, y se niega si la API no es la de producción y no se pasó `--ensayo`.
 """
 from __future__ import annotations
 
@@ -24,9 +27,9 @@ from typing import Callable, Dict, Iterable, List, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import chasep_watcher  # noqa: E402
-from ciclo import MAX_BYTES, agrupar_listos, enviar_pendientes  # noqa: E402
+from ciclo import MAX_BYTES, MAX_TITULO, agrupar_listos, enviar_pendientes  # noqa: E402
 from cliente import ClienteAPI, leer_token  # noqa: E402
-from constantes import API_BASE, CORTE, DESDE, ESTADO_DB, MX, RAIZ, SYNC_LOG  # noqa: E402
+from constantes import API_BASE, API_PRODUCCION, CORTE, DESDE, ESTADO_DB, MX, RAIZ, SYNC_LOG  # noqa: E402
 from escaneo import _admitido, escanear  # noqa: E402
 from estado import Estado, Tarjeta, nfc  # noqa: E402
 from tipos import CARPETAS  # noqa: E402
@@ -35,7 +38,6 @@ log = logging.getLogger("chasep")
 
 MIN_ANTIGUEDAD_S = 60          # un archivo más reciente todavía puede estar escribiéndose
 MAX_ARCHIVOS = 60              # lo que el Worker acepta por tarjeta
-MAX_TITULO = 200               # unidades UTF-16
 
 
 class FiltroBase(logging.Filter):
@@ -139,6 +141,13 @@ def _tarjetas(estado: Estado) -> List[Tarjeta]:
     return sorted(ts, key=lambda t: (t.primer_tiempo, t.id))
 
 
+def _fecha(t: Tarjeta) -> str:
+    """La fecha de la tarjeta, la misma que verá la app (`fecha` de `payload()`; sin ella, su primer archivo)."""
+    iso = t.datos.get("fecha")
+    f = datetime.fromisoformat(iso).astimezone(MX) if iso else datetime.fromtimestamp(t.primer_tiempo, MX)
+    return f.strftime("%Y-%m-%d %H:%M")
+
+
 def _avisos(t: Tarjeta, titulo: str, miembros) -> List[str]:
     avisos = []
     if len(miembros) > MAX_ARCHIVOS:
@@ -147,7 +156,7 @@ def _avisos(t: Tarjeta, titulo: str, miembros) -> List[str]:
     if grandes:
         avisos.append("archivo de más de 50 MB (se deja fuera): %s" % ", ".join(grandes))
     if len(titulo.encode("utf-16-le")) // 2 > MAX_TITULO:
-        avisos.append("título de más de %d caracteres (el Worker lo recorta)" % MAX_TITULO)
+        avisos.append("título de más de %d caracteres (se recorta a %d al enviar)" % (MAX_TITULO, MAX_TITULO))
     return avisos
 
 
@@ -168,9 +177,8 @@ def reporte(estado: Estado, carpetas, excluir: Iterable[str] = (), sueltos: Iter
             if m.bytes <= MAX_BYTES:
                 shas[m.sha256] = m.bytes
         titulo = d.get("titulo") or t.id
-        fecha = datetime.fromtimestamp(t.primer_tiempo, MX).strftime("%Y-%m-%d %H:%M")
         lineas.append("%s · %s · %s · %s · %d archivos · %s · %s" % (
-            fecha, t.tipo, t.id, titulo, len(miembros), d["estado_inicial"], "bandeja" if bandeja else "historial"))
+            _fecha(t), t.tipo, t.id, titulo, len(miembros), d["estado_inicial"], "bandeja" if bandeja else "historial"))
         for aviso in _avisos(t, titulo, miembros):
             lineas.append("    ⚠ %s" % aviso)
         if d["estado_inicial"] == "por_reenviar":
@@ -275,7 +283,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     modo.add_argument("--seco", action="store_true", help="escribe estado/importacion-seco.txt y no envía nada")
     modo.add_argument("--real", action="store_true", help="importa de verdad y pone la marca importacion_hecha")
     ap.add_argument("--excluir", action="append", default=[], metavar="ID", help="no crear esa tarjeta (repetible)")
+    ap.add_argument("--ensayo", action="store_true",
+                    help="con --real, deja usar una API que no es la de producción: el ensayo local de 6.1 "
+                         "(CHASEP_API, CHASEP_TOKEN y CHASEP_RAIZ con una carpeta temporal)")
     args = ap.parse_args(argv)
+    if args.real:  # antes de abrir sync.log, el estado o el Llavero
+        print("API: %s" % API_BASE)
+        print("Estado: %s" % ESTADO_DB)
+        if API_BASE.rstrip("/") != API_PRODUCCION and not args.ensayo:
+            print("ALTO: la API %s no es la de producción (%s). No se envió nada. Si es el ensayo local, "
+                  "agrega --ensayo." % (API_BASE, API_PRODUCCION), file=sys.stderr)
+            return 2
 
     if args.seco:
         ruta_log = RAIZ / "estado" / "importacion-seco.log"

@@ -3,7 +3,7 @@ import re
 import sys
 import unicodedata
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 # Los módulos del watcher viven un nivel arriba; así `unittest discover -s watcher/tests`
@@ -62,6 +62,21 @@ class TestTipos(unittest.TestCase):
         self.assertEqual(fecha_tarjeta(date(2026, 12, 2), dt(2026, 12, 3, 18, 38)), dt(2026, 12, 2, 18, 38))
         self.assertEqual(fecha_tarjeta(date(2026, 12, 7), dt(2026, 12, 5, 10, 0)), dt(2026, 12, 5, 10, 0))
         self.assertEqual(fecha_tarjeta(None, dt(2026, 12, 5, 10, 0)), dt(2026, 12, 5, 10, 0))
+
+    def test_fecha_tarjeta_en_vivo_solo_cuenta_hasta_dos_dias_antes(self):
+        llegada = dt(2026, 12, 4, 9, 15)
+        # Ayer y anteayer (el X02 regenerado al día siguiente): el día del nombre, con la hora de llegada.
+        self.assertEqual(fecha_tarjeta(date(2026, 12, 3), llegada, 2), dt(2026, 12, 3, 9, 15))
+        self.assertEqual(fecha_tarjeta(date(2026, 12, 2), llegada, 2), dt(2026, 12, 2, 9, 15))
+        # Más vieja: la copia de un reporte viejo que llega hoy va arriba, con la hora de llegada.
+        self.assertEqual(fecha_tarjeta(date(2026, 12, 1), llegada, 2), llegada)
+        self.assertEqual(fecha_tarjeta(date(2026, 9, 30), llegada, 2), llegada)
+        # El día de la llegada es el de CDMX: 4-dic 00:30 CDMX (06:30 UTC) está a 2 días del 2-dic.
+        utc = datetime(2026, 12, 4, 6, 30, tzinfo=timezone.utc)
+        self.assertEqual(fecha_tarjeta(date(2026, 12, 2), utc, 2), dt(2026, 12, 2, 0, 30))
+        self.assertEqual(fecha_tarjeta(date(2026, 12, 1), utc, 2), utc)
+        # En la importación (sin límite), la regla de siempre.
+        self.assertEqual(fecha_tarjeta(date(2026, 9, 30), llegada), dt(2026, 9, 30, 9, 15))
 
     def test_budget_nombres_nuevos_y_letra_grande(self):
         t = dt(2026, 12, 3, 10, 0)

@@ -58,6 +58,7 @@ class Listo:
     tamano: int
     mtime: float
     tiempo: float
+    modo: str  # el del escaneo que lo devolvió: en "vivo", `tiempo` es la hora de llegada
 
 
 def recorrer(carpeta: Carpeta) -> Iterator[Path]:
@@ -128,7 +129,7 @@ def escanear(carpetas: List[Carpeta], estado: Estado, ahora: float, modo: str = 
                 if previo.situacion == "esperando" and ahora - previo.visto_desde >= ESTABILIDAD_S:
                     # Con el `tiempo` de cuando se vio así: si se recalculara en cada pasada, el de un mtime
                     # en el futuro sería siempre `ahora` y nunca se cumplirían las esperas.
-                    listos.append(Listo(ruta, carpeta, st.st_size, st.st_mtime, previo.tiempo))
+                    listos.append(Listo(ruta, carpeta, st.st_size, st.st_mtime, previo.tiempo, modo))
                 continue
             # Nuevo o cambiado. Una copia de Finder conserva el mtime de origen; su ctime es la hora en que
             # llegó. Un mtime en el futuro (el reloj de otra máquina) cuenta como ahora.
@@ -148,7 +149,7 @@ def escanear(carpetas: List[Carpeta], estado: Estado, ahora: float, modo: str = 
             estado.guardar_archivo(Archivo(str(ruta), carpeta.clave, st.st_size, st.st_mtime, tiempo,
                                            visto_desde, None, None, situacion))
             if situacion == "esperando" and ahora - visto_desde >= ESTABILIDAD_S:
-                listos.append(Listo(ruta, carpeta, st.st_size, st.st_mtime, tiempo))
+                listos.append(Listo(ruta, carpeta, st.st_size, st.st_mtime, tiempo, modo))
     listos.sort(key=lambda l: (l.tiempo, str(l.ruta)))
     return listos
 

@@ -4,7 +4,7 @@ import sys
 import threading
 import time
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -185,6 +185,37 @@ class TestAgrupar(PruebaWatcher):
         self.assertEqual(ids, {copia: "otros-" + hora.strftime("%Y%m%d-%H%M")})
         datos = self.estado.tarjeta(ids[copia]).datos
         self.assertEqual(datos["fecha"], hora.isoformat(timespec="seconds"))
+
+    def llega_hoy(self, carpeta, nombre: str, contenido: bytes, mtime=None):
+        """Escribe el archivo ahora (su ctime es la llegada) y lo devuelve ya estable, como en el ciclo vivo."""
+        ruta = self.escribir(carpeta.ruta / nombre, contenido, mtime)
+        llegada = time.time()
+        escanear([carpeta], self.estado, llegada, "vivo")
+        [listo] = escanear([carpeta], self.estado, llegada + 10, "vivo")
+        return ruta, listo
+
+    def test_vivo_copia_de_un_reporte_viejo_va_arriba_con_la_hora_de_llegada(self):
+        [salida] = self.carpetas("whatsapp_salida")
+        # Una copia del corte del 30-sep que llega hoy (Finder conserva el mtime de origen).
+        pdf, listo = self.llega_hoy(salida, "Icebreakers_CHASEP_MEJAB_corte_2026-09-30.pdf", b"%PDF-copia",
+                                    ts(2026, 9, 30, 9, 0))
+        ids = self.asignar([listo], listo.tiempo + 31)  # pasada la gracia del meta
+        self.assertEqual(ids, {pdf: "icebreakers-2026-09-30"})
+        datos = self.estado.tarjeta("icebreakers-2026-09-30").datos
+        llegada = datetime.fromtimestamp(listo.tiempo, MX)
+        self.assertEqual(datos["fecha"], llegada.isoformat(timespec="seconds"))
+        self.assertEqual(datos["titulo"], "Icebreakers · corte 30 sep")  # el nombre sigue diciendo de qué corte es
+
+    def test_vivo_fecha_de_ayer_en_el_nombre_queda_en_ayer_con_la_hora_de_llegada(self):
+        [salida] = self.carpetas("whatsapp_salida")
+        ayer = datetime.now(MX).date() - timedelta(days=1)
+        # Como el X02 regenerado al día siguiente.
+        png, listo = self.llega_hoy(salida, "V3_Global_Subterritorios_X%02d.png" % ayer.day, b"png-regenerado")
+        card = "budget-X-%s" % ayer.isoformat()
+        self.assertEqual(self.asignar([listo], listo.tiempo + 31), {png: card})
+        llegada = datetime.fromtimestamp(listo.tiempo, MX)
+        self.assertEqual(self.estado.tarjeta(card).datos["fecha"],
+                         datetime.combine(ayer, llegada.timetz()).isoformat(timespec="seconds"))
 
     def test_archivo_sin_tipo_se_ignora_y_se_registra(self):
         [bootcamp] = self.carpetas("bootcamp")

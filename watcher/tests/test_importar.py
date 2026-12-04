@@ -1,5 +1,9 @@
 """Pruebas de la importación de 30 días (6.1). Solo carpetas temporales: nunca ~/Claude ni el estado real."""
+import contextlib
+import io
+import logging
 import os
+import shutil
 import sys
 import time
 import unittest
@@ -44,6 +48,12 @@ class TestImportar(PruebaEnvio):
         self.assertEqual(self.datos("smartick-2026-12-03")["estado_inicial"], "por_reenviar")
         self.assertTrue(self.datos("smartick-2026-11-25")["importado"])
 
+    def test_importacion_deja_una_copia_vieja_en_el_dia_de_su_nombre(self):
+        # La regla de siempre (en vivo, en cambio, iría arriba con su hora de llegada): el seco aprobado no cambia.
+        self.pdf("Icebreakers_CHASEP_MEJAB_corte_2026-09-30.pdf", ts(2026, 11, 20, 12))
+        importar.preparar(self.carpetas_, self.estado, self.ahora)
+        self.assertEqual(self.datos("icebreakers-2026-09-30")["fecha"], "2026-09-30T12:00:00-06:00")
+
     def test_invitacion_vieja_va_solo_a_historial(self):
         self.escribir(self.salida.ruta / "Invitacion_Brindis_Ana_Perez.png", b"png", ts(2026, 11, 20, 12))
         self.escribir(self.salida.ruta / "Invitacion_Brindis_Luis_Mora.png", b"png2", ts(2026, 12, 3, 12))
@@ -62,6 +72,18 @@ class TestImportar(PruebaEnvio):
         [card] = [i for i in self.tarjetas() if i.startswith("budget")]
         self.assertEqual(self.datos(card)["estado_inicial"], "por_reenviar")
         self.assertEqual(self.estado.tarjeta(card).tipo, "budget")
+
+    def test_reporte_imprime_la_fecha_de_la_tarjeta(self):
+        # La misma que verá la app: el X02 se generó el 3 de diciembre, pero su tarjeta es del 2.
+        [reportes] = self.carpetas("reportes_salida")
+        for nombre in ("01 Global por subterritorio X02.png", "02 Detalle X02.png"):
+            self.escribir(reportes.ruta / "X02" / nombre, nombre.encode(), ts(2026, 12, 3, 18, 38))
+        importar.preparar([reportes], self.estado, self.ahora)
+        [card] = [i for i in self.tarjetas() if i.startswith("budget")]
+        self.assertEqual(self.datos(card)["fecha"], "2026-12-02T18:38:00-06:00")
+        texto = importar.reporte(self.estado, [reportes])
+        self.assertIn("\n2026-12-02 18:38 · budget · %s · " % card, texto)
+        self.assertNotIn("2026-12-03 18:38", texto)
 
     def test_seco_no_envia_y_escribe_reporte(self):
         self.pdf("Smartick_2026-11-25.pdf", ts(2026, 11, 25, 12))
@@ -122,12 +144,61 @@ class TestImportar(PruebaEnvio):
         self.assertEqual(escanear(self.carpetas_, self.estado, self.ahora + 100, "vivo"), [])
         self.assertEqual(self.tarjetas(), ["smartick-2026-12-02"])
 
-    def test_reporte_marca_con_advertencia_lo_que_el_worker_recortaria(self):
+    def test_reporte_avisa_el_titulo_que_se_recorta_al_enviar(self):
         self.pdf("Smartick_2026-12-03.pdf", ts(2026, 12, 3, 12))
         importar.preparar(self.carpetas_, self.estado, self.ahora)
         t = self.estado.tarjeta("smartick-2026-12-03")
         self.estado.guardar_tarjeta(t._replace(datos=dict(t.datos, titulo="x" * 201)))
-        self.assertIn("⚠ título de más de 200", importar.reporte(self.estado, self.carpetas_))
+        texto = importar.reporte(self.estado, self.carpetas_)
+        self.assertIn("⚠ título de más de 200 caracteres (se recorta a 200 al enviar)", texto)
+        self.assertNotIn("el Worker lo recorta", texto)  # el Worker no recorta: respondería 400
+
+    def correr_main(self, api, *flags):
+        """`main(["--real", …])` con todo lo real sustituido: ni Llavero, ni sync.log, ni estado real, ni red."""
+        estado_db, sync_log = self.tmp / "otra-raiz" / "estado" / "watcher.sqlite3", self.tmp / "otra-raiz" / "sync.log"
+        estado_db.parent.mkdir(parents=True)
+        salida, errores = io.StringIO(), io.StringIO()
+        with mock.patch.object(importar, "API_BASE", api), mock.patch.object(importar, "ESTADO_DB", estado_db), \
+                mock.patch.object(importar, "SYNC_LOG", sync_log), \
+                mock.patch.object(importar, "leer_token", return_value="token-de-prueba") as leer_token, \
+                mock.patch.object(importar, "ClienteAPI") as cliente_api, \
+                mock.patch.object(importar, "real", return_value=0) as real, \
+                mock.patch.object(importar.chasep_watcher, "configurar_registro",
+                                  return_value=logging.NullHandler()) as registro, \
+                contextlib.redirect_stdout(salida), contextlib.redirect_stderr(errores):
+            rc = importar.main(["--real", *flags])
+        return rc, salida.getvalue(), errores.getvalue(), estado_db, (leer_token, cliente_api, real, registro)
+
+    def test_real_se_niega_si_la_api_no_es_la_de_produccion(self):
+        rc, salida, errores, estado_db, (leer_token, cliente_api, real, registro) = self.correr_main(
+            "http://localhost:8787")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("API: http://localhost:8787", salida)
+        self.assertIn("Estado: %s" % estado_db, salida)
+        self.assertIn("no es la de producción", errores)
+        self.assertIn("--ensayo", errores)
+        for no_tocado in (leer_token, cliente_api, real, registro):  # ni el Llavero, ni la red, ni sync.log
+            no_tocado.assert_not_called()
+        self.assertFalse(estado_db.exists())  # ni el estado
+
+    def test_real_dice_a_que_api_y_estado_manda(self):
+        produccion = "https://chasep-reportes.chasep13588.workers.dev"
+        for api, flags in ((produccion, ()), ("http://localhost:8787", ("--ensayo",))):
+            with self.subTest(api=api):
+                rc, salida, errores, estado_db, (_, cliente_api, real, _) = self.correr_main(api, *flags)
+                self.assertEqual(rc, 0)
+                self.assertEqual(errores, "")
+                self.assertIn("API: %s" % api, salida)
+                self.assertIn("Estado: %s" % estado_db, salida)
+                cliente_api.assert_called_once_with(api, "token-de-prueba")
+                real.assert_called_once()
+            shutil.rmtree(self.tmp / "otra-raiz")
+
+    def test_ayuda_documenta_ensayo(self):
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida), self.assertRaises(SystemExit):
+            importar.main(["--help"])
+        self.assertIn("--ensayo", salida.getvalue())
 
     def test_real_no_pone_marca_si_quedan_archivos_sin_agrupar(self):
         self.pdf("Smartick_2026-12-03.pdf", ts(2026, 12, 3, 12))
