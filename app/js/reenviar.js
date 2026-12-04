@@ -165,8 +165,12 @@ let pendientes = null; // [{ id, destino }]: copia de la última lectura de loca
 
 // La lista que manda es la de localStorage, no la copia de esta página: otra pestaña de la Mac puede haber guardado
 // o borrado pendientes (por ejemplo al quitar la marca). Por eso cada consulta vuelve a leerla (una lista de unos
-// pocos elementos) y no hace falta vigilar el evento `storage`. Sin almacenamiento, vale la copia en memoria.
+// pocos elementos) y no hace falta vigilar el evento `storage`. Sin almacenamiento, o si no acepta escrituras
+// (cuota llena), vale la copia en memoria: releerlo tiraría un pendiente que solo existe en esta página.
+let soloMemoria = false;
+
 function listaPendientes() {
+  if (soloMemoria) return (pendientes ??= []);
   let crudo;
   try {
     crudo = globalThis.localStorage?.getItem(CLAVE_PENDIENTES);
@@ -185,7 +189,8 @@ function guardarPendientes(lista) {
   try {
     if (lista.length) globalThis.localStorage.setItem(CLAVE_PENDIENTES, JSON.stringify(lista));
     else globalThis.localStorage.removeItem(CLAVE_PENDIENTES);
-  } catch { /* sin almacenamiento: dura lo que la página */ }
+    soloMemoria = false;
+  } catch { soloMemoria = true; /* sin almacenamiento: dura lo que la página */ }
 }
 
 function quitarPendiente(id, destino) {

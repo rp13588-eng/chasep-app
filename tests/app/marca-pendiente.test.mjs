@@ -323,3 +323,33 @@ test("marca pendiente: sin almacenamiento sigue valiendo la copia en memoria de 
     almacenLocal.delete(CLAVE_PENDIENTES);
   }
 });
+
+test("marca pendiente: si getItem funciona pero setItem lanza (cuota llena), la copia en memoria sigue valiendo y se reintenta", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  empezar();
+  const { reenviar, marcaPendiente, reintentarMarcas } = await import("../../app/js/reenviar.js");
+  almacenLocal.delete(CLAVE_PENDIENTES);
+  const local = globalThis.localStorage;
+  globalThis.localStorage = { ...local, setItem() { throw new DOMException("cuota llena", "QuotaExceededError"); } };
+  let conSenal = false;
+  const red = globalThis.fetch;
+  globalThis.fetch = async (...a) => {
+    if (a[1]?.method === "PATCH" && !conSenal) { peticiones.push({ ruta: "PATCH", cuerpo: JSON.parse(a[1].body) }); throw new TypeError("Failed to fetch"); }
+    return red(...a);
+  };
+  try {
+    const card = { ...detalle("c9", "Grupo Norte"), lista_archivos: [] };
+    await reenviar(card, "Grupo Norte", []);
+    assert.equal(marcaPendiente("c9", "Grupo Norte"), true, "el almacén no lo tiene, pero la página sí");
+    assert.equal(reenviar(card, "Grupo Norte", []), null, "Reenviar sigue frenado");
+    conSenal = true;
+    responder = ({ ruta }) => (ruta === "/cards/c9" ? marcada(detalle("c9", "Grupo Norte")) : null);
+    await reintentarMarcas();
+    assert.equal(peticiones.filter((p) => p.cuerpo?.destino?.marcado === true).length, 2, "el reintento sí manda la marca");
+    assert.equal(marcaPendiente("c9", "Grupo Norte"), false);
+  } finally {
+    globalThis.fetch = red;
+    globalThis.localStorage = local;
+    almacenLocal.delete(CLAVE_PENDIENTES);
+  }
+});
