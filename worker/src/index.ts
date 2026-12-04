@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import { archivos } from "./archivos";
 import { auth } from "./auth";
 import { ingest } from "./ingest";
+import { tarjetas } from "./tarjetas";
 
 const app = new Hono<{ Bindings: Cloudflare.Env }>();
 
@@ -21,5 +22,6 @@ app.get("/salud", (c) => c.json({ ok: true }));
 app.route("/", ingest);
 app.route("/", archivos);
 app.route("/", auth);
+app.route("/", tarjetas);
 
 export default app;
