@@ -1,0 +1,20 @@
+name = "chasep-reportes"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "chasep-reportes"
+database_id = "300b2897-097b-487c-9672-4aeacffe9fe7"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "ARCHIVOS"
+bucket_name = "chasep-reportes-archivos"
+
+[vars]
+APP_ORIGIN = "https://rp13588-eng.github.io"
+RP_ID = "rp13588-eng.github.io"
+RP_NAME = "CHASEP Reportes"

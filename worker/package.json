@@ -1,0 +1,22 @@
+{
+  "name": "chasep-reportes-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "deploy": "wrangler deploy",
+    "tipos": "wrangler types",
+    "migrar": "wrangler d1 migrations apply chasep-reportes --remote"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "^14.1.0",
+    "hono": "^4.13.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.23.0",
+    "typescript": "~5.9.0",
+    "vitest": "~4.1.0",
+    "wrangler": "4.171.0"
+  }
+}
