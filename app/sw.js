@@ -1,5 +1,9 @@
 // Service worker de CHASEP Reportes. El workflow de Pages reemplaza __VERSION__ por el SHA del commit.
 const VERSION = "__VERSION__";
+// Sin versión es la vista previa local (el workflow no corre): ahí el shell va primero a la red, para ver
+// cada cambio sin limpiar la caché a mano. El sed del workflow cambia la primera aparición del marcador en
+// cada línea, así que esta comparación no puede escribirlo literal (en Pages también daría verdadero).
+const SIN_VERSION = VERSION.startsWith("__");
 const SHELL = `shell-${VERSION}`;
 const CACHE_API = "api-v1";
 const CACHE_ARCHIVOS = "archivos-v1";
@@ -75,49 +79,95 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
 
   if (ORIGENES_API.includes(url.origin)) {
-    if (/^\/(cards(\/[^/]+)?|config)$/.test(url.pathname)) e.respondWith(redPrimero(req, url));
-    else if (url.pathname.startsWith("/f/")) e.respondWith(archivo(req, url));
+    if (/^\/(cards(\/[^/]+)?|config)$/.test(url.pathname)) e.respondWith(redPrimero(e, req, url));
+    else if (url.pathname.startsWith("/f/")) e.respondWith(archivo(e, req, url));
     return;
   }
 
-  if (url.origin === self.location.origin) e.respondWith(shell(req));
+  if (url.origin === self.location.origin) e.respondWith(SIN_VERSION ? shellLocal(e, req) : shell(req));
 });
 
+/**
+ * Escribe en la caché fuera del camino de la respuesta: si falla (la cuota llena del iPhone),
+ * la respuesta de red ya se entregó. Lo que lea `trabajo` debe ser un clon tomado antes.
+ */
+function enSegundoPlano(e, trabajo) {
+  const tarea = trabajo().catch(() => {});
+  try {
+    e.waitUntil(tarea);
+  } catch {
+    /* un navegador que solo acepta waitUntil durante el despacho: la escritura sigue igual */
+  }
+}
+
+/** Lo guardado en una caché, o `undefined` (también si la caché no se puede abrir). */
+async function guardada(nombre, req, opciones) {
+  try {
+    return await (await caches.open(nombre)).match(req, opciones);
+  } catch {
+    return undefined;
+  }
+}
+
+// Pages: el shell sale primero de la caché de su versión.
 async function shell(req) {
-  const c = await caches.open(SHELL);
-  const hallado = await c.match(req, { ignoreSearch: true });
+  const hallado = await guardada(SHELL, req, { ignoreSearch: true });
   if (hallado) return hallado;
   try {
     return await fetch(req);
   } catch (err) {
-    if (req.mode === "navigate") {
-      const inicio = await c.match("index.html");
-      if (inicio) return inicio;
-    }
-    throw err;
+    return respaldoShell(req, err);
   }
+}
+
+// Vista previa local: primero la red (sin la caché HTTP heurística) y, sin red, la copia.
+async function shellLocal(e, req) {
+  let r;
+  try {
+    r = await fetch(req.mode === "navigate" ? req : new Request(req, { cache: "no-cache" }));
+  } catch (err) {
+    return (await guardada(SHELL, req, { ignoreSearch: true })) ?? respaldoShell(req, err);
+  }
+  if (r.ok) {
+    const copia = r.clone();
+    enSegundoPlano(e, async () => (await caches.open(SHELL)).put(req, copia));
+  }
+  return r;
+}
+
+async function respaldoShell(req, err) {
+  if (req.mode === "navigate") {
+    const inicio = await guardada(SHELL, "index.html");
+    if (inicio) return inicio;
+  }
+  throw err;
 }
 
 // Clave de caché sin cabeceras: la sesión cambia pero la URL identifica el recurso.
 const clave = (url) => new Request(url.origin + url.pathname + url.search);
+const DETALLE = /^\/cards\/[^/]+$/;
 
-async function redPrimero(req, url) {
-  const c = await caches.open(CACHE_API);
+async function redPrimero(e, req, url) {
+  const k = clave(url);
+  let r;
   try {
-    const r = await fetch(req);
-    if (r.ok) {
-      const k = clave(url);
-      const esDetalle = /^\/cards\/[^/]+$/.test(url.pathname);
-      if (esDetalle) await c.delete(k); // al volver a guardarse pasa al final de la lista
-      await c.put(k, r.clone());
-      if (esDetalle) await recortar(c, MAX_DETALLES, (u) => /^\/cards\/[^/]+$/.test(new URL(u).pathname));
-    }
-    return r;
+    r = await fetch(req);
   } catch (err) {
-    const guardada = await c.match(clave(url), { ignoreVary: true });
-    if (guardada) return guardada;
+    const copia = await guardada(CACHE_API, k, { ignoreVary: true });
+    if (copia) return copia;
     throw err;
   }
+  if (r.ok) {
+    const copia = r.clone();
+    const esDetalle = DETALLE.test(url.pathname);
+    enSegundoPlano(e, async () => {
+      const c = await caches.open(CACHE_API);
+      if (esDetalle) await c.delete(k); // al volver a guardarse pasa al final de la lista
+      await c.put(k, copia);
+      if (esDetalle) await recortar(c, MAX_DETALLES, (u) => DETALLE.test(new URL(u).pathname));
+    });
+  }
+  return r;
 }
 
 // Borra las entradas más antiguas que cumplan `filtro` hasta dejar `max`.
@@ -126,24 +176,32 @@ async function recortar(cache, max, filtro) {
   for (const k of claves.slice(0, Math.max(0, claves.length - max))) await cache.delete(k);
 }
 
-// Los archivos de /f/ no cambian: las imágenes de hasta 2 MB van primero a la caché; PDF y HTML, solo por red.
-async function archivo(req, url) {
-  const c = await caches.open(CACHE_ARCHIVOS);
+/** Bytes que declara la respuesta (`Content-Length`), o null si no lo trae. */
+function largoDeclarado(r) {
+  const largo = r.headers.get("Content-Length");
+  return largo !== null && /^\d+$/.test(largo) ? Number(largo) : null;
+}
+
+// Los archivos de /f/ no cambian: las imágenes de hasta 2 MB van primero a la caché; lo demás (PDF, HTML), solo por red.
+async function archivo(e, req, url) {
   const k = clave(url);
-  const guardada = await c.match(k, { ignoreVary: true });
-  if (guardada) return guardada;
-  let r;
-  try {
-    // Con CORS se puede leer el tipo y el tamaño; <img> sin crossorigin pediría una respuesta opaca.
-    r = await fetch(url.href, { mode: "cors", credentials: "omit" });
-  } catch {
-    return fetch(req);
-  }
-  if (!r.ok || !(r.headers.get("Content-Type") ?? "").startsWith("image/")) return r;
-  const blob = await r.clone().blob();
-  if (blob.size <= MAX_IMAGEN && url.search === "") {
-    await c.put(k, r.clone());
+  const copia = await guardada(CACHE_ARCHIVOS, k, { ignoreVary: true });
+  if (copia) return copia;
+  // Un <img> sin crossorigin pide sin CORS y su respuesta sería opaca (sin tipo ni tamaño): solo esa se pide con CORS.
+  // Lo demás (la precarga, PDF, HTML) va tal cual: una sola petición, con su Range y sus cabeceras.
+  const imagen = req.mode === "no-cors" && req.destination === "image";
+  const r = await fetch(imagen ? new Request(url.href, { mode: "cors", credentials: "omit" }) : req);
+  if (r.status !== 200 || r.type === "opaque" || url.search !== "") return r;
+  if (!(r.headers.get("Content-Type") ?? "").startsWith("image/")) return r;
+  const largo = largoDeclarado(r);
+  if (largo !== null && largo > MAX_IMAGEN) return r;
+  const guardar = r.clone();
+  enSegundoPlano(e, async () => {
+    // Sin Content-Length, se mide el cuerpo.
+    if (largo === null && (await guardar.clone().blob()).size > MAX_IMAGEN) return;
+    const c = await caches.open(CACHE_ARCHIVOS);
+    await c.put(k, guardar);
     await recortar(c, MAX_ARCHIVOS, () => true);
-  }
+  });
   return r;
 }
