@@ -43,9 +43,9 @@ def _fecha(valor) -> datetime:
     try:
         # Python 3.9 no entiende la "Z" final.
         f = datetime.fromisoformat(valor[:-1] + "+00:00" if valor.endswith("Z") else valor)
-    except ValueError:
+        return f.replace(tzinfo=MX) if f.tzinfo is None else f.astimezone(MX)
+    except (ValueError, OverflowError):  # OverflowError: en CDMX cae antes del año 1 o después del 9999
         raise MetaInvalido("fecha inválida: %r" % valor) from None
-    return f.replace(tzinfo=MX) if f.tzinfo is None else f.astimezone(MX)
 
 
 def _archivos(valor) -> tuple:
@@ -77,11 +77,30 @@ def _texto_opcional(d: dict, campo: str) -> Optional[str]:
 
 
 def leer_meta(ruta) -> Meta:
-    """Lee y valida un meta. Obligatorios: id, tipo, titulo, fecha y archivos ([] = solo texto)."""
+    """Lee y valida un meta. Obligatorios: id, tipo, titulo, fecha y archivos ([] = solo texto).
+
+    Cualquier falla al leerlo o al validarlo es `MetaInvalido`: un meta raro nunca rompe el ciclo.
+    """
     try:
-        d = json.loads(Path(ruta).read_bytes().decode("utf-8-sig"))
-    except (UnicodeDecodeError, ValueError):
+        return _leer_meta(ruta)
+    except MetaInvalido:
+        raise
+    except OSError as e:  # se borró después del escaneo o no tiene permiso de lectura
+        raise MetaInvalido("no se puede leer: %s" % (e.strerror or e)) from None
+    except Exception as e:  # lo que no se previó también es un meta que no cuadra
+        raise MetaInvalido("%s: %s" % (type(e).__name__, e)) from None
+
+
+def _leer_meta(ruta) -> Meta:
+    crudo = Path(ruta).read_bytes()
+    try:
+        d = json.loads(crudo.decode("utf-8-sig"))
+    except (ValueError, RecursionError):  # ValueError incluye UnicodeDecodeError; RecursionError: JSON muy anidado
         raise MetaInvalido("no es JSON válido") from None
+    try:
+        json.dumps(d, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:  # un "\ud800" suelto: ni SQLite ni el disco lo aceptan
+        raise MetaInvalido("texto con UTF-16 suelto") from None
     if not isinstance(d, dict):
         raise MetaInvalido("no es un objeto JSON")
     if not isinstance(d.get("id"), str) or not _ID.fullmatch(d["id"]):
@@ -118,7 +137,7 @@ def reservados(carpetas: List[Carpeta]) -> Dict[Path, List[Path]]:
                 continue
             try:
                 meta = leer_meta(ruta)
-            except (MetaInvalido, OSError):
+            except MetaInvalido:  # cualquier falla de un meta: se salta ese y se sigue con los demás
                 continue
             for n in meta.archivos:
                 nombrados.setdefault(ruta.parent / n, []).append(ruta)

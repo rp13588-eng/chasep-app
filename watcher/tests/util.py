@@ -15,10 +15,11 @@ from typing import Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from agrupar import asignar, asignar_texto, leer_texto  # noqa: E402
+from agrupar import asignar, asignar_meta, asignar_reservado, asignar_texto, leer_texto  # noqa: E402
 from constantes import ESTABILIDAD_S, MX  # noqa: E402
 from escaneo import escanear, sha256_de  # noqa: E402
 from estado import Estado  # noqa: E402
+from meta import reservados  # noqa: E402
 from tipos import CARPETAS, clasificar, es_meta, rol_texto  # noqa: E402
 
 C = {c.clave: c for c in CARPETAS}
@@ -73,6 +74,18 @@ class PruebaWatcher(unittest.TestCase):
             rol = rol_texto(l.ruta.name)
             if rol is not None:
                 ids[l.ruta] = asignar_texto(l, rol, leer_texto(l.ruta), self.estado, ahora)
+        return ids
+
+    def ciclo(self, carpetas, ahora: float) -> Dict[Path, Optional[str]]:
+        """El orden del ciclo de 5.3: metas; luego archivos, reservados o sueltos; al final textos."""
+        listos = self.listos(carpetas, ahora)
+        ids = {l.ruta: asignar_meta(l, self.estado, ahora) for l in listos if es_meta(l.ruta.name)}
+        res = reservados(carpetas)
+        resto = [l for l in listos if not es_meta(l.ruta.name)]
+        for l in resto:
+            if l.ruta in res:
+                ids[l.ruta] = asignar_reservado(l, res[l.ruta], self.estado, ahora)
+        ids.update(self.asignar([l for l in resto if l.ruta not in res], ahora))
         return ids
 
     def tarjetas(self) -> List[str]:

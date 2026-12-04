@@ -131,9 +131,23 @@ class Estado:
             self.con.execute("INSERT OR IGNORE INTO shas VALUES (?, ?)", (m.sha256, m.card_id))
         return True
 
-    def quitar_miembros(self, card_id: str) -> None:
+    def quitar_miembro(self, m: Miembro) -> None:
+        """Saca el miembro de su tarjeta. Su SHA deja `shas` si ningún otro miembro lo tiene; si otro lo tiene,
+        `shas` apunta a la tarjeta de ese otro."""
         with self.con:
-            self.con.execute("DELETE FROM miembros WHERE card_id = ?", (card_id,))
+            self.con.execute("DELETE FROM miembros WHERE card_id = ? AND nombre_norm = ?", (m.card_id, m.nombre_norm))
+            otra = self.con.execute("SELECT card_id FROM miembros WHERE sha256 = ? ORDER BY card_id LIMIT 1",
+                                    (m.sha256,)).fetchone()
+            if otra is None:
+                self.con.execute("DELETE FROM shas WHERE sha256 = ?", (m.sha256,))
+            else:
+                self.con.execute("UPDATE shas SET card_id = ? WHERE sha256 = ? AND card_id = ?",
+                                 (otra[0], m.sha256, m.card_id))
+
+    def miembros_en(self, ruta) -> List[Miembro]:
+        """Los miembros de cualquier tarjeta que apuntan a esa ruta."""
+        filas = self.con.execute("SELECT * FROM miembros WHERE ruta = ? ORDER BY card_id", (nfc(ruta),))
+        return [Miembro(*f) for f in filas]
 
     def miembros_cerca(self, tiempo: float, ventana: float) -> List[Miembro]:
         filas = self.con.execute("SELECT * FROM miembros WHERE abs(tiempo - ?) <= ? ORDER BY card_id, nombre_norm",

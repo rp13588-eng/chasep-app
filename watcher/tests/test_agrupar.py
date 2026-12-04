@@ -227,6 +227,43 @@ class TestAgrupar(PruebaWatcher):
         self.assertEqual(leer_texto(con_bom), "Resumen del día\nLínea 2")
         self.assertEqual(leer_texto(sin_bom), "Resumen del día")
 
+    # ---------- lo que se une a la tarjeta de un meta se queda ----------
+
+    def test_meta_rehecho_conserva_lo_que_se_unio_por_clave(self):
+        salida, reportes = self.carpetas("whatsapp_salida", "reportes_salida")
+        png, pdf = "V3_Global_Subterritorios_X09.png", "Corte_Budget_CHASEP_X09_2026-12-09.pdf"
+        meta = {"id": "budget-X-2026-12-09", "tipo": "budget", "titulo": "Corte budget miércoles",
+                "fecha": "2026-12-09T17:05:00-06:00", "archivos": [png, pdf]}
+        self.escribir_meta(salida.ruta / "corte.meta.json", meta, ts(2026, 12, 9, 17, 5))
+        self.escribir(salida.ruta / png, b"png", ts(2026, 12, 9, 17, 5))
+        self.ciclo([salida, reportes], ts(2026, 12, 9, 17, 15))  # el PDF no llegó: sigue sin él
+        # Una imagen con la misma clave se une a la tarjeta del meta (regla 1).
+        self.escribir(reportes.ruta / "X09" / "imagenes" / "02 Ranking X09.png", b"ranking", ts(2026, 12, 9, 17, 16))
+        self.ciclo([salida, reportes], ts(2026, 12, 9, 17, 17))
+        nombres = lambda: sorted(m.nombre for m in self.estado.miembros("budget-X-2026-12-09"))  # noqa: E731
+        self.assertEqual(nombres(), sorted([png, "02 Ranking X09.png"]))
+        # El PDF llega tarde y el meta se vuelve a armar: la imagen de la regla 1 se queda.
+        self.escribir(salida.ruta / pdf, b"pdf", ts(2026, 12, 9, 17, 20))
+        self.ciclo([salida, reportes], ts(2026, 12, 9, 17, 21))
+        self.assertEqual(nombres(), sorted([png, pdf, "02 Ranking X09.png"]))
+
+    def test_meta_rehecho_conserva_lo_que_se_unio_por_ventana(self):
+        [smartick] = self.carpetas("smartick")
+        meta = {"id": "smartick-envio-2026-12-02", "tipo": "smartick", "titulo": "Smartick · 2 dic",
+                "fecha": "2026-12-02T21:40:00-06:00", "archivos": ["Smartick_2026-12-02.pdf"]}
+        ruta = self.escribir_meta(smartick.ruta / "envio.meta.json", meta, ts(2026, 12, 2, 21, 40))
+        self.escribir(smartick.ruta / "Smartick_2026-12-02.pdf", b"%PDF", ts(2026, 12, 2, 21, 40))
+        self.ciclo([smartick], ts(2026, 12, 2, 21, 41))
+        # El dashboard no tiene clave: se une a la tarjeta de su tipo más cercana, la del meta (regla 2).
+        self.escribir(smartick.ruta / "Smartick_dashboard.html", b"<html>", ts(2026, 12, 2, 21, 43))
+        self.ciclo([smartick], ts(2026, 12, 2, 21, 44))
+        nombres = lambda: sorted(m.nombre for m in self.estado.miembros("smartick-envio-2026-12-02"))  # noqa: E731
+        self.assertEqual(nombres(), ["Smartick_2026-12-02.pdf", "Smartick_dashboard.html"])
+        # El meta se reescribe y se vuelve a armar: el dashboard se queda.
+        self.escribir_meta(ruta, dict(meta, kpi="12 alumnos"), ts(2026, 12, 2, 21, 50))
+        self.ciclo([smartick], ts(2026, 12, 2, 21, 51))
+        self.assertEqual(nombres(), ["Smartick_2026-12-02.pdf", "Smartick_dashboard.html"])
+
 
 if __name__ == "__main__":
     unittest.main()
