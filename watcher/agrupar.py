@@ -223,7 +223,7 @@ def asignar_meta(listo: Listo, estado: Estado, ahora: float) -> Optional[str]:
     try:
         meta, invalido = leer_meta(listo.ruta), None
     except OSError as error:  # no es inválido: sigue esperando y se reintenta en cada ciclo
-        error_una_vez("leer", listo.ruta, "ERROR %s: %s", nombre, error.strerror or error)
+        error_una_vez("leer", listo.ruta, "ERROR %s: %s", nombre, error.strerror or error, error=error)
         return None
     except MetaInvalido as e:
         meta, invalido = None, e
@@ -307,7 +307,7 @@ def asignar_reservado(listo: Listo, metas: List[Path], estado: Estado, ahora: fl
     try:
         sha = sha256_de(listo.ruta)
     except OSError as error:  # sigue esperando: se reintenta en cada ciclo
-        error_una_vez("leer", listo.ruta, "ERROR %s: %s", nombre, error.strerror or error)
+        error_una_vez("leer", listo.ruta, "ERROR %s: %s", nombre, error.strerror or error, error=error)
         return None
     ya_no_falla("leer", listo.ruta)
     if not any(a is not None and a.situacion in ("listo", "esperando") for a in map(estado.archivo, metas)):

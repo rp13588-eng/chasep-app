@@ -141,6 +141,18 @@ class TestEscaneo(PruebaWatcher):
             escanear(carpetas, self.estado, self.A + 200, "vivo")
         self.assertEqual(registro.output, sin_permiso)
 
+    def test_enlace_en_lazo_no_detiene_el_escaneo_de_las_demas_carpetas(self):
+        bootcamp, = self.carpetas("bootcamp")
+        a = self.escribir(self.salida.ruta / "Smartick_2026-12-02.pdf")
+        b = self.escribir(bootcamp.ruta / "Bootcamp_corte_2026-11-30.png")
+        os.symlink("0lazo", self.salida.ruta / "0lazo")  # apunta a sí mismo: is_file() da ELOOP
+        os.symlink(str(self.tmp / "no-existe"), self.salida.ruta / "1roto")  # a algo que no existe: se salta sin ruido
+        with self.assertLogs("chasep", "INFO") as registro:
+            listos = self.listos([self.salida, bootcamp], self.A, "vivo")  # dos escaneos
+        self.assertEqual(sorted(l.ruta for l in listos), sorted([a, b]))  # el resto de la carpeta y la otra, completas
+        self.assertEqual([l for l in registro.output if l.startswith("ERROR:")],
+                         ["ERROR:chasep:ERROR 0lazo: Too many levels of symbolic links"])
+
     def test_importacion_ignora_anteriores_a_desde_y_los_registra(self):
         desde = DESDE.timestamp()
         viejo = self.escribir(self.salida.ruta / "Radiografia_CHASEP_corte_2026-09.pdf", b"v", desde - 1)

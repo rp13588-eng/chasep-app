@@ -652,6 +652,41 @@ class TestMeta(PruebaWatcher):
             self.ciclo([self.salida], ts(2026, 12, 9, 17, 41))
         self.assertEqual(self.errores(registro), ["ERROR:chasep:ERROR %s: Permission denied" % PNG])
 
+    def test_un_meta_ilegible_en_la_ruta_de_uno_borrado_se_registra_otra_vez(self):
+        ruta = self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(archivos=[]), ts(2026, 12, 9, 17, 5))
+        ahora = ts(2026, 12, 9, 17, 6)
+        listo = self.listo_de(ruta, ahora)
+        ruta.unlink()  # se borró en pleno ciclo
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.assertIsNone(asignar_meta(listo, self.estado, ahora))
+        self.assertEqual(self.errores(registro), ["ERROR:chasep:ERROR corte.meta.json: No such file or directory"])
+        # Lo borrado no gasta la única línea: un meta nuevo e ilegible en la misma ruta sí se registra.
+        self.escribir_meta(ruta, meta_budget(archivos=[]), ts(2026, 12, 9, 17, 20))
+        self.ilegible(ruta)
+        listo = self.listo_de(ruta, ts(2026, 12, 9, 17, 21))
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.assertIsNone(asignar_meta(listo, self.estado, ts(2026, 12, 9, 17, 21)))
+            self.assertIsNone(asignar_meta(listo, self.estado, ts(2026, 12, 9, 17, 22)))  # y solo una vez
+        self.assertEqual(self.errores(registro), ["ERROR:chasep:ERROR corte.meta.json: Permission denied"])
+
+    def test_un_reservado_borrado_no_gasta_su_linea_de_error(self):
+        png, _ = self.archivos_budget()
+        self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(), ts(2026, 12, 9, 17, 5))
+        self.ciclo([self.salida], ts(2026, 12, 9, 17, 6))
+        ahora = ts(2026, 12, 9, 17, 30)
+        self.escribir(png, b"png nuevo", ahora)
+        listo = self.listo_de(png, ahora + 60)
+        png.unlink()
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.assertIsNone(asignar_reservado(listo, [self.salida.ruta / "corte.meta.json"], self.estado, ahora + 60))
+        self.assertEqual(self.errores(registro), ["ERROR:chasep:ERROR %s: No such file or directory" % PNG])
+        self.escribir(png, b"png otra vez", ahora + 100)
+        self.ilegible(png)
+        listo = self.listo_de(png, ahora + 200)
+        with self.assertLogs("chasep", "INFO") as registro:
+            self.assertIsNone(asignar_reservado(listo, [self.salida.ruta / "corte.meta.json"], self.estado, ahora + 200))
+        self.assertEqual(self.errores(registro), ["ERROR:chasep:ERROR %s: Permission denied" % PNG])
+
     def test_meta_ilegible_se_reintenta_y_se_procesa_al_poder_leerse(self):
         self.archivos_budget()
         ruta = self.escribir_meta(self.salida.ruta / "corte.meta.json", meta_budget(), ts(2026, 12, 9, 17, 5))

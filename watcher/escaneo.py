@@ -10,7 +10,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator, List, Set, Tuple
+from typing import Iterator, List, Optional, Set, Tuple
 
 from constantes import DESDE, ESTABILIDAD_S
 from estado import Archivo, Estado, nfc
@@ -25,8 +25,16 @@ MODOS = ("vivo", "importacion")
 _errores: Set[Tuple[str, str]] = set()
 
 
-def error_una_vez(que: str, ruta, plantilla: str, *args) -> None:
-    """Registra la línea `ERROR …` la primera vez que `que` falla con esa ruta; las demás veces calla."""
+def error_una_vez(que: str, ruta, plantilla: str, *args, error: Optional[BaseException] = None) -> None:
+    """Registra la línea `ERROR …` la primera vez que `que` falla con esa ruta; las demás veces calla.
+
+    Si `error` es un FileNotFoundError, el archivo desapareció: la línea sale, pero no se recuerda, para que
+    otro archivo que aparezca después en esa misma ruta y también falle tenga su propia línea.
+    """
+    if isinstance(error, FileNotFoundError):
+        log.error(plantilla, *args)
+        _errores.discard((que, nfc(ruta)))
+        return
     clave = (que, nfc(ruta))
     if clave not in _errores:
         _errores.add(clave)
@@ -74,10 +82,19 @@ def recorrer(carpeta: Carpeta) -> Iterator[Path]:
             nombre = nfc(e.name)
             if ignorar(nombre):
                 continue
-            if e.is_dir(follow_symlinks=False):
+            try:  # un enlace en lazo o a una carpeta ilegible hace que is_file() falle: se salta solo esa entrada
+                es_directorio = e.is_dir(follow_symlinks=False)
+                es_archivo = not es_directorio and e.is_file()
+            except FileNotFoundError:
+                continue  # se borró entre el listado y la revisión
+            except OSError as error:
+                error_una_vez("entrada", directorio / nombre, "ERROR %s: %s", nombre, error.strerror or error)
+                continue
+            ya_no_falla("entrada", directorio / nombre)
+            if es_directorio:
                 if carpeta.subcarpetas == ("*",) or (es_raiz and nombre in (carpeta.subcarpetas or ())):
                     pendientes.append((directorio / nombre, False))
-            elif e.is_file():
+            elif es_archivo:
                 yield directorio / nombre
 
 
