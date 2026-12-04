@@ -1,11 +1,19 @@
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
-import { ahoraISO, igualesSeguro } from "./util";
+import { textoBusqueda } from "./busqueda";
+import { leerConfig } from "./config";
+import { renderizarPie } from "./pie";
+import type { ArchivoIngest, EntradaIngest, Tipo } from "./tipos";
+import { ahoraISO, igualesSeguro, nfc, tokenAleatorio } from "./util";
 
 type Ambiente = { Bindings: Cloudflare.Env };
 
 const MAX_BYTES = 50 * 1024 * 1024;
+const MAX_ARCHIVOS = 60;
 const SHA_VALIDO = /^[0-9a-f]{64}$/;
+const ID_VALIDO = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+const FECHA_CON_ZONA = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+const SIN_DESTINOS = "Elegir al reenviar";
 
 export const exigirIngest: MiddlewareHandler<Ambiente> = async (c, next) => {
   const m = /^Bearer (.+)$/.exec(c.req.header("Authorization") ?? "");
@@ -17,6 +25,7 @@ export const exigirIngest: MiddlewareHandler<Ambiente> = async (c, next) => {
 
 export const ingest = new Hono<Ambiente>();
 
+// En Hono, "/ingest/*" también cubre "/ingest" (POST /ingest).
 ingest.use("/ingest/*", exigirIngest);
 
 async function existe(db: D1Database, sha: string): Promise<boolean> {
@@ -55,4 +64,281 @@ ingest.put("/ingest/archivos/:sha", async (c) => {
     .bind(sha, mime, bytes, ahoraISO())
     .run();
   return c.json({ existe: false }, 201);
+});
+
+// ---------- POST /ingest: la tarjeta completa ----------
+
+type Fallo = { error: string; campo: string };
+
+/** La entrada ya revisada y normalizada (NFC, fechas en UTC, opcionales con su valor por defecto). */
+type Entrada = {
+  id: string;
+  tipo: string;
+  titulo: string;
+  fecha: string;
+  generado: string;
+  archivos: ArchivoIngest[];
+  miniatura: string | null;
+  pie: string | null;
+  texto_extra: string | null;
+  link: string | null;
+  kpi: string | null;
+  destinos: string[] | null;
+  confirmacion: boolean;
+  variables: Record<string, string>;
+  importado: boolean;
+  reenviada: boolean;
+  en_bandeja: boolean;
+  reemplaza: string[];
+};
+
+/** Lo que ya hay en D1 de una tarjeta que se actualiza. */
+type Previa = {
+  tipo: string;
+  pie: string;
+  pie_editado: number;
+  texto_extra: string | null;
+  miniatura_sha: string | null;
+  miniatura_token: string | null;
+  archivos: { nombre: string; sha256: string; token_url: string }[];
+  destinos: string[];
+};
+
+const esTexto = (x: unknown): x is string => typeof x === "string";
+const esSha = (x: unknown): x is string => esTexto(x) && SHA_VALIDO.test(x);
+const esId = (x: unknown): x is string => esTexto(x) && ID_VALIDO.test(x);
+const esFecha = (x: unknown) => esTexto(x) && FECHA_CON_ZONA.test(x) && !Number.isNaN(Date.parse(x));
+const esObjeto = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+// Un opcional puede faltar o venir en null.
+const falta = (x: unknown) => x === undefined || x === null;
+
+function esArchivo(a: unknown): a is ArchivoIngest {
+  if (!esObjeto(a)) return false;
+  const { nombre, sha256, mime, bytes } = a;
+  return esTexto(nombre) && nombre.length > 0 && esSha(sha256) && esTexto(mime) && mime.length > 0 &&
+    Number.isSafeInteger(bytes) && (bytes as number) >= 0;
+}
+
+/** Revisa el cuerpo contra `EntradaIngest`. Devuelve el primer campo que no cuadra, o null. */
+function validar(e: Record<string, unknown>): Fallo | null {
+  const mal = (campo: string): Fallo => ({ error: `${campo} inválido`, campo });
+  if (!esId(e.id)) return mal("id");
+  if (!esTexto(e.tipo) || e.tipo.length === 0) return mal("tipo");
+  if (!esTexto(e.titulo) || e.titulo.length < 1 || e.titulo.length > 200) return mal("titulo");
+  if (!esFecha(e.fecha)) return mal("fecha");
+  if (!esFecha(e.generado)) return mal("generado");
+  const a = e.archivos;
+  if (!Array.isArray(a) || a.length > MAX_ARCHIVOS || !a.every(esArchivo)) return mal("archivos");
+  // Dos nombres iguales tras NFC chocarían en la llave (card_id, nombre).
+  if (new Set(a.map((x) => nfc(x.nombre))).size !== a.length) return mal("archivos");
+  if (!falta(e.miniatura) && !(esObjeto(e.miniatura) && esSha(e.miniatura.sha256))) return mal("miniatura");
+  for (const campo of ["pie", "texto_extra", "link", "kpi"]) {
+    if (!falta(e[campo]) && !esTexto(e[campo])) return mal(campo);
+  }
+  const d = e.destinos;
+  if (!falta(d) && !(Array.isArray(d) && d.every((x) => esTexto(x) && x.length > 0))) return mal("destinos");
+  for (const campo of ["confirmacion", "importado", "en_bandeja"]) {
+    if (!falta(e[campo]) && typeof e[campo] !== "boolean") return mal(campo);
+  }
+  const v = e.variables;
+  if (!falta(v) && !(esObjeto(v) && Object.values(v).every(esTexto))) return mal("variables");
+  const inicial = e.estado_inicial;
+  if (!falta(inicial) && inicial !== "por_reenviar" && inicial !== "reenviada") return mal("estado_inicial");
+  const r = e.reemplaza;
+  if (!falta(r) && !(Array.isArray(r) && r.every(esId))) return mal("reemplaza");
+  return null;
+}
+
+function normalizar(e: EntradaIngest): Entrada {
+  return {
+    id: e.id,
+    tipo: e.tipo,
+    titulo: nfc(e.titulo),
+    fecha: new Date(e.fecha).toISOString(),
+    generado: new Date(e.generado).toISOString(),
+    archivos: e.archivos.map((a) => ({ nombre: nfc(a.nombre), sha256: a.sha256, mime: a.mime, bytes: a.bytes })),
+    miniatura: e.miniatura?.sha256 ?? null,
+    pie: e.pie ?? null,
+    texto_extra: e.texto_extra ?? null,
+    link: e.link ?? null,
+    kpi: e.kpi ?? null,
+    destinos: e.destinos ? [...new Set(e.destinos.map(nfc))] : null,
+    confirmacion: e.confirmacion ?? false,
+    variables: e.variables ?? {},
+    importado: e.importado ?? false,
+    reenviada: e.estado_inicial === "reenviada",
+    en_bandeja: e.en_bandeja ?? true,
+    reemplaza: e.reemplaza ?? [],
+  };
+}
+
+/** Los SHA que todavía no están en `objetos`, con una sola consulta. */
+async function faltantes(db: D1Database, shas: string[]): Promise<string[]> {
+  if (shas.length === 0) return [];
+  const { results } = await db
+    .prepare(
+      "SELECT j.value AS sha FROM json_each(?) AS j WHERE NOT EXISTS (SELECT 1 FROM objetos AS o WHERE o.sha256 = j.value) ORDER BY j.key",
+    )
+    .bind(JSON.stringify(shas))
+    .all<{ sha: string }>();
+  return results.map((f) => f.sha);
+}
+
+/** La tarjeta guardada con sus archivos y destinos, en una sola consulta; null si no existe. */
+async function leerPrevia(db: D1Database, id: string): Promise<Previa | null> {
+  const fila = await db
+    .prepare(
+      `SELECT tipo, pie, pie_editado, texto_extra, miniatura_sha, miniatura_token,
+         (SELECT json_group_array(json_object('nombre', nombre, 'sha256', sha256, 'token_url', token_url))
+            FROM card_archivos WHERE card_id = cards.id) AS archivos,
+         (SELECT json_group_array(destino) FROM card_destinos WHERE card_id = cards.id) AS destinos
+       FROM cards WHERE id = ?`,
+    )
+    .bind(id)
+    .first<Omit<Previa, "archivos" | "destinos"> & { archivos: string; destinos: string }>();
+  if (!fila) return null;
+  return { ...fila, archivos: JSON.parse(fila.archivos), destinos: JSON.parse(fila.destinos) };
+}
+
+/**
+ * Estado según las reglas de la tarjeta: `aviso` si su tipo es de solo lectura (en la config);
+ * `reenviada` si todos sus destinos llevan ✓; si no, `por_reenviar`.
+ */
+export function recalcularEstado(db: D1Database, id: string): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE cards SET estado = CASE
+         WHEN EXISTS (SELECT 1 FROM config, json_each(config.valor) AS t
+                      WHERE config.clave = 'tipos' AND json_extract(t.value, '$.id') = cards.tipo
+                        AND json_extract(t.value, '$.solo_lectura') = 1) THEN 'aviso'
+         WHEN NOT EXISTS (SELECT 1 FROM card_destinos WHERE card_id = cards.id AND marcado_en IS NULL) THEN 'reenviada'
+         ELSE 'por_reenviar' END
+       WHERE id = ?`,
+    )
+    .bind(id);
+}
+
+const conjuntoSha = (lista: { sha256: string }[]) => [...new Set(lista.map((a) => a.sha256))].sort().join(",");
+
+/** Todas las escrituras de un POST /ingest, para un solo DB.batch: de 4 a 7 sentencias. */
+function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | null, ahora: string): D1PreparedStatement[] {
+  // El tipo no cambia al actualizar; uno desconocido se guarda como "otros".
+  const tipo = tipos.find((t) => t.id === (previa?.tipo ?? e.tipo)) ?? tipos.find((t) => t.id === "otros");
+  if (!tipo) throw new Error("la config no tiene el tipo 'otros'");
+
+  // null = los destinos no cambian (al actualizar, si el payload no los trae).
+  let destinos = e.destinos ?? (previa ? null : tipo.destinos);
+  if (destinos?.length === 0 && !tipo.solo_lectura) destinos = [SIN_DESTINOS];
+
+  // La fila con el mismo nombre y el mismo SHA conserva su token; lo que cambió lleva uno nuevo.
+  const tokens = new Map(previa?.archivos.map((a) => [a.sha256 + a.nombre, a.token_url]));
+  const filas = e.archivos.map((a) => ({ ...a, token: tokens.get(a.sha256 + a.nombre) ?? tokenAleatorio() }));
+  const miniaturaToken =
+    e.miniatura === null ? null
+    : e.miniatura === previa?.miniatura_sha && previa.miniatura_token ? previa.miniatura_token
+    : tokenAleatorio();
+
+  // Al actualizar, el pie solo cambia si no está editado y el payload trae uno.
+  const pie = previa
+    ? (previa.pie_editado === 0 && e.pie !== null ? e.pie : previa.pie)
+    : (e.pie ?? renderizarPie(tipo.pie, e.variables));
+  const textoExtra = e.texto_extra ?? previa?.texto_extra ?? null;
+  const busqueda = textoBusqueda(
+    { titulo: e.titulo, pie, texto_extra: textoExtra, kpi: e.kpi },
+    destinos ?? previa?.destinos ?? [],
+    e.archivos.map((a) => a.nombre),
+    tipo.nombre,
+  );
+
+  const lote: D1PreparedStatement[] = [];
+  if (previa) {
+    const cambioSha = conjuntoSha(previa.archivos) !== conjuntoSha(e.archivos);
+    lote.push(
+      db
+        .prepare(
+          `UPDATE cards SET titulo = ?, fecha = ?, kpi = ?, link = ?, texto_extra = ?, confirmacion = ?,
+             miniatura_sha = ?, miniatura_token = ?, pie = ?, busqueda = ?, actualizado = ?,
+             visto_en = CASE WHEN ? = 1 THEN NULL ELSE visto_en END
+           WHERE id = ?`,
+        )
+        .bind(e.titulo, e.fecha, e.kpi, e.link, textoExtra, e.confirmacion ? 1 : 0, e.miniatura, miniaturaToken,
+          pie, busqueda, ahora, cambioSha ? 1 : 0, e.id),
+      db.prepare("DELETE FROM card_archivos WHERE card_id = ?").bind(e.id),
+    );
+  } else {
+    lote.push(
+      db
+        .prepare(
+          `INSERT INTO cards (id, tipo, titulo, fecha, generado, pie, texto_extra, link, kpi, confirmacion, estado,
+             en_bandeja, visto_en, miniatura_sha, miniatura_token, importado, busqueda, creado, actualizado)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'por_reenviar', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(e.id, tipo.id, e.titulo, e.fecha, e.generado, pie, textoExtra, e.link, e.kpi, e.confirmacion ? 1 : 0,
+          e.en_bandeja ? 1 : 0, e.reenviada ? ahora : null, e.miniatura, miniaturaToken, e.importado ? 1 : 0,
+          busqueda, ahora, ahora),
+    );
+  }
+  lote.push(
+    db
+      .prepare(
+        `INSERT INTO card_archivos (card_id, nombre, sha256, mime, bytes, r2_key, token_url, orden)
+         SELECT ?1, json_extract(value, '$.nombre'), json_extract(value, '$.sha256'), json_extract(value, '$.mime'),
+                json_extract(value, '$.bytes'), 'archivos/' || json_extract(value, '$.sha256'),
+                json_extract(value, '$.token'), key
+         FROM json_each(?2)`,
+      )
+      .bind(e.id, JSON.stringify(filas)),
+  );
+  if (destinos) {
+    // Se quitan los que ya no vienen; los que siguen conservan su ✓ y toman el orden nuevo.
+    if (previa) {
+      lote.push(
+        db
+          .prepare("DELETE FROM card_destinos WHERE card_id = ?1 AND destino NOT IN (SELECT value FROM json_each(?2))")
+          .bind(e.id, JSON.stringify(destinos)),
+      );
+    }
+    const marca = !previa && e.reenviada ? ahora : null;
+    lote.push(
+      db
+        .prepare(
+          `INSERT INTO card_destinos (card_id, destino, orden, marcado_en, marcado_por)
+           SELECT ?1, value, key, ?3, ?4 FROM json_each(?2) WHERE true
+           ON CONFLICT (card_id, destino) DO UPDATE SET orden = excluded.orden`,
+        )
+        .bind(e.id, JSON.stringify(destinos), marca, marca ? "importacion" : null),
+    );
+  }
+  lote.push(recalcularEstado(db, e.id));
+  if (e.reemplaza.length > 0) {
+    lote.push(
+      db
+        .prepare("DELETE FROM cards WHERE id IN (SELECT value FROM json_each(?1)) AND id <> ?2")
+        .bind(JSON.stringify(e.reemplaza), e.id),
+    );
+  }
+  return lote;
+}
+
+ingest.post("/ingest", async (c) => {
+  let cuerpo: unknown;
+  try {
+    cuerpo = await c.req.json();
+  } catch {
+    return c.json({ error: "el cuerpo no es JSON", campo: "cuerpo" }, 400);
+  }
+  if (!esObjeto(cuerpo)) return c.json({ error: "el cuerpo debe ser un objeto", campo: "cuerpo" }, 400);
+  const fallo = validar(cuerpo);
+  if (fallo) return c.json(fallo, 400);
+  const e = normalizar(cuerpo as EntradaIngest);
+  const db = c.env.DB;
+
+  // Lecturas (3 llamadas a D1 en paralelo); no se llama a R2.
+  const shas = [...new Set([...e.archivos.map((a) => a.sha256), ...(e.miniatura ? [e.miniatura] : [])])];
+  const [faltan, config, previa] = await Promise.all([faltantes(db, shas), leerConfig(db), leerPrevia(db, e.id)]);
+  if (faltan.length > 0) return c.json({ error: "faltan archivos por subir", faltan }, 409);
+
+  // Escritura: una sola llamada.
+  await db.batch(escrituras(db, e, config.tipos, previa, ahoraISO()));
+  return previa ? c.json({ id: e.id, creada: false }, 200) : c.json({ id: e.id, creada: true }, 201);
 });
