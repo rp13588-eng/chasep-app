@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import app from "../src/index";
 import type { EntradaIngest } from "../src/tipos";
-import { sha256Hex, tokenAleatorio } from "../src/util";
+import { aBase64Url, sha256Hex, tokenAleatorio } from "../src/util";
 
 export const TOKEN = "token-de-prueba";
 
@@ -60,8 +60,8 @@ export async function insertarPasskey(id = `pk-${crypto.randomUUID()}`): Promise
 }
 
 /** Passkey y sesión de 12 h insertadas directo en D1; devuelve el token Bearer. */
-export async function sesionDePrueba(): Promise<string> {
-  const pk = await insertarPasskey();
+export async function sesionDePrueba(pk?: string): Promise<string> {
+  pk ??= await insertarPasskey();
   const token = tokenAleatorio();
   const ahora = Date.now();
   await env.DB
@@ -69,4 +69,11 @@ export async function sesionDePrueba(): Promise<string> {
     .bind(await sha256Hex(token), pk, new Date(ahora).toISOString(), new Date(ahora + 12 * 3_600_000).toISOString())
     .run();
   return token;
+}
+
+/** Suscripción de Web Push con llaves de verdad (el Worker puede cifrarle), sin guardar en D1. */
+export async function suscripcionDePrueba(endpoint = `https://push.ejemplo.test/${crypto.randomUUID()}`) {
+  const par = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
+  const p256dh = aBase64Url(new Uint8Array((await crypto.subtle.exportKey("raw", par.publicKey)) as ArrayBuffer));
+  return { endpoint, keys: { p256dh, auth: aBase64Url(crypto.getRandomValues(new Uint8Array(16))) } };
 }
