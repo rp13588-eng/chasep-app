@@ -23,7 +23,7 @@ Mac mini (watcher con launchd) → Worker `POST /ingest` → R2 (archivos) + D1 
 
 ## Alta de un equipo nuevo
 
-Cada equipo necesita registrar su passkey con un código de un solo uso (vence en 15 min):
+Cada equipo necesita su passkey. Si ya le llegó por el Llavero de iCloud, entra con Desbloquear y no hace falta el alta; el alta es solo si no llegó. Se hace con un código de un solo uso (vence en 15 min):
 
 1. En la Mac mini, corre `scripts/alta-equipo.sh`. Imprime el código y lo guarda en el Llavero (servicio `chasep-reportes`, cuenta `alta`).
 2. Abre la app en el equipo nuevo, escribe el código y un nombre para el equipo (por ejemplo "iPhone") y confirma con Face ID o Touch ID: así queda registrada su passkey.
@@ -36,7 +36,7 @@ Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archi
 
 | Campo | Qué es |
 |---|---|
-| `id` | Obligatorio. Mismo `id` = misma tarjeta: un meta nuevo o un archivo reescrito la actualizan, no crean otra. Solo letras, números, `_`, `.` y `-` (máximo 128). |
+| `id` | Obligatorio. Mismo `id` = misma tarjeta: un meta nuevo o un archivo reescrito la actualizan, no crean otra. Empieza con letra o número; después, solo letras sin acentos ni ñ, números, `_`, `.` y `-` (máximo 128). |
 | `tipo` | Obligatorio. Uno de los 18 de abajo. |
 | `titulo` | Obligatorio. Hasta 200 caracteres. |
 | `fecha` | Obligatorio. ISO con zona, por ejemplo `2026-12-09T17:05:00-06:00`. |
@@ -302,7 +302,7 @@ Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archi
   "destinos": [
     "Vane Oficina"
   ],
-  "pie": "Vane, te comparto nómina y gastos de la 2ª quincena de diciembre. ¿Me confirmas si está correcto? Gracias 🙏",
+  "pie": "Vane, te comparto nómina y gastos de la 1ª quincena de diciembre. ¿Me confirmas si está correcto? Gracias 🙏",
   "confirmacion": true
 }
 ```
@@ -358,8 +358,8 @@ Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archi
 
 ## Para quien programa
 
-- **Watcher:** `watcher/`, servicio launchd `com.chasep.reportes.watcher` (plist en `watcher/`). Revisa las carpetas cada 15 s y manda cada tarjeta 30 s después de su último cambio. Al agrupar, los archivos con fecha en el nombre van antes que los sin fecha, luego los que reserva un meta y al final los sin fecha.
+- **Watcher:** `watcher/`, servicio launchd `com.chasep.reportes.watcher` (plist en `watcher/`). Revisa las carpetas cada 15 s y manda cada tarjeta 30 s después de su último cambio. Al agrupar, van primero los sueltos con fecha en el nombre, luego los reservados por un meta y al final los sueltos sin fecha.
 - **Worker:** `worker/`, con TypeScript y wrangler. Pruebas: `cd worker && npx vitest run`.
 - **App:** `app/`, sin paso de build. Pruebas: `node --test tests/app/`. Se publica con `scripts/publicar-app.sh` (`--seco` arma y verifica sin desplegar).
-- **Watcher, pruebas:** `python3 -m unittest discover -s watcher/tests`.
-- **Secretos:** ninguno en el repo; el token de ingesta vive en el Llavero de macOS. Antes de cada push: `scripts/revisar-secretos.sh`.
+- **Watcher, pruebas:** `cd ~/chasep-app && python3 -W error -X dev -m unittest discover -s watcher/tests`.
+- **Secretos:** ninguno en el repo; el token de ingesta vive en el Llavero de macOS. Antes de cada push: `scripts/revisar-secretos.sh --rango origin/main..HEAD` (sin argumento solo revisa lo que está en etapa, como el pre-commit).

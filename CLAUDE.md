@@ -27,7 +27,7 @@ PWA personal de Alejandro Sepúlveda (CHASEP 13588). Todo lo que sus tareas prog
 - **Al terminar cada fase:** reportar qué hice, cómo lo probé y qué falta, en máximo 10 líneas, y luego pedir OK.
 
 ## Arquitectura
-Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del Llavero) → R2 (archivos) + D1 (tarjetas, marcas ✓ y ajustes) → Web Push → PWA en Cloudflare Pages que lee la API.
+Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del Llavero) → R2 (archivos) + D1 (tarjetas, marcas ✓ y ajustes) → Web Push (Fase 2) → PWA en Cloudflare Pages que lee la API.
 - **PWA:** carpeta `app/`, publicada en https://chasep-app.pages.dev/ (Cloudflare Pages, proyecto `chasep-app`). Las passkeys usan el RP ID `chasep-app.pages.dev`.
   - Se publica con `scripts/publicar-app.sh`. GitHub Pages solo sirve la página de mudanza (`mudanza/`).
 - **Worker:** carpeta `worker/`, con TypeScript y wrangler.
@@ -37,7 +37,7 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
   - Estado en `~/chasep-app/estado/`.
   - Carpetas que vigila: ver PLAN.md.
   - Espera 30 s tras el último cambio de una tarjeta antes de mandarla (`ESPERA_ENVIO_S`).
-  - Al agrupar, los archivos con fecha en el nombre van antes que los sin fecha, luego los reservados de un meta y al final los sin fecha.
+  - Al agrupar, van primero los sueltos con fecha en el nombre, luego los reservados por un meta y al final los sueltos sin fecha.
   - Una tarjeta ya reenviada que recibe un SHA nuevo vuelve a "por reenviar" con "Cambió después de reenviar" (PLAN.md, decisión 10).
 
 ## Rutas del Worker
@@ -91,21 +91,21 @@ tail -f ~/chasep-app/sync.log
 - El watcher no manda nada hasta que exista la marca `importacion_hecha`.
 
 ## Importación (una sola vez)
-- **Hecha el 5-dic-2026:** 215 tarjetas (10 por reenviar, 205 reenviadas, 172 invitaciones solo en Historial). No se repite.
+- **Hecha el 5-dic-2026:** 215 tarjetas (10 por reenviar y 205 reenviadas; de ellas, 172 son invitaciones solo en Historial). No se repite.
 - **Para ver qué haría:** `python3 watcher/importar.py --seco [--excluir <id>]` escribe `estado/importacion-seco.txt` y no envía nada.
 - **La real:** `python3 watcher/importar.py --real [--excluir <id>]`. Es idempotente: mismos ids y SHA, sin duplicados.
 
 ## Alta de equipos
-- `scripts/alta-equipo.sh` pide al Worker un código de un solo uso (vence en 15 min) y lo guarda en el Llavero (servicio `chasep-reportes`, cuenta `alta`).
+- `scripts/alta-equipo.sh` pide al Worker un código de un solo uso (vence en 15 min) y lo guarda en el Llavero (servicio `chasep-reportes`, cuenta `alta`). **Lo corre Alejandro en su pestaña Terminal:** imprime el código, que es una credencial; una sesión no lo corre ni lo repite.
 - En el equipo nuevo, la app pide ese código y un nombre para el equipo; confirma con Face ID o Touch ID.
 - `scripts/sesion-local.sh` crea una sesión solo para el D1 local (nunca producción), para revisar la app sin Face ID.
 
 ## Depurar
 - **No llega una tarjeta:** revisa en este orden.
   1. `sync.log`: ¿la vio?, ¿la clasificó?, ¿hubo error de red?
-  2. `wrangler tail`: ¿llegó a `/ingest`?
-  3. D1: `npx wrangler d1 execute chasep-reportes --remote --command "select id, tipo, estado from cards order by creado desc limit 10"`.
+  2. `cd ~/chasep-app/worker && npx wrangler tail`: ¿llegó a `/ingest`?
+  3. D1: `cd ~/chasep-app/worker && npx wrangler d1 execute chasep-reportes --remote --command "select id, tipo, estado from cards order by creado desc limit 10"`.
 - **Tarjeta duplicada:** revisa el SHA-256 en `estado/` y el `id` del `.meta.json`.
-- **Una tarjeta vuelve a "por reenviar":** recibió un archivo con otro SHA-256. Mira `cambio_tras_reenvio` y `version_archivos` en `cards`, y el `sync.log` del watcher (SUBIDO con ese SHA).
+- **Una tarjeta vuelve a "por reenviar":** recibió un archivo con otro SHA-256. Mira `cambio_tras_reenvio` y `version_archivos` en `cards`, y el `sync.log` del watcher: `CLASIFICADO <nombre> tipo=… card=<id>` y luego `ENVIADA <id>`. SUBIDO solo sale si R2 no tenía ese SHA, así que no sirve de traza.
 - **El watcher no manda nada:** ¿corre (`launchctl print`)? ¿existe la marca `importacion_hecha`? ¿hay 401 por un token rotado? Reinicia con `kickstart`.
 - **No llega el push (Fase 2):** usa "Enviar aviso de prueba" en Ajustes › Dispositivos y revisa el horario de silencio (22:00–7:00).
