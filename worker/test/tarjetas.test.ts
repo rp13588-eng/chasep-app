@@ -168,11 +168,14 @@ describe("GET /cards y GET /cards/:id", () => {
     const d = (await r.json()) as DetalleCard;
     expect(d).toMatchObject({
       id: `${m}-a`, titulo: m, estado: "por_reenviar", en_bandeja: true, nuevo: true, roja: false, kpi: "92%",
-      pie: "Pie ✓\n\n🔎 Dashboard interactivo: https://ejemplo.test/x", pie_editado: false, texto_extra: "extra", link: "https://ejemplo.test/x", confirmacion: true,
+      pie_editado: false, texto_extra: "extra", link: "https://ejemplo.test/x", confirmacion: true,
       visto_en: null,
       destinos: [{ destino: "Zeta", marcado_en: null }, { destino: "Alfa", marcado_en: null }],
       archivos: { total: 2, por_tipo: { PDF: 1, PNG: 1 } },
     });
+    // confirmacion: true agrega, después del dashboard, el link de la página de Vanessa.
+    expect(d.pie).toBe(`Pie ✓\n\n🔎 Dashboard interactivo: https://ejemplo.test/x\n\nConfírmame aquí: ${d.link_confirmacion}`);
+    expect(d.link_confirmacion).toMatch(/^http:\/\/[^/]+\/q\/[A-Za-z0-9_-]{22}$/);
     expect(d.generado).toBeTruthy();
     expect(d.actualizado).toBeTruthy();
     expect(d.lista_archivos.map((a) => a.nombre)).toEqual(["segundo.pdf", "primero.png"]);
