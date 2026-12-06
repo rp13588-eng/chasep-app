@@ -58,6 +58,6 @@ Arreglados:
 - El recorte no parte emojis compuestos (por grafemas, Intl.Segmenter).
 - Prueba inestable de estadoAlVolver (75d488b): ponerSoloLectura acepta la hora; fallaba si pasaba 1 ms.
 Quedan anotados (no son rápidos o no conviene tocarlos):
-- Link de Vanessa vencido (7 días): sigue en el pie y no se renueva sin archivos nuevos. Pide decidir cómo renovarlo (botón en el detalle o renovar al leer).
+- ~~Link de Vanessa vencido (7 días)~~ Resuelto el 6-dic (59dbfbc): botón «Nuevo link para Vanessa» en el detalle (`POST /cards/:id/vanessa`), invalida el anterior y copia el pie.
 - La página /q muestra tokens /f permanentes de las imágenes: aceptado (PLAN: nada es confidencial); cambiarlo pide tokens /f con vencimiento.
 - Sin pushsubscriptionchange: si el navegador rota la suscripción, ese equipo deja de recibir hasta reactivar en Ajustes › Dispositivos. El SW no tiene la sesión para volver a darse de alta solo.
