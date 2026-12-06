@@ -343,8 +343,15 @@ Para cada tipo, doy el bloque exacto que Alejandro agrega al prompt de su tarea 
 - [ ] 6. Proyecto KOF, Avisos para mí, Invitaciones y Acciones Plaud.
 - [ ] 7. Confirmar cada uno con su siguiente corrida (que llegue a la app) e informe en ≤10 líneas.
 - [x] 8. Watcher: lee solo `~/Claude/Reportes/salida`, con todos los tipos (commit 83d9d75, 6-dic-2026).
-- [ ] 9. Dashboards en la app: botón, link al final del pie, HTML que se elige al reenviar y link por tipo para las tarjetas que no traen el suyo.
+- [x] 9. Dashboards en la app: botón, link al final del pie, HTML que se elige al reenviar y link por tipo para las tarjetas que no traen el suyo (commit 69236de, publicado el 6-dic-2026).
 - [ ] 10. Quincena ligada a la Mac mini, con sus conectores, antes del 14-dic.
+
+Textos de las casillas 1 a 6: listos en `docs/fase-3/` (6-dic-2026, commits 00a6fda, aadf0c4 y 9c2570b). Cada casilla se marca cuando Workflow lo pegó y su siguiente corrida llegó a la app. Invitaciones y Acciones Plaud no tienen bloque propio: usan las reglas generales de la skill.
+
+Pendiente de decidir con Alejandro:
+- **Icebreakers:** el Paso 3 leía el PDF de Ivan en el grupo "Premiers México 🇲🇽 2026". Sin WhatsApp se salta, y "con venta" se queda con el último PDF guardado hasta definir otra fuente.
+- **TMR recordatorio del martes:** corre a las 9:45 y la sesión es a las 10:00, así que quedan 15 min para reenviarlo. Conviene adelantarlo.
+- **HyCite, Parte B:** la skill pide captura.py para "Crecimiento HyCite", pero el prompt arma el PDF con un script. Se revisa con la primera corrida.
 
 ### Fase 2 · Avisos, silencio, 7:00 y Vanessa
 - [ ] Web Push en iPhone y Mac:
