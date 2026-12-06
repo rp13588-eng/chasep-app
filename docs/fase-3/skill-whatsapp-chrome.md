@@ -4,8 +4,7 @@
 
 **Qué cambia para Alejandro:**
 - Cada envío queda como tarjeta en la app CHASEP Reportes, con su pie, archivos y destinos.
-- Cada tarjeta crea un Recordatorio urgente, "Abre CHASEP Reportes", en la lista "📤 Reportes por enviar".
-- No hay PushNotification por tarjeta ni copia a iCloud. Con la Fase 2 se quita también el Recordatorio.
+- La app avisa sola en el iPhone y la Mac al llegar cada tarjeta (Fase 2, 6-dic-2026). Ya no hay Recordatorio en "📤 Reportes por enviar", ni PushNotification por tarjeta, ni copia a iCloud.
 
 Texto exacto:
 
@@ -43,12 +42,7 @@ Las tareas programadas no usan WhatsApp: cada envío queda como tarjeta en la ap
      - Van en otra llamada, a esa misma carpeta y con esos nombres.
      - Tenlos listos antes de escribir el meta: la app los espera solo 10 min.
      - Al final, revisa con `ls` que quedaron el meta y todos los archivos.
-  5. **Aviso: un Recordatorio urgente en la Mac.** No uses PushNotification para esto. Con osascript:
-     - `tell application "Reminders"`. Si no existe la lista "📤 Reportes por enviar", créala.
-     - `set d to (current date) + 60`.
-     - `make new reminder at end of list "📤 Reportes por enviar" with properties {name:"Abre CHASEP Reportes", body:"<titulo> → <destino>", priority:1, flagged:true, due date:d, remind me date:d}`.
-     - Va uno por tarjeta. Antes de crearlo, revisa con `body of (reminders of list "📤 Reportes por enviar" whose completed is false)` que no haya ya uno con ese mismo cuerpo.
-     - Si Recordatorios falla, no mandes PushNotification: anótalo en la bitácora y en tu respuesta final. La tarjeta ya está en la app.
+  5. **Aviso:** no hagas nada más. La app CHASEP Reportes avisa sola en el iPhone y la Mac cuando llega la tarjeta (Fase 2, 6-dic-2026). No crees Recordatorios. No uses PushNotification. Si el bloque de una tarea dice "con Recordatorio" o "con su Recordatorio", eso ya no aplica: deja solo la tarjeta.
 - **Formato de PNG y PDF (Alejandro, 3-dic-2026).** Manda sobre el prompt aunque diga "tamaño carta", "A4" o "con margen".
   - **Tamaño:** todos los PDF y PNG van del tamaño de su contenido, sin hoja carta o A4 ni márgenes sobrantes, y con letra legible en el celular. No cambies el diseño (colores, fuentes, orden, contenido): solo tamaños y proporciones.
   - **Herramientas** (bájalas antes): `mkdir -p /home/claude/aj && cd /home/claude/aj && curl -sLO https://raw.githubusercontent.com/rp13588-eng/reportes-chasep/main/tools/ajustar/ajustar.py && curl -sLO https://raw.githubusercontent.com/rp13588-eng/reportes-chasep/main/tools/ajustar/captura.py`.
@@ -73,7 +67,7 @@ Las tareas programadas no usan WhatsApp: cada envío queda como tarjeta en la ap
   - Es una tarjeta con `tipo` "avisos", `id` `avisos-<tarea>-<AAAA-MM-DD-HHMM>` y sin `destinos`.
   - El texto va en `pie`, y `archivos` es [] salvo que el aviso traiga uno.
   - Si en una misma corrida hay varios avisos, van juntos en una sola tarjeta de aviso, separados por una línea en blanco. Así no chocan dos avisos con el mismo id.
-  - Si el aviso pide algo de Alejandro (una falla, un permiso, una confirmación), también lleva el Recordatorio del paso 5, con cuerpo "⚠️ <primera línea del aviso>".
+  - Aunque pida algo de Alejandro (una falla, un permiso, una confirmación), no lleva Recordatorio: la app se lo avisa.
   - Nunca va por PushNotification ni por WhatsApp.
 - **Notas de Plaud** (lo que dejaba Acciones Plaud: notas nuevas, acciones propuestas): van a Avisos, tipo "avisos", id `avisos-plaud-<AAAA-MM-DD-HHMM>`. Nunca se mandan a nadie.
 - **Tareas sin bloque, pausadas (Alejandro, 6-dic-2026):** Buenos días/agenda, Correos importantes, Tablero de pendientes, Acciones Plaud (ejecutor), Respuestas de correo G# y Brindis (invitaciones). Si alguna corre, no manda nada a nadie: lo que tenga para Alejandro va como aviso.

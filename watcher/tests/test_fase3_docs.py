@@ -101,13 +101,14 @@ class TestDocsFase3(PruebaWatcher):
                 self.assertTrue(bloque.startswith("## 📲 Tarjetas de esta tarea"), bloque[:60])
                 self.assertIn("📲 MODO APP", bloque)
 
-    def test_la_skill_avisa_con_recordatorio_y_no_con_push(self):
+    def test_la_skill_no_crea_recordatorios_ni_usa_push(self):
+        # Fase 2 (6-dic-2026): la app avisa sola en el iPhone y la Mac; ya no hay Recordatorio por tarjeta.
         seccion = seccion_de_la_skill()
         self.assertTrue(seccion.startswith("## 📲 MODO APP"))
-        for texto in ('name:"Abre CHASEP Reportes"', '"📤 Reportes por enviar"', "priority:1", "flagged:true",
-                      "🔎 Dashboard interactivo: <link>"):
-            self.assertIn(texto, seccion)
-        for texto in ("Mobile Documents", "cp -R", "wa.me"):
+        self.assertIn("🔎 Dashboard interactivo: <link>", seccion)
+        self.assertIn("No crees Recordatorios", seccion)
+        self.assertIn("con Recordatorio", seccion)  # la regla que anula lo que digan los bloques de las tareas
+        for texto in ("Mobile Documents", "cp -R", "wa.me", "make new reminder", 'name:"Abre CHASEP Reportes"'):
             self.assertNotIn(texto, seccion)
         for linea in seccion.splitlines():
             if "PushNotification" in linea:

@@ -2,6 +2,14 @@
 
 Cada paso se pega tal cual en el chat 🖥 Workflow, de uno en uno. Espera su confirmación antes de pegar el siguiente. Workflow lee cada archivo de este repo (es público) y aplica solo lo que dice.
 
+## Fase 2 (6-dic-2026): la app ya avisa sola, se quita el Recordatorio
+
+**15. La skill, otra vez (sin Recordatorio)**
+
+```text
+Cambia la skill whatsapp-chrome (Fase 2 de CHASEP Reportes, aprobada por mí): la app ya me avisa sola en el iPhone y la Mac, así que se quita el Recordatorio "Abre CHASEP Reportes". Reemplaza la sección completa «📲 MODO APP», desde su título «## 📲 MODO APP · CHASEP Reportes …» hasta la línea «Alejandro reenvía cada tarjeta desde la app CHASEP Reportes y la palomea ahí.» incluida, por el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/skill-whatsapp-chrome.md, tal cual. No cambies nada más de la skill ni de las tareas: lo que sus bloques digan de "con Recordatorio" ya lo anula la skill. No borres la lista "📤 Reportes por enviar" ni sus recordatorios. Regístralo en la bitácora y confírmame en una línea.
+```
+
 ## Hoy, en este orden
 
 **1. La skill (vale para todas las tareas)**
