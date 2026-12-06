@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-from constantes import DIAS_FECHA_NOMBRE, ESPERA_SIN_GRUPO_S, ESTABILIDAD_S, GRACIA_META_S, MX, VENTANA_GRUPO_S
+from constantes import DIAS_FECHA_NOMBRE, ESPERA_ENVIO_S, ESPERA_SIN_GRUPO_S, ESTABILIDAD_S, GRACIA_META_S, MX, VENTANA_GRUPO_S
 from escaneo import Listo, error_una_vez, sha256_de, ya_no_falla
 from estado import Archivo, Estado, Miembro, Tarjeta, nfc
 from meta import MetaInvalido, leer_meta
@@ -43,6 +43,12 @@ def _mime(nombre: str) -> str:
 def _datos_nuevos() -> dict:
     return {"titulo": None, "fecha": None, "generado": None, "variables": {}, "persona": None, "pie": None,
             "texto_extra": None, "destinos": None, "kpi": None, "link": None, "confirmacion": False, "reemplaza": []}
+
+
+def _envio_a_las(listo: Listo, ahora: float) -> float:
+    """Cuándo toca mandar la tarjeta que `listo` acaba de cambiar: en vivo, ESPERA_ENVIO_S después de este
+    cambio (si llega otro archivo o texto, se vuelve a contar); la importación manda sin esperar."""
+    return ahora + ESPERA_ENVIO_S if listo.modo == "vivo" else ahora
 
 
 def _marcar(listo: Listo, estado: Estado, ahora: float, situacion: str, sha: Optional[str] = None,
@@ -98,7 +104,7 @@ def asignar(listo: Listo, sha: str, clasif: Optional[Clasificacion], estado: Est
             card_id = id_tarjeta(clasif.tipo, clave)
     _sumar(card_id, clave, clasif, listo, sha, estado)
     _marcar(listo, estado, ahora, "listo", sha, card_id)
-    estado.marcar_pendiente(card_id, ahora)
+    estado.marcar_pendiente(card_id, _envio_a_las(listo, ahora))
     log.info("CLASIFICADO %s tipo=%s card=%s", nombre, clasif.tipo, card_id)
     return card_id
 
@@ -153,7 +159,7 @@ def asignar_texto(listo: Listo, rol: str, texto: str, estado: Estado, ahora: flo
     t = estado.tarjeta(card_id)
     estado.guardar_tarjeta(t._replace(datos={**t.datos, rol: texto.strip() or None}))
     _marcar(listo, estado, ahora, "listo", None, card_id)
-    estado.marcar_pendiente(card_id, ahora)
+    estado.marcar_pendiente(card_id, _envio_a_las(listo, ahora))
     log.info("CLASIFICADO %s tipo=%s card=%s", nombre, t.tipo, card_id)
     return card_id
 
@@ -285,7 +291,7 @@ def asignar_meta(listo: Listo, estado: Estado, ahora: float) -> Optional[str]:
         datos["texto_extra"] = meta.texto_extra
     estado.guardar_tarjeta(Tarjeta(meta.id, meta.tipo, None, min(tiempos), max(tiempos), str(listo.ruta), datos))
     _marcar(listo, estado, ahora, "listo", None, meta.id)
-    estado.marcar_pendiente(meta.id, ahora)
+    estado.marcar_pendiente(meta.id, _envio_a_las(listo, ahora))
     log.info("CLASIFICADO %s tipo=%s card=%s", nombre, meta.tipo, meta.id)
     return meta.id
 
@@ -340,7 +346,7 @@ def asignar_reservado(listo: Listo, metas: List[Path], estado: Estado, ahora: fl
             continue
         if estado.poner_miembro(m._replace(nombre=nombre, sha256=sha, bytes=listo.tamano, tiempo=listo.tiempo)):
             estado.guardar_tarjeta(t._replace(ultimo_tiempo=max(t.ultimo_tiempo, listo.tiempo)))
-            estado.marcar_pendiente(t.id, ahora)
+            estado.marcar_pendiente(t.id, _envio_a_las(listo, ahora))
             log.info("CLASIFICADO %s tipo=%s card=%s", nombre, t.tipo, t.id)
             automatica = t.id
     card_id = de_meta or automatica

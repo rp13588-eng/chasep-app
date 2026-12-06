@@ -206,10 +206,11 @@ class Estado:
                 "UNION SELECT card_id FROM miembros WHERE sha256 = ?) ORDER BY id LIMIT 1", (tipo, sha, sha)).fetchone()
         return fila[0] if fila else None
 
-    def marcar_pendiente(self, card_id: str, ahora: float) -> None:
-        """La tarjeta cambió: hay que mandarla ya, con el contador de intentos en cero."""
+    def marcar_pendiente(self, card_id: str, cuando: float) -> None:
+        """La tarjeta cambió: hay que mandarla a partir de `cuando`, con el contador de intentos en cero.
+        Cada cambio vuelve a fijar `cuando`, así que la espera se cuenta desde el último."""
         with self.transaccion():
-            self.con.execute("INSERT OR REPLACE INTO pendientes VALUES (?, 0, ?, NULL)", (card_id, ahora))
+            self.con.execute("INSERT OR REPLACE INTO pendientes VALUES (?, 0, ?, NULL)", (card_id, cuando))
 
     def marca(self, clave: str) -> Optional[str]:
         fila = self.con.execute("SELECT valor FROM marcas WHERE clave = ?", (clave,)).fetchone()

@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import ciclo as modulo_ciclo  # noqa: E402
 from ciclo import ciclo, payload  # noqa: E402
-from constantes import MX  # noqa: E402
+from constantes import ESPERA_ENVIO_S, MX  # noqa: E402
 from unittest import mock  # noqa: E402
 from escaneo import sha256_de  # noqa: E402
 from estado import Miembro, Tarjeta  # noqa: E402
@@ -35,8 +35,11 @@ class TestCiclo(PruebaEnvio):
 
     def test_ciclo_pdf_nuevo_sube_y_envia(self):
         pdf = self.pdf_de(self.salida.ruta / "Icebreakers_CHASEP_MEJAB_corte_2026-12-02.pdf")
+        ahora = ahora_de_prueba()
         with self.assertLogs("chasep", "INFO") as registro:
-            ciclo([self.salida], self.estado, self.cliente, ahora_de_prueba())
+            ciclo([self.salida], self.estado, self.cliente, ahora)
+            self.assertEqual(self.srv.peticiones, [])  # en vivo espera ESPERA_ENVIO_S tras el último cambio
+            ciclo([self.salida], self.estado, self.cliente, ahora + ESPERA_ENVIO_S)
         self.assertEqual([p.metodo for p in self.srv.peticiones].count("PUT"), 2)  # el PDF y su miniatura
         [post] = self.srv.de("POST")
         cuerpo = post.json()
@@ -53,8 +56,10 @@ class TestCiclo(PruebaEnvio):
     def test_ciclo_copia_de_un_reporte_viejo_llega_arriba_con_su_hora_de_llegada(self):
         pdf = self.pdf_de(self.salida.ruta / "Icebreakers_CHASEP_MEJAB_corte_2026-09-30.pdf")
         os.utime(pdf, (ts(2026, 9, 30, 9, 0), ts(2026, 9, 30, 9, 0)))  # Finder conserva el mtime de origen
+        ahora = ahora_de_prueba()
         with self.assertLogs("chasep", "INFO"):
-            ciclo([self.salida], self.estado, self.cliente, ahora_de_prueba())
+            ciclo([self.salida], self.estado, self.cliente, ahora)
+            ciclo([self.salida], self.estado, self.cliente, ahora + ESPERA_ENVIO_S)
         [post] = self.srv.de("POST")
         llegada = datetime.fromtimestamp(self.estado.archivo(pdf).tiempo, MX)
         self.assertEqual(post.json()["id"], "icebreakers-2026-09-30")
@@ -78,6 +83,7 @@ class TestCiclo(PruebaEnvio):
         with self.assertLogs("chasep", "INFO") as registro:
             ciclo([self.salida], self.estado, self.cliente, ahora)
             ciclo([self.salida], self.estado, self.cliente, ahora + 15)  # se reintenta; la línea no se repite
+            ciclo([self.salida], self.estado, self.cliente, ahora + 15 + ESPERA_ENVIO_S)
         errores = sorted(l for l in registro.output if l.startswith("ERROR:"))
         self.assertEqual(errores, ["ERROR:chasep:ERROR Smartick_2026-12-02.pdf: Permission denied",
                                    "ERROR:chasep:ERROR caption.txt: Permission denied"])
@@ -92,6 +98,7 @@ class TestCiclo(PruebaEnvio):
         self.assertEqual(self.srv.de("POST"), [])
         malo.chmod(0o644)
         ciclo([self.salida], self.estado, self.cliente, ahora + 15)
+        ciclo([self.salida], self.estado, self.cliente, ahora + 15 + ESPERA_ENVIO_S)
         self.assertEqual([p.json()["id"] for p in self.srv.de("POST")], ["bootcamp_corte-2026-12-02"])
 
     def test_pendientes_salen_aunque_escanear_falle(self):
@@ -109,10 +116,37 @@ class TestCiclo(PruebaEnvio):
 
     def test_lo_que_ya_se_envio_no_se_reenvia(self):
         self.escribir(self.salida.ruta / "Bootcamp_corte_2026-12-02.png", png_de(40, 40))
-        ciclo([self.salida], self.estado, self.cliente, ahora_de_prueba())
+        ahora = ahora_de_prueba()
+        ciclo([self.salida], self.estado, self.cliente, ahora)
+        ciclo([self.salida], self.estado, self.cliente, ahora + ESPERA_ENVIO_S)
         self.assertEqual(len(self.srv.de("POST")), 1)
-        ciclo([self.salida], self.estado, self.cliente, ahora_de_prueba() + 15)  # nada nuevo: nada se vuelve a mandar
+        ciclo([self.salida], self.estado, self.cliente, ahora + ESPERA_ENVIO_S + 15)  # nada nuevo: nada se vuelve a mandar
         self.assertEqual(len(self.srv.de("POST")), 1)
+
+    def test_un_segundo_archivo_a_los_20_s_manda_30_s_despues_de_el(self):
+        """La espera se cuenta desde el último cambio: cada archivo de la tarjeta vuelve a fijarla."""
+        T = ts(2026, 12, 2, 12, 0)
+        self.escribir(self.salida.ruta / "Bootcamp_corte_2026-12-02.png", png_de(40, 40), T)
+        enviadas = {}
+        for t in range(0, 100, 10):
+            if t == 20:  # el segundo archivo llega a los 20 s
+                self.escribir(self.salida.ruta / "Bootcamp_corte_2026-12-02_2.png", png_de(41, 41), T)
+            ciclo([self.salida], self.estado, self.cliente, T + t)
+            enviadas[t] = len(self.srv.de("POST"))
+        # El primero se clasifica a los 30 s (gracia del meta) y la espera lo dejaría para los 60 s; el segundo,
+        # clasificado a los 50 s, la mueve a los 80 s. A los 60, 70 s no sale nada.
+        self.assertEqual([t for t, n in enviadas.items() if n == 0], list(range(0, 80, 10)))
+        self.assertEqual(enviadas[80], 1)
+        [post] = self.srv.de("POST")
+        self.assertEqual(len(post.json()["archivos"]), 2)
+
+    def test_la_importacion_manda_sin_esperar(self):
+        """agrupar_listos en modo importación deja el envío pendiente para ahora mismo, sin ESPERA_ENVIO_S."""
+        self.escribir(self.salida.ruta / "Bootcamp_corte_2026-12-02.png", png_de(40, 40), ts(2026, 12, 2, 12, 0))
+        ahora = ts(2026, 12, 2, 13, 0)
+        self.ciclo([self.salida], ahora)  # el ayudante escanea en modo importación
+        [fila] = self.estado.pendientes_vencidos(ahora)
+        self.assertEqual(fila.proximo, ahora)
 
 
 class TestPayload(PruebaEnvio):

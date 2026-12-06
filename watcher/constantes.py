@@ -19,6 +19,7 @@ ESTABILIDAD_S = 10
 VENTANA_GRUPO_S = 600
 ESPERA_SIN_GRUPO_S = 60
 GRACIA_META_S = 30
+ESPERA_ENVIO_S = 30   # en vivo, la tarjeta se manda 30 s después de su último cambio (la importación no espera)
 CICLO_S = 15
 
 RAIZ = Path(os.environ.get("CHASEP_RAIZ") or (Path.home() / "chasep-app")).expanduser()
