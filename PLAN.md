@@ -346,7 +346,7 @@ Para cada tipo, doy el bloque exacto que Alejandro agrega al prompt de su tarea 
 - [x] 9. Dashboards en la app: botón, link al final del pie, HTML que se elige al reenviar y link por tipo para las tarjetas que no traen el suyo (commit 69236de, publicado el 6-dic-2026).
 - [ ] 10. Quincena ligada a la Mac mini, con sus conectores, antes del 14-dic.
 
-Textos de las casillas 1 a 6: listos en `docs/fase-3/` (6-dic-2026, commits 00a6fda, aadf0c4 y 9c2570b). Cada casilla se marca cuando Workflow lo pegó y su siguiente corrida llegó a la app. Sin bloque y pausadas: Buenos días/agenda, Correos importantes, Tablero de pendientes, Acciones Plaud (ejecutor), Respuestas de correo G# y Brindis.
+Textos de las casillas 1 a 6: listos en `docs/fase-3/` (6-dic-2026, commits 00a6fda, 0f95a68, 6d65a79, b30f5e9 y c7f58dd). Cada casilla se marca cuando Workflow lo pegó y su siguiente corrida llegó a la app. Sin bloque y pausadas: Buenos días/agenda, Correos importantes, Tablero de pendientes, Acciones Plaud (ejecutor), Respuestas de correo G# y Brindis.
 
 Decisiones de Alejandro (6-dic-2026, antes de pegar nada en Workflow):
 - **Ninguna tarea vuelve a usar WhatsApp**, ni para leer: solo dejan tarjetas en la app.
