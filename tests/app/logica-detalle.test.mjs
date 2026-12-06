@@ -117,3 +117,25 @@ test("archivosAReenviar: los HTML solo si se eligieron; lo demás siempre, en su
   assert.deepEqual(archivosAReenviar(files).map((f) => f.name), ["b.pdf"]);
   assert.deepEqual(archivosAReenviar(files, new Set(["d.html"])).map((f) => f.name), ["d.html", "b.pdf"]);
 });
+
+// ---------- Confirmación de Vanessa (Fase 2) ----------
+import { textoConfirmacion } from "../../app/js/logica.js";
+
+test("textoConfirmacion: nada si la tarjeta no pide confirmación", () => {
+  assert.equal(textoConfirmacion({ confirmacion: false, confirmacion_estado: null }), null);
+});
+
+test("textoConfirmacion: pendiente, confirmada y con corrección", () => {
+  const ahora = new Date("2026-12-14T20:00:00-06:00");
+  assert.equal(textoConfirmacion({ confirmacion: true, confirmacion_estado: null }, ahora), "⏳ Falta que Vanessa confirme");
+  assert.equal(
+    textoConfirmacion({ confirmacion: true, confirmacion_estado: { resultado: "ok", en: "2026-12-14T18:05:00-06:00", comentario: null } }, ahora),
+    "✅ Confirmado por Vanessa · hoy 6:05 pm".replace("hoy 6:05 pm", textoFechaHoraEsperado("2026-12-14T18:05:00-06:00", ahora)),
+  );
+  assert.equal(
+    textoConfirmacion({ confirmacion: true, confirmacion_estado: { resultado: "corregir", en: "2026-12-14T18:05:00-06:00", comentario: "Falta el bono" } }, ahora),
+    "✏️ Vanessa pide corrección: Falta el bono",
+  );
+});
+
+import { textoFechaHora as textoFechaHoraEsperado } from "../../app/js/logica.js";

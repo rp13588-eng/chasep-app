@@ -10,6 +10,7 @@ import { esObjeto } from "./validar-ingest";
 type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
 
 const MS_DIA = 86_400_000;
+export const LINEA_CONFIRMACION = "Confírmame aquí: ";
 const MAX_CAMBIADAS = 10;
 const FECHA_UTC = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 const ID_CARD = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
@@ -40,6 +41,10 @@ type FilaDetalle = FilaResumen & {
   link: string | null;
   confirmacion: number;
   actualizado: string;
+  confirmado_en: string | null;
+  confirmacion_resultado: "ok" | "corregir" | null;
+  confirmacion_comentario: string | null;
+  token_confirmacion: string | null;
 };
 
 type Error400 = { error: string; campo: string };
@@ -91,7 +96,10 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
       .prepare(
         `SELECT c.id, c.tipo, c.titulo, c.fecha, c.creado, c.kpi, c.estado, c.en_bandeja, c.visto_en,
                 c.miniatura_token, c.pie, c.pie_editado, c.texto_extra, c.link, c.confirmacion,
-                c.generado, c.actualizado, c.version_archivos, c.cambio_tras_reenvio, ${SUBCONSULTAS}
+                c.generado, c.actualizado, c.version_archivos, c.cambio_tras_reenvio,
+                c.confirmado_en, c.confirmacion_resultado, c.confirmacion_comentario,
+                (SELECT token FROM confirmaciones k WHERE k.card_id = c.id AND k.version_archivos = c.version_archivos)
+                  AS token_confirmacion, ${SUBCONSULTAS}
            FROM cards c WHERE c.id = ?`,
       )
       .bind(id),
@@ -109,9 +117,12 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
   }));
   const dashboard = linkDe(f.tipo, f.link);
   const editado = f.pie_editado === 1;
+  const linkConfirmacion = f.confirmacion === 1 && f.token_confirmacion ? `${origen}/q/${f.token_confirmacion}` : null;
+  let pie = !editado && dashboard.enPie ? pieConDashboard(f.pie, dashboard.link) : f.pie;
+  if (!editado && linkConfirmacion) pie = `${pie.trimEnd()}\n\n${LINEA_CONFIRMACION}${linkConfirmacion}`.trimStart();
   return {
     ...resumen(f, origen, Date.now()),
-    pie: !editado && dashboard.enPie ? pieConDashboard(f.pie, dashboard.link) : f.pie,
+    pie,
     pie_editado: editado,
     texto_extra: f.texto_extra,
     link: dashboard.link,
@@ -120,6 +131,11 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
     actualizado: f.actualizado,
     visto_en: f.visto_en,
     lista_archivos: lista,
+    link_confirmacion: linkConfirmacion,
+    confirmacion_estado:
+      f.confirmado_en && f.confirmacion_resultado
+        ? { resultado: f.confirmacion_resultado, en: f.confirmado_en, comentario: f.confirmacion_comentario }
+        : null,
   };
 }
 

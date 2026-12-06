@@ -460,3 +460,4 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
   .filtros-fila { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .filtros-fila .campo:first-child { grid-column: auto; }
 }
+.detalle-confirmacion { color: var(--navy); font-weight: 600; }

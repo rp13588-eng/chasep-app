@@ -57,6 +57,10 @@ export type DetalleCard = ResumenCard & {
   actualizado: string;
   visto_en: string | null;
   lista_archivos: { nombre: string; mime: string; bytes: number; url: string }[];
+  /** Link de la página de Vanessa (/q/<token>) de la versión actual; null si no pide confirmación. */
+  link_confirmacion: string | null;
+  /** Lo que respondió Vanessa a la versión actual; null si todavía no responde. */
+  confirmacion_estado: { resultado: "ok" | "corregir"; en: string; comentario: string | null } | null;
 };
 
 export type Tipo = {

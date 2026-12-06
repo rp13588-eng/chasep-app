@@ -7,6 +7,7 @@ import type { Motivo } from "./notificar";
 import { recalcularEstado } from "./estado";
 import { renderizarPie } from "./pie";
 import type { EntradaIngest, Tipo } from "./tipos";
+import { asegurarToken } from "./vanessa";
 import { ahoraISO, igualesSeguro, nfc, tokenAleatorio } from "./util";
 import { esObjeto, SHA_VALIDO, validar } from "./validar-ingest";
 import type { Entrada } from "./validar-ingest";
@@ -298,6 +299,9 @@ ingest.post("/ingest", async (c) => {
 
   // Escritura: una sola llamada.
   await db.batch(escrituras(db, e, config.tipos, previa, ahoraISO()));
+
+  // Vanessa: un token por versión de archivos de las tarjetas que piden confirmación.
+  await asegurarToken(db, e.id);
 
   // Aviso: solo al crearse (si no viene ya reenviada ni importada) o cuando cambió tras reenviarse.
   const despues = await db

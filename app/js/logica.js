@@ -489,3 +489,12 @@ export function textoErrorConfig(mensaje) {
   const regla = /inválido: (.+)$/.exec(mensaje)?.[1];
   return regla ? regla[0].toUpperCase() + regla.slice(1) : mensaje;
 }
+
+/** Línea de la confirmación de Vanessa en el detalle; null si la tarjeta no la pide. */
+export function textoConfirmacion(card, ahora = new Date()) {
+  if (!card.confirmacion) return null;
+  const e = card.confirmacion_estado;
+  if (!e) return "⏳ Falta que Vanessa confirme";
+  if (e.resultado === "ok") return `✅ Confirmado por Vanessa · ${textoFechaHora(e.en, ahora)}`;
+  return `✏️ Vanessa pide corrección: ${e.comentario ?? ""}`.trim();
+}

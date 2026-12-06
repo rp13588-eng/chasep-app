@@ -7,6 +7,7 @@ import { auth } from "./auth";
 import { ingest } from "./ingest";
 import { resumenDeLas7 } from "./notificar";
 import { tarjetas } from "./tarjetas";
+import { vanessa } from "./vanessa";
 
 const app = new Hono<{ Bindings: Cloudflare.Env }>();
 
@@ -28,6 +29,7 @@ app.route("/", auth);
 app.route("/", tarjetas);
 app.route("/", ajustes);
 app.route("/", avisos);
+app.route("/", vanessa);
 
 export default {
   fetch: app.fetch,

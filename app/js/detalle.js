@@ -5,7 +5,7 @@ import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { obtener } from "./sesion.js";
 import {
   SIN_DESTINO, TEXTO_FALTA_MARCA, accionReenviar, enlaceSeguro, mismoPie, nombreTipo, partirKpi, precargaTras,
-  cambioTrasReenvio, progresoDetalle, resumenArchivos, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
+  cambioTrasReenvio, progresoDetalle, resumenArchivos, textoConfirmacion, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { etiquetaCambio } from "./lista.js";
@@ -230,7 +230,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
     const kpi = partirKpi(card.kpi);
     const textos = [nombreTipo(card.tipo, tipos), card.titulo, textoFechaHora(card.fecha), textoDestinos(card, "Va para")];
     const cambio = cambioTrasReenvio(card);
-    repintar(cabecera, JSON.stringify([textos, kpi, cambio]), () => poner(cabecera,
+    const confirmacion = textoConfirmacion(card);
+    repintar(cabecera, JSON.stringify([textos, kpi, cambio, confirmacion]), () => poner(cabecera,
       h("span", { class: "tipo" }, textos[0]),
       h("h1", { class: "titulo detalle-titulo" }, textos[1]),
       cambio ? [etiquetaCambio(), h("p", { class: "detalle-sub detalle-cambio" },
@@ -239,7 +240,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
       textos[3] ? h("p", { class: "detalle-sub" }, textos[3]) : null,
       kpi ? h("p", { class: "detalle-kpi" },
         h("span", { class: "kpi-principal" }, kpi.principal),
-        kpi.resto ? h("span", { class: "kpi-resto" }, kpi.resto) : null) : null));
+        kpi.resto ? h("span", { class: "kpi-resto" }, kpi.resto) : null) : null,
+      confirmacion ? h("p", { class: "detalle-sub detalle-confirmacion" }, confirmacion) : null));
   }
 
   // --- Visor ---
