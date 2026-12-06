@@ -361,8 +361,8 @@ Pendiente:
 - **HyCite, Parte B:** la skill pide captura.py para "Crecimiento HyCite", pero el prompt arma el PDF con un script. Se revisa con la primera corrida.
 
 ### Fase 2 · Avisos, silencio, 7:00 y Vanessa
-- **Estado (6-dic-2026):** código publicado (Worker y app en bc59f0f, migraciones 0004 y 0005, cron cada hora). Falta que Alejandro active los avisos en iPhone y Mac y probar la página de Vanessa en producción; las casillas se marcan al probarlas. Plan: `docs/superpowers/plans/2026-12-06-fase-2.md`.
-- [ ] Web Push en iPhone y Mac:
+- **Estado (6-dic-2026):** publicada (Worker y app, migraciones 0004 y 0005, cron cada hora). Avisos activos en iPhone y Mac; el aviso de prueba llegó a los dos. Página de Vanessa probada en producción con `quincena-prueba-2026-12-06` (fuera de la bandeja). La skill ya no crea el Recordatorio (LEEME, paso 15). Falta ver en vivo el resumen de las 7:00 y un aviso por cambio tras reenviar. Plan: `docs/superpowers/plans/2026-12-06-fase-2.md`; decisiones y pendientes menores: `…-fase-2-registro.md`.
+- [x] Web Push en iPhone y Mac:
   - llaves VAPID como secretos;
   - `POST /subscribe` por equipo;
   - ver o quitar equipos en Ajustes;
@@ -374,11 +374,11 @@ Pendiente:
   - actualiza el badge.
 - [ ] Una tarjeta que cambia después de reenviarse también avisa con push.
 - [ ] Silencio de 22:00 a 7:00: los avisos se acumulan. El cron de las 13:00 UTC manda un solo aviso que también incluye las tarjetas con más de 24 h sin reenviar.
-- [ ] Página de Vanessa `/q/<token>`:
+- [x] Página de Vanessa `/q/<token>`:
   - única por quincena, de un solo uso, vence a los 7 días;
   - muestra los dashboards y los botones "Está correcto" / "Hay que corregir" (con comentario);
   - avisa "✅ Vanessa confirmó la quincena del <fecha>" o "✏️ Vanessa pide corrección: <comentario>", y queda marcado en la tarjeta.
-- [ ] Informe en ≤10 líneas.
+- [x] Informe en ≤10 líneas.
 
 ## Terminado cuando
 
@@ -389,7 +389,7 @@ Del encargo:
 - [ ] Un aviso entre 10 pm y 7 am no suena y llega agrupado a las 7:00 am.
 - [x] Reenviar abre WhatsApp con el archivo y el pie queda copiado, en iPhone y en Mac.
 - [x] Un cambio en Ajustes en el iPhone se ve en la Mac.
-- [ ] La página de Vanessa funciona una sola vez y avisa.
+- [x] La página de Vanessa funciona una sola vez y avisa.
 - [x] Funciona sin conexión con lo último guardado.
 - [x] README y CLAUDE.md completos; ningún secreto en el repo.
 
