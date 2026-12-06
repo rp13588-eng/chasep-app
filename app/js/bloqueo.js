@@ -9,6 +9,7 @@ import { RP_ID } from "./config.js";
 import { mensajeErrorPasskey, opcionesVigentes } from "./logica.js";
 import { h, icono } from "./ui.js";
 
+const MIN_OCULTA_MS = 10 * 1000;
 const VIDA_OPCIONES_MS = 4 * 60 * 1000; // el reto del Worker dura 5 min
 
 const TRAZOS_HUELLA = [
@@ -32,6 +33,7 @@ export function vistaBloqueo({ alEntrar, alSoloLectura, autenticar = startAuthen
   let pidiendo = false;
   // Un intento automático por aparición. Sin entrada previa en este equipo, o justo tras "Salir", no hay.
   let intentoPendiente = !tomarSalidaManual() && yaEntro();
+  let ocultaEn = null; // cuándo se ocultó esta ventana: un regreso muy corto no cuenta como "volver"
 
   const mensaje = h("p", { class: "mensaje-error", role: "alert", hidden: true });
   const boton = h("button", { class: "boton", type: "button", onclick: () => tocar() }, "Preparando…");
@@ -79,7 +81,7 @@ export function vistaBloqueo({ alEntrar, alSoloLectura, autenticar = startAuthen
 
   // Misma llamada que el botón, sin mostrar errores. Safari puede exigir un toque: entonces queda el botón.
   function intentarSola() {
-    if (!intentoPendiente || ocupado || document.hidden) return;
+    if (!intentoPendiente || ocupado || pidiendo || document.hidden || !vista.isConnected) return;
     if (!(estado === "sin-red" || (estado === "listo" && vigentes()))) return;
     intentoPendiente = false;
     tocar(true);
@@ -87,6 +89,7 @@ export function vistaBloqueo({ alEntrar, alSoloLectura, autenticar = startAuthen
 
   async function tocar(sola = false) {
     if (ocupado) return;
+    if (!sola) intentoPendiente = false; // el toque ya es el intento: nada lo pisa después
     decir("");
     if (estado === "sin-red") return entrarSinConexion(sola);
     if (estado === "error" || !opciones || !vigentes()) {
@@ -150,8 +153,14 @@ export function vistaBloqueo({ alEntrar, alSoloLectura, autenticar = startAuthen
   }
   function alVolver() {
     if (!vista.isConnected) return limpiar();
-    if (document.hidden) return;
-    intentoPendiente = yaEntro(); // volver a la app con el bloqueo en pantalla: un intento más
+    if (document.hidden) {
+      ocultaEn = Date.now();
+      return;
+    }
+    // Volver con el bloqueo en pantalla: un intento más, salvo un regreso de menos de 10 s (la hoja de Face ID
+    // podría disparar visibilitychange y se pediría una y otra vez).
+    if (ocultaEn === null || Date.now() - ocultaEn >= MIN_OCULTA_MS) intentoPendiente = yaEntro();
+    ocultaEn = null;
     refrescar();
     intentarSola();
   }

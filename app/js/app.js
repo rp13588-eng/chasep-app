@@ -1,4 +1,4 @@
-import { obtener, cerrar, marcarOculta, estadoAlVolver } from "./sesion.js";
+import { obtener, cerrar, marcarOculta, resolverDesbloqueo, latido } from "./sesion.js";
 import { h, icono, aviso } from "./ui.js";
 import { iniciar, ir } from "./rutas.js";
 import { enLocal } from "./config.js";
@@ -132,17 +132,17 @@ globalThis.addEventListener("chasep:bloquear", bloquear);
 // Al volver, o al abrirla en frío, sigue desbloqueada solo si pasaron menos de 15 min (BLOQUEO_MS).
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return marcarOculta();
-  const estado = estadoAlVolver();
+  const estado = resolverDesbloqueo();
   if (estado === "solo-lectura") fijarSoloLectura(true);
   if (estado === null && ["bloqueo", "alta"].every((n) => n !== location.hash.replace(/^#\//, ""))) bloquear();
 });
 globalThis.addEventListener("pagehide", () => marcarOculta());
+// Latido: mientras esta ventana sigue visible y desbloqueada, las demás ventanas lo ven y no cierran la sesión.
+setInterval(() => { if (!document.hidden) latido(); }, 30000);
 
-// Apertura en frío: sin sesión vigente, o con 15 min o más fuera, se borra lo guardado y `mostrar` lleva al bloqueo.
+// Apertura en frío: sin sesión vigente, o con 15 min o más sin señal de ninguna ventana, se borra lo guardado y `mostrar` lleva al bloqueo.
 if (!enLocal) {
-  const estado = estadoAlVolver();
-  if (estado === "solo-lectura") fijarSoloLectura(true);
-  else if (estado === null) cerrar();
+  if (resolverDesbloqueo() === "solo-lectura") fijarSoloLectura(true);
 }
 
 iniciar(mostrar);

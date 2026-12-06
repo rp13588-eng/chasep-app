@@ -115,9 +115,11 @@ export function nombreEquipo(userAgent) {
  * Sí solo si hay sesión sin vencer (o entró en solo lectura) y pasaron menos de `limiteMs` desde que se ocultó.
  * → "sesion" | "solo-lectura" | null (bloquear)
  */
-export function sigueDesbloqueada({ sesion, soloLectura, ocultoDesde, ahora, limiteMs }) {
-  if (!Number.isFinite(ocultoDesde)) return null;
-  const fuera = ahora - ocultoDesde;
+export function sigueDesbloqueada({ sesion, soloLectura, ocultoDesde, visibleEn = null, ahora, limiteMs }) {
+  // Los 15 min cuentan desde la última señal de la app: cuando se ocultó una ventana o cuando otra seguía visible.
+  const horas = [ocultoDesde, visibleEn].filter((n) => typeof n === "number" && Number.isFinite(n));
+  if (!horas.length) return null;
+  const fuera = ahora - Math.max(...horas);
   if (fuera < 0 || fuera >= limiteMs) return null;
   if (sesion && typeof sesion.token === "string" && sesion.token && Date.parse(sesion.expira) > ahora) return "sesion";
   return soloLectura ? "solo-lectura" : null;

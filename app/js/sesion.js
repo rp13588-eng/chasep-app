@@ -1,7 +1,7 @@
 // La sesión vive en localStorage (misma clave y mismo origen, chasep-app.pages.dev, para todas las pestañas):
 // así los 15 min desbloqueada sobreviven si iOS cierra la app en segundo plano. Junto a ella se guardan
-// la hora en que se ocultó la app, la marca de solo lectura y la de "este equipo ya entró".
-import { CLAVE_SESION, CLAVE_OCULTA, CLAVE_SOLO_LECTURA, CLAVE_YA_ENTRO, BLOQUEO_MS } from "./config.js";
+// la hora en que se ocultó la app, el latido de la ventana visible (`chasep.visible-en`, para varias ventanas), la marca de solo lectura y la de "este equipo ya entró".
+import { CLAVE_SESION, CLAVE_OCULTA, CLAVE_SOLO_LECTURA, CLAVE_YA_ENTRO, CLAVE_VISIBLE, BLOQUEO_MS } from "./config.js";
 import { sigueDesbloqueada } from "./logica.js";
 
 const leer = (clave) => { try { return globalThis.localStorage.getItem(clave); } catch { return null; } };
@@ -20,6 +20,7 @@ export function obtener() {
 export function guardar(s) {
   globalThis.localStorage.setItem(CLAVE_SESION, JSON.stringify({ token: s.token, expira: s.expira }));
   borrar(CLAVE_OCULTA);
+  escribir(CLAVE_VISIBLE, String(Date.now()));
   escribir(CLAVE_YA_ENTRO, "1");
 }
 
@@ -27,6 +28,7 @@ export function guardar(s) {
 export function cerrar() {
   borrar(CLAVE_SESION);
   borrar(CLAVE_OCULTA);
+  borrar(CLAVE_VISIBLE);
   borrar(CLAVE_SOLO_LECTURA);
 }
 
@@ -35,8 +37,11 @@ export function marcarOculta(ahora = Date.now()) {
   escribir(CLAVE_OCULTA, String(ahora));
 }
 
-export function leerOculta() {
-  const valor = leer(CLAVE_OCULTA);
+export const leerOculta = () => leerHora(CLAVE_OCULTA);
+const leerVisible = () => leerHora(CLAVE_VISIBLE);
+
+function leerHora(clave) {
+  const valor = leer(clave);
   const n = valor === null ? Number.NaN : Number(valor);
   return Number.isFinite(n) ? n : null;
 }
@@ -44,14 +49,30 @@ export function leerOculta() {
 /** Entró sin red con la passkey local: cuenta como equipo que ya entró. */
 export function ponerSoloLectura() {
   escribir(CLAVE_SOLO_LECTURA, "1");
+  escribir(CLAVE_VISIBLE, String(Date.now()));
   escribir(CLAVE_YA_ENTRO, "1");
 }
 
 export const enSoloLectura = () => leer(CLAVE_SOLO_LECTURA) === "1";
 
-/** Al abrir la app o al volver a ella: "sesion" | "solo-lectura" si sigue desbloqueada (menos de 15 min fuera), o null. */
+/** Latido de la ventana visible: otra ventana que se abre o vuelve lo ve y no cierra la sesión compartida. Solo si hay algo desbloqueado. */
+export function latido(ahora = Date.now()) {
+  if (obtener() || enSoloLectura()) escribir(CLAVE_VISIBLE, String(ahora));
+}
+
+/** Al abrir la app o al volver a ella: "sesion" | "solo-lectura" si sigue desbloqueada (menos de 15 min sin señal), o null. */
 export function estadoAlVolver(ahora = Date.now()) {
-  return sigueDesbloqueada({ sesion: obtener(), soloLectura: enSoloLectura(), ocultoDesde: leerOculta(), ahora, limiteMs: BLOQUEO_MS });
+  return sigueDesbloqueada({
+    sesion: obtener(), soloLectura: enSoloLectura(), ocultoDesde: leerOculta(), visibleEn: leerVisible(), ahora, limiteMs: BLOQUEO_MS,
+  });
+}
+
+/** Decide al abrir en frío o al volver: si sigue desbloqueada anota el latido; si no, borra lo guardado. */
+export function resolverDesbloqueo(ahora = Date.now()) {
+  const estado = estadoAlVolver(ahora);
+  if (estado === null) cerrar();
+  else latido(ahora);
+  return estado;
 }
 
 /** ¿Este equipo ya desbloqueó alguna vez? Sin eso no se pide Face ID / Touch ID sola. */

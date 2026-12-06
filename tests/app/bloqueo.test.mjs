@@ -126,7 +126,8 @@ test("estadoAlVolver: lee lo guardado; a los 15 min borra nada pero pide bloquea
   almacenLocal.clear();
   const ahora = Date.now();
   sesionJs.guardar(sesionValida);
-  assert.equal(sesionJs.estadoAlVolver(ahora), null); // sin hora de ocultarse, en frío bloquea
+  almacenLocal.delete("chasep.visible-en");
+  assert.equal(sesionJs.estadoAlVolver(ahora), null); // sin ninguna hora, en frío bloquea
   sesionJs.marcarOculta(ahora - 15 * MIN + 1000);
   assert.equal(sesionJs.estadoAlVolver(ahora), "sesion");
   sesionJs.marcarOculta(ahora - 15 * MIN);
@@ -149,20 +150,29 @@ test("la salida manual se toma una sola vez", () => {
 const esperar = () => new Promise((r) => setImmediate(r));
 const buscar = (n, clase) => (n.className === clase ? n : (n.hijos ?? []).map((x) => buscar(x, clase)).find(Boolean));
 
+// Las vistas de pruebas anteriores se desmontan para que quiten sus oyentes.
+const montadas = [];
+function desmontarAnteriores() {
+  for (const v of montadas.splice(0)) v.isConnected = false;
+  globalThis.dispatchEvent(new Event("hashchange"));
+}
+
 /** Monta la vista con una passkey falsa; `autenticar` cuenta las llamadas. */
-async function montar({ yaEntro = true, hidden = false, autenticar } = {}) {
+async function montar({ yaEntro = true, hidden = false, autenticar, conectada = true } = {}) {
   almacenLocal.clear();
   if (yaEntro) almacenLocal.set("chasep.ya-entro", "1");
   document.hidden = hidden;
   llamadasRed = [];
   const llamadas = [];
   const entradas = [];
+  desmontarAnteriores();
   const vista = vistaBloqueo({
     alEntrar: () => entradas.push("entro"),
     alSoloLectura: () => entradas.push("solo-lectura"),
     autenticar: async (...a) => { llamadas.push(a); return (autenticar ?? (async () => ({ id: "cred" })))(); },
   });
-  vista.isConnected = true;
+  vista.isConnected = conectada;
+  montadas.push(vista);
   await esperar();
   return { vista, llamadas, entradas, boton: buscar(vista, "boton"), mensaje: buscar(vista, "mensaje-error") };
 }
@@ -206,18 +216,21 @@ test("bloqueo: sin ya-entro no intenta sola", async () => {
   assert.equal(boton.disabled, false);
 });
 
-test("bloqueo: con la app oculta no intenta; al volver intenta una vez", async () => {
+test("bloqueo: con la app oculta no intenta; al volver intenta una vez", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   const { llamadas } = await montar({ hidden: true, autenticar: rechazo("NotAllowedError") });
   assert.equal(llamadas.length, 0);
   await cambiarVisibilidad(false);
   assert.equal(llamadas.length, 1);
 });
 
-test("bloqueo: al volver a visible con el bloqueo en pantalla hay un intento más, y solo uno", async () => {
+test("bloqueo: al volver a visible con el bloqueo en pantalla hay un intento más, y solo uno", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   const { llamadas } = await montar({ autenticar: rechazo("NotAllowedError") });
   assert.equal(llamadas.length, 1);
   await cambiarVisibilidad(true);
   assert.equal(llamadas.length, 1);
+  t.mock.timers.tick(10_000);
   await cambiarVisibilidad(false);
   assert.equal(llamadas.length, 2);
   await esperar();
@@ -268,4 +281,124 @@ test("bloqueo: sin red intenta sola con la passkey local y entra en solo lectura
   } finally {
     globalThis.fetch = normal;
   }
+});
+
+// --- Ronda 1 ---
+
+test("bloqueo: una vista desmontada antes de que lleguen las opciones no pide la passkey", async () => {
+  const { llamadas, entradas } = await montar({ conectada: false });
+  assert.equal(llamadas.length, 0);
+  assert.deepEqual(entradas, []);
+});
+
+test("bloqueo: al volver con la red de vuelta no entra en solo lectura con el estado viejo", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const normal = globalThis.fetch;
+  const usadas = [];
+  globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { credentials: { get: async (o) => { usadas.push(o); throw Object.assign(new Error("x"), { name: "NotAllowedError" }); } } },
+  });
+  globalThis.crypto ??= (await import("node:crypto")).webcrypto;
+  try {
+    const { llamadas, entradas } = await montar();
+    assert.equal(usadas.length, 1); // el intento sin red del arranque
+    await cambiarVisibilidad(true);
+    t.mock.timers.tick(10_000);
+    globalThis.fetch = normal; // volvió la red
+    await cambiarVisibilidad(false);
+    assert.equal(usadas.length, 1, "no usa la passkey local con el estado viejo");
+    assert.equal(llamadas.length, 1, "con las opciones nuevas sí pide la del Worker");
+    assert.deepEqual(entradas, ["entro"]);
+    assert.equal(sesionJs.enSoloLectura(), false);
+  } finally {
+    globalThis.fetch = normal;
+  }
+});
+
+test("bloqueo: un toque con las opciones en error muestra su mensaje (el intento sola no lo borra)", async () => {
+  const normal = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "x" }), { status: 500 });
+  try {
+    const { boton, mensaje, llamadas } = await montar();
+    assert.equal(llamadas.length, 0);
+    globalThis.fetch = normal; // la recarga del toque ya sale bien
+    boton.oyentes.click[0]();
+    await esperar();
+    assert.equal(mensaje.hidden, false);
+    assert.match(mensaje.textContent, /No se pudo preparar/);
+    assert.equal(llamadas.length, 0);
+  } finally {
+    globalThis.fetch = normal;
+  }
+});
+
+test("bloqueo: volver tras 3 s oculta no intenta; tras 10 s sí", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const { llamadas } = await montar({ autenticar: rechazo("NotAllowedError") });
+  assert.equal(llamadas.length, 1);
+  await cambiarVisibilidad(true);
+  t.mock.timers.tick(3_000);
+  await cambiarVisibilidad(false);
+  assert.equal(llamadas.length, 1);
+  await cambiarVisibilidad(true);
+  t.mock.timers.tick(10_000);
+  await cambiarVisibilidad(false);
+  assert.equal(llamadas.length, 2);
+});
+
+// --- Ronda 1 · varias ventanas (latido chasep.visible-en) ---
+
+test("resolverDesbloqueo: segunda ventana con otra visible hace 20 s sigue y no borra nada", () => {
+  almacenLocal.clear();
+  const ahora = Date.now();
+  sesionJs.guardar(sesionValida); // sin hora de ocultarse, como la ventana A visible
+  almacenLocal.set("chasep.visible-en", String(ahora - 20_000));
+  assert.equal(sesionJs.resolverDesbloqueo(ahora), "sesion");
+  assert.deepEqual(sesionJs.obtener(), sesionValida);
+  assert.equal(almacenLocal.get("chasep.visible-en"), String(ahora));
+});
+
+test("resolverDesbloqueo: desminimizar tras 20 min con otra ventana visible sigue", () => {
+  almacenLocal.clear();
+  const ahora = Date.now();
+  sesionJs.guardar(sesionValida);
+  sesionJs.marcarOculta(ahora - 20 * MIN);
+  almacenLocal.set("chasep.visible-en", String(ahora - 5_000));
+  assert.equal(sesionJs.resolverDesbloqueo(ahora), "sesion");
+  assert.deepEqual(sesionJs.obtener(), sesionValida);
+});
+
+test("resolverDesbloqueo: una sola ventana oculta 15 min bloquea y borra", () => {
+  almacenLocal.clear();
+  const ahora = Date.now();
+  sesionJs.guardar(sesionValida);
+  almacenLocal.set("chasep.visible-en", String(ahora - 15 * MIN - 5_000));
+  sesionJs.marcarOculta(ahora - 15 * MIN);
+  assert.equal(sesionJs.resolverDesbloqueo(ahora), null);
+  assert.deepEqual([...almacenLocal.keys()], ["chasep.ya-entro"]);
+});
+
+test("latido: solo con sesión o solo lectura; mostrar el bloqueo (cerrar) lo borra", () => {
+  almacenLocal.clear();
+  sesionJs.latido(5);
+  assert.equal(almacenLocal.has("chasep.visible-en"), false);
+  sesionJs.guardar(sesionValida);
+  sesionJs.latido(7);
+  assert.equal(almacenLocal.get("chasep.visible-en"), "7");
+  sesionJs.cerrar();
+  assert.equal(almacenLocal.has("chasep.visible-en"), false);
+  sesionJs.ponerSoloLectura();
+  assert.notEqual(almacenLocal.get("chasep.visible-en"), undefined);
+});
+
+test("sigueDesbloqueada: cuenta desde el mayor entre visibleEn y ocultoDesde; ignora inválidos", () => {
+  const base = { sesion: sesionValida, soloLectura: false, limiteMs: 15 * MIN };
+  const ahora = Date.parse("2026-12-05T12:00:00Z");
+  assert.equal(sigueDesbloqueada({ ...base, ahora, ocultoDesde: ahora - 20 * MIN, visibleEn: ahora - 1000 }), "sesion");
+  assert.equal(sigueDesbloqueada({ ...base, ahora, ocultoDesde: null, visibleEn: ahora - 1000 }), "sesion");
+  assert.equal(sigueDesbloqueada({ ...base, ahora, ocultoDesde: Number.NaN, visibleEn: ahora - 16 * MIN }), null);
+  assert.equal(sigueDesbloqueada({ ...base, ahora, ocultoDesde: null, visibleEn: null }), null);
+  assert.equal(sigueDesbloqueada({ ...base, ahora, ocultoDesde: ahora - MIN, visibleEn: ahora + 5 * MIN }), null, "reloj hacia atrás");
 });
