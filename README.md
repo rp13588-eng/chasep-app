@@ -32,7 +32,7 @@ El script lee el token de ingesta del Llavero. Los dos son credenciales: nunca v
 
 ## El contrato `<envío>.meta.json`
 
-Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archivos, en una carpeta que el watcher vigila (ver `PLAN.md`). **Si existe, manda sobre las reglas por tipo.**
+Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archivos, en su propia carpeta `~/Claude/Reportes/salida/<id>/`, la única que vigila el watcher desde la Fase 3. Los ids fijos por tipo y el texto para cada tarea están en `docs/fase-3/LEEME.md`. **Si existe, manda sobre las reglas por tipo.**
 
 | Campo | Qué es |
 |---|---|
@@ -43,8 +43,11 @@ Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archi
 | `archivos` | Obligatorio. Nombres de los archivos de la misma carpeta. `[]` para un envío de solo texto. Hasta 60. |
 | `destinos` | Opcional. Uno o varios; cada uno tiene su Reenviar y su ✓. Si falta, van los del tipo. |
 | `pie` | Opcional. El texto que se copia al reenviar. Si falta, `caption.txt` o la plantilla del tipo. |
-| `texto_extra`, `link`, `kpi` | Opcionales. |
+| `texto_extra`, `kpi` | Opcionales. |
+| `link` | Opcional. El link exacto del dashboard del corte. No va en el pie: la app agrega "🔎 Dashboard interactivo: <link>" al final del pie sugerido y el botón "Abrir dashboard". Si falta, se usa el del tipo (`worker/src/dashboards.ts`). |
 | `confirmacion` | Opcional. `true` agrega el link `/q/<token>` para Vanessa (Fase 2). |
+
+**HTML:** si la tarea genera un `.html` del reporte, va en `archivos`, después del PDF. En la app sale con "Incluir al reenviar", apagado; la bandeja nunca lo manda.
 
 **Orden de escritura:** la tarea escribe el `.meta.json` **antes** que los archivos, con el pie dentro. Así el watcher no los agrupa por reglas antes de ver el meta.
 
