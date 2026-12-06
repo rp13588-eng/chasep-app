@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { linkDe, pieConDashboard } from "./dashboards";
 import { exigirSesion } from "./auth";
 import { textoBusqueda } from "./busqueda";
 import { recalcularEstado } from "./estado";
@@ -106,12 +107,14 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
     bytes: a.bytes,
     url: `${origen}/f/${a.token_url}`,
   }));
+  const dashboard = linkDe(f.tipo, f.link);
+  const editado = f.pie_editado === 1;
   return {
     ...resumen(f, origen, Date.now()),
-    pie: f.pie,
-    pie_editado: f.pie_editado === 1,
+    pie: !editado && dashboard.enPie ? pieConDashboard(f.pie, dashboard.link) : f.pie,
+    pie_editado: editado,
     texto_extra: f.texto_extra,
-    link: f.link,
+    link: dashboard.link,
     confirmacion: f.confirmacion === 1,
     generado: f.generado,
     actualizado: f.actualizado,

@@ -159,6 +159,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
   let precargando = false;
   let confirmando = null; // destino con "¿Quitar la marca?" abierto
   const marcando = new Set(); // destinos con un PATCH en curso
+  const incluir = new Set(); // los .html elegidos con "Incluir al reenviar" (apagados al abrir la tarjeta)
   let vivo = true;
 
   const cabecera = h("header", { class: "detalle-cabecera" });
@@ -269,10 +270,20 @@ export function vistaDetalle({ id, soloLectura = false }) {
         h("span", { class: "archivo-tipo" }, extension(a.nombre))),
       h("button", { class: "boton-chico", type: "button", onclick: () => abrir(a.url) },
         icono(TRAZOS.abrir, 16), tipo === "pdf" ? "Abrir PDF" : "Abrir"));
+    if (tipo === "html") return [fila, casillaIncluir(a.nombre)];
     if (tipo !== "texto") return fila;
     const caja = h("pre", { class: "visor-texto" }, "Cargando el texto…");
     cargarTexto(a, caja);
     return [fila, caja];
+  }
+
+  /** El dashboard .html va en la tarjeta, pero solo se reenvía si se marca aquí. */
+  function casillaIncluir(nombre) {
+    const caja = h("input", {
+      type: "checkbox", checked: incluir.has(nombre),
+      onchange: () => { if (caja.checked) incluir.add(nombre); else incluir.delete(nombre); },
+    });
+    return h("label", { class: "incluir-html" }, caja, "Incluir al reenviar");
   }
 
   async function cargarTexto(a, caja) {
@@ -406,7 +417,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
 
   function tocarReenviar(destino) {
     if (soloLectura || !card) return;
-    const conPie = { ...card, pie: areaPie.value };
+    const conPie = { ...card, pie: areaPie.value, incluir };
     const accion = accionDestino();
     // Dentro del toque y sin esperar nada: Safari solo abre la hoja de compartir así.
     envioOcupado(marcando, destino, () => (accion === "compartir" ? reenviar(conPie, destino, precarga.archivos)

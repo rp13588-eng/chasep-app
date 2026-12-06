@@ -333,6 +333,17 @@ export function clasificarArchivo({ nombre = "", mime = "" } = {}) {
 }
 
 /**
+ * Lo que se reenvía: todo menos los .html, que van solo si se eligieron ("Incluir al reenviar").
+ * Sirve con la lista de la tarjeta ({ nombre, mime }) y con los `File` precargados ({ name, type }).
+ */
+export function archivosAReenviar(lista, incluidos = new Set()) {
+  return (lista ?? []).filter((a) => {
+    const nombre = a.nombre ?? a.name ?? "";
+    return clasificarArchivo({ nombre, mime: a.mime ?? a.type ?? "" }) !== "html" || incluidos.has(nombre);
+  });
+}
+
+/**
  * Visor: las imágenes en una tira y lo demás en filas, en el orden de la tarjeta.
  * La miniatura de la tarjeta acompaña al primer PDF solo si no hay imágenes: el watcher la saca
  * de la primera imagen y, si no hay, del primer PDF.

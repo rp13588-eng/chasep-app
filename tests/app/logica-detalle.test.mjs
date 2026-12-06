@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   SIN_DESTINO, nombreDestino, pieTarjeta, textoDestinos, textoRespaldo, textoFechaHora, progresoDetalle,
-  clasificarArchivo, visorArchivos, enlaceSeguro, mismoPie,
+  clasificarArchivo, visorArchivos, enlaceSeguro, mismoPie, archivosAReenviar,
 } from "../../app/js/logica.js";
 
 // 3-dic-2026 19:00 en CDMX (UTC-6)
@@ -105,4 +105,15 @@ test("textosMarca: la fila sin grupo ya reenviada dice «Reenviado» y su pregun
     etiqueta: "Reenviado a Grupo Norte, Ayer 21:43. Quitar la marca",
     pregunta: "¿Quitar la marca de Grupo Norte? Volverá a quedar por reenviar.",
   });
+});
+
+test("archivosAReenviar: los HTML solo si se eligieron; lo demás siempre, en su orden", () => {
+  const lista = [{ nombre: "a.png", mime: "image/png" }, { nombre: "d.html", mime: "text/html" }, { nombre: "b.pdf", mime: "application/pdf" }];
+  assert.deepEqual(archivosAReenviar(lista).map((a) => a.nombre), ["a.png", "b.pdf"]);
+  assert.deepEqual(archivosAReenviar(lista, new Set()).map((a) => a.nombre), ["a.png", "b.pdf"]);
+  assert.deepEqual(archivosAReenviar(lista, new Set(["d.html"])).map((a) => a.nombre), ["a.png", "d.html", "b.pdf"]);
+  // También con File (name/type), como los precargados.
+  const files = [new File(["x"], "d.html", { type: "text/html" }), new File(["x"], "b.pdf", { type: "application/pdf" })];
+  assert.deepEqual(archivosAReenviar(files).map((f) => f.name), ["b.pdf"]);
+  assert.deepEqual(archivosAReenviar(files, new Set(["d.html"])).map((f) => f.name), ["d.html", "b.pdf"]);
 });

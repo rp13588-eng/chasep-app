@@ -168,7 +168,7 @@ describe("GET /cards y GET /cards/:id", () => {
     const d = (await r.json()) as DetalleCard;
     expect(d).toMatchObject({
       id: `${m}-a`, titulo: m, estado: "por_reenviar", en_bandeja: true, nuevo: true, roja: false, kpi: "92%",
-      pie: "Pie ✓", pie_editado: false, texto_extra: "extra", link: "https://ejemplo.test/x", confirmacion: true,
+      pie: "Pie ✓\n\n🔎 Dashboard interactivo: https://ejemplo.test/x", pie_editado: false, texto_extra: "extra", link: "https://ejemplo.test/x", confirmacion: true,
       visto_en: null,
       destinos: [{ destino: "Zeta", marcado_en: null }, { destino: "Alfa", marcado_en: null }],
       archivos: { total: 2, por_tipo: { PDF: 1, PNG: 1 } },

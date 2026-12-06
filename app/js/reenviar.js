@@ -3,7 +3,7 @@
 // La app no envía nada: el usuario elige el chat en la hoja. Nunca links wa.me.
 import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { obtener } from "./sesion.js";
-import { clasificarErrorCompartir, SIN_DESTINO, textoRespaldo } from "./logica.js";
+import { archivosAReenviar, clasificarErrorCompartir, SIN_DESTINO, textoRespaldo } from "./logica.js";
 import { h, aviso } from "./ui.js";
 
 const MAX_EN_MEMORIA = 4; // tarjetas con archivos en memoria (el panel navy, el detalle abierto y las últimas vistas)
@@ -103,7 +103,8 @@ export function reenviar(card, destino, archivos) {
   const envio = claveEnvio(card.id, destino);
   if (compartiendo || marcandoEnvio.has(envio) || marcaPendiente(card.id, destino)) return null;
   const copia = copiarTexto(card.pie); // no se espera
-  const datos = archivos.length ? { files: archivos } : { text: card.pie };
+  const elegidos = archivosAReenviar(archivos, card.incluir);
+  const datos = elegidos.length ? { files: elegidos } : { text: card.pie };
   if (!navigator.canShare?.(datos)) return respaldo(card, destino, copia);
   const guarda = abrirGuarda();
   const otraViva = hojasVivas > 0; // una hoja de antes que nunca terminó (su guarda ya se soltó)
@@ -312,9 +313,10 @@ export function respaldo(card, destino, copia = null) {
   // Solo los archivos precargados de estos mismos archivos (misma clave); si no, se bajan de nuevo.
   const previa = memoria.get(card.id);
   const listos = previa?.clave === lista.map((a) => a.url).join("\n") ? previa.archivos : undefined;
-  const descargas = lista.map((a, i) => descargar(a, listos?.[i]));
-  const texto = mostrarHoja(card, destino, lista.length);
-  const avisado = copiado.then((ok) => { texto.textContent = textoRespaldo(lista.length, ok); });
+  const elegidos = new Set(archivosAReenviar(lista, card.incluir));
+  const descargas = lista.flatMap((a, i) => (elegidos.has(a) ? [descargar(a, listos?.[i])] : []));
+  const texto = mostrarHoja(card, destino, descargas.length);
+  const avisado = copiado.then((ok) => { texto.textContent = textoRespaldo(descargas.length, ok); });
   return Promise.all([avisado, ...descargas]).then(() => undefined);
 }
 

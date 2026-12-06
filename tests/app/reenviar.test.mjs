@@ -662,3 +662,37 @@ test("F2: el respaldo no usa archivos precargados de otra versión de la tarjeta
   assert.deepEqual(descargados().sort(), ["nuevo.pdf", "viejo.pdf"]);
   cerrarHojas();
 });
+
+// Fase 3: un .html va en la tarjeta, pero solo se reenvía si se eligió ("Incluir al reenviar").
+const conHtml = {
+  ...card, id: "c-html",
+  lista_archivos: [
+    { nombre: "a.pdf", mime: "application/pdf", bytes: 5, url: "http://localhost:8787/f/tok-pdf" },
+    { nombre: "dash.html", mime: "text/html", bytes: 5, url: "http://localhost:8787/f/tok-html" },
+  ],
+};
+
+test("dashboards: Reenviar comparte solo el PDF; con el HTML elegido, los dos", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  const pdf = new File(["x"], "a.pdf", { type: "application/pdf" });
+  const html = new File(["<p>"], "dash.html", { type: "text/html" });
+  await reenviar(conHtml, "Grupo Norte", [pdf, html]);
+  assert.deepEqual(llamadas.find((l) => l[0] === "share")[1], { files: [pdf] });
+
+  preparar();
+  await reenviar({ ...conHtml, incluir: new Set(["dash.html"]) }, "Grupo Norte", [pdf, html]);
+  assert.deepEqual(llamadas.find((l) => l[0] === "share")[1], { files: [pdf, html] });
+});
+
+test("dashboards: el respaldo descarga solo lo que se reenvía", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar({ puede: false });
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  await reenviar({ ...conHtml, id: "c-html-2" }, "Grupo Norte", []);
+  assert.deepEqual(descargados(), ["a.pdf"]);
+  assert.equal(textoDe(buscar(hojas()[0], "hoja-texto")),
+    "No se abrió el menú Compartir: se descarga el archivo y el pie queda copiado.");
+  cerrarHojas();
+});

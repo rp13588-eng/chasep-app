@@ -314,6 +314,11 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
 }
 .archivo-textos { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .archivo-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--navy); }
+.incluir-html {
+  display: flex; align-items: center; gap: 8px; margin: -4px 0 0 60px; min-height: 44px;
+  font-size: 13px; font-weight: 600; color: var(--plata);
+}
+.incluir-html input { width: 20px; height: 20px; margin: 0; accent-color: var(--azul); }
 .archivo-tipo { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--plata); }
 .visor-texto {
   margin: 0; max-height: 240px; overflow: auto; padding: 12px; border-radius: 14px; background: var(--fondo);
