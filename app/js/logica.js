@@ -498,3 +498,37 @@ export function textoConfirmacion(card, ahora = new Date()) {
   if (e.resultado === "ok") return `✅ Confirmado por Vanessa · ${textoFechaHora(e.en, ahora)}`;
   return `✏️ Vanessa pide corrección: ${e.comentario ?? ""}`.trim();
 }
+
+/**
+ * Qué puede hacer este equipo con los avisos: "instalar" (iPhone fuera de la pantalla de inicio),
+ * "sin_soporte", "bloqueado" (permiso negado), "activo" o "activar".
+ */
+export function estadoAvisos({ soporte, instalada, ios, permiso, suscrito }) {
+  if (ios && !instalada) return "instalar";
+  if (!soporte) return "sin_soporte";
+  if (permiso === "denied") return "bloqueado";
+  if (suscrito && permiso === "granted") return "activo";
+  return "activar";
+}
+
+export const TEXTOS_AVISOS = {
+  instalar: "Para recibir avisos, agrega la app a la pantalla de inicio (Compartir › Agregar a inicio) y ábrela desde ahí.",
+  sin_soporte: "Este navegador no puede recibir avisos.",
+  bloqueado: "Los avisos están bloqueados para esta app. Actívalos en Configuración › Notificaciones.",
+  activo: "Avisos activos en este equipo.",
+  activar: "Este equipo todavía no recibe avisos.",
+};
+
+/** Una fila de la lista de equipos: "iPhone · este equipo" o "Mac mini · último aviso hoy 6:05 pm". */
+export function textoEquipo(e, ahora = new Date()) {
+  const partes = [e.equipo];
+  if (e.este) partes.push("este equipo");
+  if (e.ultimo_ok) partes.push(`último aviso ${textoFechaHora(e.ultimo_ok, ahora)}`);
+  return partes.join(" · ");
+}
+
+/** La llave pública VAPID (base64url) como la pide pushManager.subscribe. */
+export function llaveAplicacion(base64url) {
+  const b64 = base64url.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(base64url.length / 4) * 4, "=");
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}

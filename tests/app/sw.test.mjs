@@ -65,13 +65,14 @@ class RequestSw extends Request {
 }
 
 /** Carga sw.js en un contexto aislado y devuelve sus oyentes. `globales`: lo que se quiera agregar (AbortSignal…). */
-function cargarSw(codigo, { caches, red, globales = {} }) {
+function cargarSw(codigo, { caches, red, globales = {}, propio = {} }) {
   const oyentes = {};
   const self = {
     location: new URL(`${APP}/sw.js`),
     addEventListener: (tipo, f) => { oyentes[tipo] = f; },
     skipWaiting: async () => {},
     clients: { claim: async () => {} },
+    ...propio,
   };
   const contexto = vm.createContext({
     self, caches, fetch: (...a) => red.f(...a), Request: RequestSw, Response, Headers, URL, Blob, DOMException, console,
@@ -531,4 +532,72 @@ test("sw: un /cards?vista=historial con el cuerpo tarde falla (no se guarda copi
   await new Promise((r) => setImmediate(r));
   reloj.vencer();
   await assert.rejects(p.respuesta);
+});
+
+// ---------- Avisos (Fase 2) ----------
+
+/** Lo que el SW necesita para avisar: registro con showNotification, badge y ventanas abiertas. */
+function entornoAvisos({ ventanas = [] } = {}) {
+  const r = { avisos: [], badges: [], abiertas: [], mensajes: [], enfocadas: 0 };
+  const ventana = (url) => ({
+    url, focus: async () => { r.enfocadas++; }, postMessage: (m) => r.mensajes.push(m),
+  });
+  const propio = {
+    registration: { scope: `${APP}/`, showNotification: async (titulo, op) => { r.avisos.push({ titulo, ...op }); } },
+    navigator: { setAppBadge: async (n) => { r.badges.push(n); }, clearAppBadge: async () => { r.badges.push(0); } },
+    clients: {
+      claim: async () => {},
+      matchAll: async () => ventanas.map(ventana),
+      openWindow: async (url) => { r.abiertas.push(url); },
+    },
+  };
+  return { r, propio };
+}
+
+async function despachar(oyente, evento) {
+  const pendientes = [];
+  oyente({ ...evento, waitUntil: (p) => pendientes.push(p) });
+  await Promise.all(pendientes);
+}
+
+test("sw: un push muestra el aviso con título, cuerpo y tag de la tarjeta, y pone el badge", async () => {
+  const { r, propio } = entornoAvisos();
+  const oyentes = cargarSw(publicada, { caches: crearCaches(), red: { f: async () => new Response("") }, propio });
+  const datos = { titulo: "Corte budget D", cuerpo: "92%", url: "#/tarjeta/budget-D", badge: 3, tag: "budget-D" };
+  await despachar(oyentes.push, { data: { json: () => datos } });
+  assert.equal(r.avisos.length, 1);
+  assert.equal(r.avisos[0].titulo, "Corte budget D");
+  assert.equal(r.avisos[0].body, "92%");
+  assert.equal(r.avisos[0].tag, "budget-D");
+  assert.equal(r.avisos[0].data.url, "#/tarjeta/budget-D");
+  assert.deepEqual(r.badges, [3]);
+});
+
+test("sw: un push con badge 0 quita el número del ícono; uno sin datos igual muestra un aviso", async () => {
+  const { r, propio } = entornoAvisos();
+  const oyentes = cargarSw(publicada, { caches: crearCaches(), red: { f: async () => new Response("") }, propio });
+  await despachar(oyentes.push, { data: { json: () => ({ titulo: "x", cuerpo: "", url: "#/", badge: 0, tag: "x" }) } });
+  await despachar(oyentes.push, { data: null });
+  assert.deepEqual(r.badges, [0]);
+  assert.equal(r.avisos.length, 2);
+  assert.equal(r.avisos[1].titulo, "CHASEP Reportes");
+});
+
+test("sw: al tocar el aviso, con la app abierta la enfoca y le pide abrir la tarjeta", async () => {
+  const { r, propio } = entornoAvisos({ ventanas: [`${APP}/#/bandeja`] });
+  const oyentes = cargarSw(publicada, { caches: crearCaches(), red: { f: async () => new Response("") }, propio });
+  let cerrada = false;
+  await despachar(oyentes.notificationclick, { notification: { data: { url: "#/tarjeta/a" }, close: () => { cerrada = true; } } });
+  assert.equal(cerrada, true);
+  assert.equal(r.enfocadas, 1);
+  // El objeto viene de otro contexto (vm): se compara por su JSON.
+  assert.equal(JSON.stringify(r.mensajes), JSON.stringify([{ tipo: "abrir", url: "#/tarjeta/a" }]));
+  assert.deepEqual(r.abiertas, []);
+});
+
+test("sw: al tocar el aviso, sin la app abierta abre la tarjeta en una ventana nueva", async () => {
+  const { r, propio } = entornoAvisos();
+  const oyentes = cargarSw(publicada, { caches: crearCaches(), red: { f: async () => new Response("") }, propio });
+  await despachar(oyentes.notificationclick, { notification: { data: { url: "#/tarjeta/a b" }, close: () => {} } });
+  assert.deepEqual(r.abiertas, [`${APP}/#/tarjeta/a%20b`]);
 });

@@ -1,4 +1,4 @@
-// Ajustes: por tipo (nombre, destinos, pie y aviso), horario de silencio y cerrar sesión.
+// Ajustes: por tipo (nombre, destinos, pie y aviso), horario de silencio, dispositivos y cerrar sesión.
 // Lee `GET /config` y guarda con `PUT /config`; el servidor valida y, si algo no cuadra, responde 400 con el `campo`.
 // Los tipos no se agregan ni se quitan. Sin conexión (solo lectura) se ven los valores y nada se puede cambiar.
 import { pedir, SinConexion, ErrorApi } from "./api.js";
@@ -10,6 +10,7 @@ import {
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { mensajePanel } from "./lista.js";
+import { panelDispositivos } from "./dispositivos.js";
 
 const SOLO_LECTURA = "Sin conexión: solo lectura";
 const CERRAR = ["M6 6l12 12", "M18 6L6 18"];
@@ -34,6 +35,8 @@ export function vistaAjustes({ soloLectura = false } = {}) {
     contenido);
 
   let botonGuardar = null;
+  // Se crea una vez: guarda su propio estado y la vista lo vuelve a poner en cada repintado.
+  const dispositivos = panelDispositivos({ soloLectura });
 
   async function cargar() {
     cargando = true;
@@ -241,6 +244,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       borrador.tipos.map(panelTipo),
       panelSilencio(borrador.silencio),
       h("div", { class: "barra-guardar" }, errorCampo("general"), botonGuardar),
+      dispositivos,
       sesion,
     ].flat().filter(Boolean)); // replaceChildren escribiría "null" por cada hueco
     for (const id of abiertos) if (tarjetas.has(id)) tarjetas.get(id).open = true;

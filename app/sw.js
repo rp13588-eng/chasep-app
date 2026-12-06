@@ -29,6 +29,7 @@ const ARCHIVOS_SHELL = [
   "js/bloqueo.js",
   "js/config.js",
   "js/detalle.js",
+  "js/dispositivos.js",
   "js/historial.js",
   "js/lista.js",
   "js/logica.js",
@@ -294,3 +295,46 @@ async function archivo(e, req, url) {
   });
   return r;
 }
+
+// ---------- Avisos (Fase 2) ----------
+// En iOS cada push tiene que mostrar un aviso: si el payload no se entiende, igual sale uno genérico.
+
+self.addEventListener("push", (e) => {
+  let d = null;
+  try {
+    d = e.data ? e.data.json() : null;
+  } catch {
+    d = null;
+  }
+  const titulo = d?.titulo || "CHASEP Reportes";
+  const tareas = [
+    self.registration.showNotification(titulo, {
+      body: d?.cuerpo || "",
+      tag: d?.tag || "chasep",
+      data: { url: d?.url || "#/" },
+      icon: "icons/icon-192.png",
+      badge: "icons/icon-192.png",
+    }),
+  ];
+  const nav = self.navigator;
+  if (typeof d?.badge === "number" && nav) {
+    if (d.badge > 0 && nav.setAppBadge) tareas.push(nav.setAppBadge(d.badge).catch(() => {}));
+    if (d.badge === 0 && nav.clearAppBadge) tareas.push(nav.clearAppBadge().catch(() => {}));
+  }
+  e.waitUntil(Promise.all(tareas));
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = e.notification.data?.url || "#/";
+  e.waitUntil((async () => {
+    const ventanas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (ventanas.length > 0) {
+      // La app abierta cambia de ruta sola (app.js escucha este mensaje).
+      await ventanas[0].focus();
+      ventanas[0].postMessage({ tipo: "abrir", url });
+      return;
+    }
+    await self.clients.openWindow(new URL(url, self.registration.scope).href);
+  })());
+});

@@ -139,3 +139,30 @@ test("textoConfirmacion: pendiente, confirmada y con corrección", () => {
 });
 
 import { textoFechaHora as textoFechaHoraEsperado } from "../../app/js/logica.js";
+
+// ---------- Avisos en este equipo (Fase 2) ----------
+import { estadoAvisos, textoEquipo, llaveAplicacion } from "../../app/js/logica.js";
+
+test("estadoAvisos: iPhone sin instalar pide agregarla a la pantalla de inicio", () => {
+  assert.equal(estadoAvisos({ soporte: false, instalada: false, ios: true, permiso: "default", suscrito: false }), "instalar");
+});
+
+test("estadoAvisos: sin soporte, bloqueado, activo y listo para activar", () => {
+  assert.equal(estadoAvisos({ soporte: false, instalada: true, ios: false, permiso: "default", suscrito: false }), "sin_soporte");
+  assert.equal(estadoAvisos({ soporte: true, instalada: true, ios: true, permiso: "denied", suscrito: false }), "bloqueado");
+  assert.equal(estadoAvisos({ soporte: true, instalada: true, ios: true, permiso: "granted", suscrito: true }), "activo");
+  assert.equal(estadoAvisos({ soporte: true, instalada: true, ios: true, permiso: "granted", suscrito: false }), "activar");
+  assert.equal(estadoAvisos({ soporte: true, instalada: false, ios: false, permiso: "default", suscrito: false }), "activar");
+});
+
+test("textoEquipo: nombre, marca de este equipo y último aviso", () => {
+  const ahora = new Date("2026-12-14T20:00:00-06:00");
+  assert.equal(textoEquipo({ equipo: "iPhone", este: true, ultimo_ok: null }, ahora), "iPhone · este equipo");
+  assert.match(textoEquipo({ equipo: "Mac mini", este: false, ultimo_ok: "2026-12-14T18:05:00-06:00" }, ahora), /^Mac mini · último aviso /);
+});
+
+test("llaveAplicacion: base64url de 65 bytes a Uint8Array", () => {
+  const b = new Uint8Array(65).map((_, i) => i);
+  const texto = Buffer.from(b).toString("base64url");
+  assert.deepEqual([...llaveAplicacion(texto)], [...b]);
+});

@@ -165,5 +165,10 @@ if ("serviceWorker" in navigator) {
     recargado = true;
     location.reload();
   });
+  // Al tocar un aviso con la app abierta, el service worker pide abrir la tarjeta (sw.js, notificationclick).
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    const url = e.data?.tipo === "abrir" ? e.data.url : null;
+    if (typeof url === "string" && url.startsWith("#/")) location.hash = url;
+  });
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }

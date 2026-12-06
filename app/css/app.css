@@ -461,3 +461,12 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
   .filtros-fila .campo:first-child { grid-column: auto; }
 }
 .detalle-confirmacion { color: var(--navy); font-weight: 600; }
+.panel-dispositivos { display: flex; flex-direction: column; gap: 12px; }
+.dispositivos-cuerpo { display: flex; flex-direction: column; gap: 12px; }
+.estado-activo { color: var(--verde); font-weight: 600; }
+.estado-bloqueado, .estado-instalar { color: var(--navy); }
+.lista-equipos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fila-equipo { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  border: 1px solid var(--linea); border-radius: 16px; padding: 10px 12px; }
+.fila-equipo.este { border-color: var(--azul-claro); }
+.equipo-nombre { font-size: 14px; color: var(--texto); min-width: 0; overflow-wrap: anywhere; }
