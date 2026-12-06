@@ -27,8 +27,9 @@ PWA personal de Alejandro Sepúlveda (CHASEP 13588). Todo lo que sus tareas prog
 - **Al terminar cada fase:** reportar qué hice, cómo lo probé y qué falta, en máximo 10 líneas, y luego pedir OK.
 
 ## Arquitectura
-Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del Llavero) → R2 (archivos) + D1 (tarjetas, marcas ✓ y ajustes) → Web Push → PWA en GitHub Pages que lee la API.
-- **PWA:** carpeta `app/`, publicada en https://rp13588-eng.github.io/chasep-app/. Las passkeys usan el RP ID `rp13588-eng.github.io`.
+Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del Llavero) → R2 (archivos) + D1 (tarjetas, marcas ✓ y ajustes) → Web Push → PWA en Cloudflare Pages que lee la API.
+- **PWA:** carpeta `app/`, publicada en https://chasep-app.pages.dev/ (Cloudflare Pages, proyecto `chasep-app`). Las passkeys usan el RP ID `chasep-app.pages.dev`.
+  - Se publica con `scripts/publicar-app.sh`. GitHub Pages solo sirve la página de mudanza (`mudanza/`).
 - **Worker:** carpeta `worker/`, con TypeScript y wrangler.
   - Worker `chasep-reportes`, D1 `chasep-reportes` y R2 `chasep-reportes-archivos`, en el plan gratis.
 - **Watcher:** carpeta `watcher/`, servicio launchd `com.chasep.reportes.watcher`.
@@ -68,6 +69,8 @@ cd ~/chasep-app/worker && npx vitest run
 python3 -m unittest discover -s ~/chasep-app/watcher/tests
 launchctl kickstart -k gui/$(id -u)/com.chasep.reportes.watcher
 tail -f ~/chasep-app/sync.log
+scripts/publicar-app.sh          # publica app/ (HEAD, ya en origin/main) en Cloudflare Pages
+scripts/publicar-app.sh --seco   # arma y verifica, sin desplegar
 ```
 
 ## Depurar

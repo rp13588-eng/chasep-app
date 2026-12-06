@@ -7,7 +7,7 @@
 
 **Meta:** todo lo que las tareas programadas mandaban por WhatsApp llega a una PWA en el iPhone y la Mac de Alejandro, lista para reenviar con un toque.
 
-**Arquitectura:** Mac mini (watcher con launchd) → Worker `POST /ingest` → R2 (archivos) + D1 (tarjetas, marcas y ajustes) → Web Push → PWA en GitHub Pages, que lee la API.
+**Arquitectura:** Mac mini (watcher con launchd) → Worker `POST /ingest` → R2 (archivos) + D1 (tarjetas, marcas y ajustes) → Web Push → PWA en Cloudflare Pages, que lee la API.
 
 **Stack:**
 - PWA en HTML/CSS/JS, sin build.
@@ -42,7 +42,7 @@
   - iPhone: Safari → "Agregar a pantalla de inicio".
   - Mac: Safari → "Agregar al Dock".
   - Avisos en los dos.
-- **Hosting:** GitHub Pages, repo público `rp13588-eng/chasep-app`.
+- **Hosting:** Cloudflare Pages (`chasep-app.pages.dev`), publicado con `scripts/publicar-app.sh`; el repo sigue público en GitHub (`rp13588-eng/chasep-app`).
 - **Cloudflare gratis:**
   - 1 Worker: API, Web Push, página de Vanessa y cron.
   - D1: índice, ajustes y suscripciones.
@@ -83,9 +83,10 @@
 8. **Carpeta del proyecto:** `~/chasep-app` guarda el repo, el `sync.log` y el estado del watcher.
    - `~/Claude` queda 100 % de solo lectura.
    - Esto reemplaza el "salvo ~/Claude/chasep-app" del encargo.
+9. **Origen propio para la app (5-dic-2026):** la app pasa de GitHub Pages a Cloudflare Pages (`https://chasep-app.pages.dev`), porque `rp13588-eng.github.io` lo comparten otras páginas, que podrían pedir la passkey o tocar las copias de la app. GitHub Pages solo sirve una página de mudanza (`mudanza/`).
 
 ### Técnicas (mías; Alejandro puede corregirlas)
-- **PWA:** sin paso de build (HTML, CSS y módulos JS). GitHub Actions publica `app/` en GitHub Pages.
+- **PWA:** sin paso de build (HTML, CSS y módulos JS). `scripts/publicar-app.sh` publica `app/` en Cloudflare Pages.
 - **Worker:** en TypeScript con wrangler. Pruebas con Vitest en el entorno de Workers; passkeys con `@simplewebauthn/server`.
 - **Watcher:** un proceso de Python que revisa cada 15 s (launchd con KeepAlive), solo con la librería estándar. Guarda su estado en SQLite, en `~/chasep-app/estado/`.
 - **Carpetas de trabajo** (Bootcamp, Icebreakers, Smartick, Budget-CHASEP, hycite_corte, Mentors-Room): solo entra lo que coincide con un tipo. "Otros" aplica solo a las carpetas de salida.
