@@ -1,20 +1,26 @@
 #!/bin/bash
 # Publica app/ (tal como está en HEAD) en Cloudflare Pages, proyecto chasep-app.
-# Uso: scripts/publicar-app.sh [--seco]   (--seco: arma y verifica, pero no despliega)
+# Uso: scripts/publicar-app.sh [--seco] [--commit <sha>]
+#   --seco: arma y verifica, pero no despliega.
+#   --commit <sha>: publica ese commit (ya en origin/main) en vez de HEAD; lo usa scripts/regresar.sh.
 set -euo pipefail
 
 SECO=0
-case "${1:-}" in
-  "") ;;
-  --seco) SECO=1 ;;
-  *) echo "Uso: scripts/publicar-app.sh [--seco]" >&2; exit 2 ;;
-esac
+OBJETIVO="HEAD"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --seco) SECO=1 ;;
+    --commit) [ $# -ge 2 ] || { echo "--commit necesita un SHA" >&2; exit 2; }; OBJETIVO="$2"; shift ;;
+    *) echo "Uso: scripts/publicar-app.sh [--seco] [--commit <sha>]" >&2; exit 2 ;;
+  esac
+  shift
+done
 
 raiz="$(git rev-parse --show-toplevel)"
 cd "$raiz"
 
 # Solo se publica lo que está en el repo: un cambio suelto en app/ no debe llegar a producción sin commit.
-if [ -n "$(git status --porcelain -- app)" ]; then
+if [ "$OBJETIVO" = "HEAD" ] && [ -n "$(git status --porcelain -- app)" ]; then
   echo "app/ tiene cambios sin commit o archivos sin seguimiento. Haz commit (o descártalos) y vuelve a correr." >&2
   git status --short -- app >&2
   exit 1
@@ -22,12 +28,12 @@ fi
 
 # El SHA que se publica debe estar ya en GitHub: así Pages y el repo nunca se desfasan.
 git fetch -q origin main
-# HEAD se resuelve una sola vez: si otra sesión hace un commit a medias, todo lo de abajo habla del mismo SHA.
-completo="$(git rev-parse HEAD)"
+# Se resuelve una sola vez: si otra sesión hace un commit a medias, todo lo de abajo habla del mismo SHA.
+completo="$(git rev-parse --verify "${OBJETIVO}^{commit}")"
 corto="$(git rev-parse --short=7 "$completo")"
 asunto="$(git log -1 --format=%s "$completo")"
 if ! git merge-base --is-ancestor "$completo" origin/main; then
-  echo "HEAD todavía no está en origin/main. Haz push antes de publicar." >&2
+  echo "${OBJETIVO} todavía no está en origin/main. Haz push antes de publicar." >&2
   exit 1
 fi
 

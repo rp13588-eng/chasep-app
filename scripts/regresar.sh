@@ -1,0 +1,38 @@
+#!/bin/bash
+# Regresa producción a la versión anterior en un minuto: el Worker a una versión ya desplegada y la app a un
+# commit ya publicado. No toca D1: una migración aplicada no se deshace (por eso cada migración solo agrega).
+# Uso: scripts/regresar.sh [--worker <version-id>] [--app <commit>]
+# Antes de cada publicación, `scripts/regresar.sh --anotar` deja en estado/regreso.txt el comando exacto.
+set -euo pipefail
+raiz="$(git rev-parse --show-toplevel)"
+cd "$raiz"
+wrangler="$raiz/worker/node_modules/.bin/wrangler"
+
+if [ "${1:-}" = "--anotar" ]; then
+  version="$(cd worker && "$wrangler" deployments status 2>/dev/null | grep -Eo '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)"
+  app="$(curl -fsS --max-time 10 -H 'Cache-Control: no-cache' "https://chasep-app.pages.dev/sw.js?v=$(date +%s)" | grep -Eo 'const VERSION = "[0-9a-f]{7}"' | grep -Eo '[0-9a-f]{7}')"
+  [ -n "$version" ] && [ -n "$app" ] || { echo "No pude leer la versión actual del Worker o de la app." >&2; exit 1; }
+  mkdir -p estado
+  linea="scripts/regresar.sh --worker $version --app $app"
+  printf '%s  # anotado %s\n' "$linea" "$(date '+%Y-%m-%d %H:%M')" > estado/regreso.txt
+  echo "Para regresar a lo que hay hoy en producción: $linea"
+  exit 0
+fi
+
+worker=""; app=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --worker) worker="$2"; shift ;;
+    --app) app="$2"; shift ;;
+    *) echo "Uso: scripts/regresar.sh [--anotar] | [--worker <version-id>] [--app <commit>]" >&2; exit 2 ;;
+  esac
+  shift
+done
+[ -n "$worker$app" ] || { echo "Nada que regresar. Mira estado/regreso.txt." >&2; exit 2; }
+
+if [ -n "$worker" ]; then
+  (cd worker && "$wrangler" rollback "$worker" --message "regreso manual" --yes)
+fi
+if [ -n "$app" ]; then
+  scripts/publicar-app.sh --commit "$app"
+fi
