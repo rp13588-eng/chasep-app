@@ -24,6 +24,7 @@
   --azul-etiqueta-texto: #1846C7;
   --verde: #157A52;
   --rojo: #D63B3B;
+  --ambar: #B7791F; /* el amarillo del semáforo: ámbar apagado, nunca dorado */
   --linea: #D9DFE8;
   --radio: 24px;
   --fuente-titulo: Outfit, system-ui, sans-serif;
@@ -482,3 +483,56 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
 .pie-vanessa { margin-top: 12px; display: grid; gap: 8px; }
 .pie-vanessa p { margin: 0; }
 .pie-vanessa-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Estado: una fila por tipo con su semáforo. El color nunca va solo: el texto de al lado dice lo mismo. */
+.estado-contenido { display: flex; flex-direction: column; gap: 12px; }
+.estado-resumen { margin: 0; padding: 0 4px; font-family: var(--fuente-titulo); font-weight: 600; font-size: 17px; line-height: 1.25; color: var(--navy); }
+.estado-lista { margin: 0; padding: 4px 0; list-style: none; overflow: hidden; }
+.estado-item { display: flex; }
+.estado-item + .estado-item { border-top: 1px solid var(--fondo); }
+.fila-estado { position: relative; flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; color: var(--texto); text-decoration: none; }
+/* La flecha va arriba, junto al nombre: los renglones de abajo usan todo el ancho. */
+.fila-estado > svg { position: absolute; top: 14px; right: 12px; color: var(--plata); }
+.estado-rojo .fila-estado { box-shadow: inset 4px 0 0 var(--rojo); }
+.semaforo { flex-shrink: 0; width: 12px; height: 12px; margin-top: 5px; border-radius: 6px; }
+.semaforo-verde { background: var(--verde); }
+.semaforo-amarillo { background: var(--ambar); }
+.semaforo-rojo { background: var(--rojo); }
+.semaforo-gris { border: 2px solid var(--plata-claro); }
+.estado-textos { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.estado-nombre { padding-right: 20px; font-family: var(--fuente-titulo); font-weight: 600; font-size: 17px; line-height: 1.25; color: var(--navy); overflow-wrap: anywhere; }
+.estado-texto { font-size: 14px; line-height: 1.35; color: var(--plata); overflow-wrap: anywhere; }
+.estado-verde .estado-texto { color: var(--verde); font-weight: 600; }
+.estado-amarillo .estado-texto { color: var(--navy); font-weight: 700; }
+.estado-rojo .estado-texto { color: var(--rojo); font-weight: 700; }
+.estado-linea { font-size: 13px; line-height: 1.4; color: var(--plata); overflow-wrap: anywhere; }
+.estado-ultima { color: var(--azul); font-weight: 600; }
+.junto { display: inline-block; }
+
+/* Ajustes › Horarios: una fila plegable por tipo dentro del mismo panel */
+.panel-horarios { display: flex; flex-direction: column; gap: 8px; padding: 16px 0 0; }
+.horarios-cabecera { display: flex; flex-direction: column; gap: 6px; padding: 0 16px; }
+.horarios-mensaje { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 0 16px 16px; }
+.horario-tipo { border-top: 1px solid var(--fondo); }
+.horario-tipo[open] .tipo-resumen::after { transform: rotate(-135deg); }
+.horario-campos { display: flex; flex-direction: column; gap: 16px; }
+.horario-campos:empty { display: none; }
+.horarios-guardar { padding: 12px 16px 16px; border-top: 1px solid var(--fondo); }
+.dias-semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.dia {
+  height: 44px; padding: 0; border: 1px solid var(--linea); border-radius: 12px;
+  background: #FFFFFF; color: var(--plata); font-size: 14px; font-weight: 700;
+}
+.dia[aria-pressed="true"] { border-color: var(--azul); background: var(--azul); color: #FFFFFF; }
+.dia:disabled { opacity: 0.55; cursor: default; }
+.dia:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
+.dias-semana.invalido .dia:not([aria-pressed="true"]) { border-color: var(--rojo); }
+.entrada[aria-invalid="true"] { border-color: var(--rojo); }
+
+@media (min-width: 1024px) {
+  /* En la Mac, Estado va en dos columnas: los 18 tipos caben sin tanto scroll. */
+  #principal:has(> .estado) { max-width: 960px; padding-left: 24px; padding-right: 24px; }
+  .estado-lista { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .estado-item:nth-child(-n+2) { border-top: 0; }
+  .estado-item:nth-child(odd) { border-right: 1px solid var(--fondo); }
+}

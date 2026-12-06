@@ -207,6 +207,28 @@ test("sw: sin red, la API usa la copia guardada", async () => {
   assert.deepEqual(await (await sinRed.respuesta).json(), { n: 1 });
 });
 
+test("sw: /estado va primero a la red y deja copia: sin red, la pantalla Estado sale de ahí", async () => {
+  const { caches, puts } = crearCaches();
+  const red = { f: async () => new Response(JSON.stringify({ ahora: "2026-12-07T03:45:00Z", filas: [{ tipo: "budget" }] }), { status: 200 }) };
+  const oyentes = cargarSw(publicada, { caches, red });
+  const primera = pedirAlSw(oyentes, new Request(`${API}/estado`));
+  assert.equal((await (await primera.respuesta).json()).filas.length, 1);
+  await primera.terminar();
+  assert.deepEqual(puts, [{ cache: "api-v1", url: `${API}/estado` }]);
+  // Con red, lo nuevo; sin red, la copia más reciente.
+  red.f = async () => new Response(JSON.stringify({ ahora: "2026-12-07T03:46:00Z", filas: [] }), { status: 200 });
+  const segunda = pedirAlSw(oyentes, new Request(`${API}/estado`));
+  assert.equal((await (await segunda.respuesta).json()).ahora, "2026-12-07T03:46:00Z");
+  await segunda.terminar();
+  red.f = async () => { throw new TypeError("Failed to fetch"); };
+  const sinRed = pedirAlSw(oyentes, new Request(`${API}/estado`));
+  assert.equal((await (await sinRed.respuesta).json()).ahora, "2026-12-07T03:46:00Z");
+  // Guardar los horarios no pasa por el service worker: un PUT nunca se contesta con una copia.
+  assert.equal(pedirAlSw(oyentes, new Request(`${API}/horarios`, { method: "PUT", body: "{}" })).respuesta, null);
+  // Una ruta parecida no entra en la red primero.
+  assert.equal(pedirAlSw(oyentes, new Request(`${API}/estado/otra`)).respuesta, null);
+});
+
 test("sw: el tamaño de una imagen sale de Content-Length, sin leer el cuerpo", async () => {
   const { caches, puts } = crearCaches();
   let leido = false;

@@ -1,12 +1,13 @@
-// Ajustes: por tipo (nombre, destinos, pie y aviso), horario de silencio, dispositivos y cerrar sesión.
+// Ajustes: por tipo (nombre, destinos, pie y aviso), horario de silencio, horarios, dispositivos y cerrar sesión.
 // Lee `GET /config` y guarda con `PUT /config`; el servidor valida y, si algo no cuadra, responde 400 con el `campo`.
+// Los horarios van aparte: se leen de `GET /estado` y se guardan con `PUT /horarios` (panelHorarios).
 // Los tipos no se agregan ni se quitan. Sin conexión (solo lectura) se ven los valores y nada se puede cambiar.
 import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { cerrar, marcarSalidaManual } from "./sesion.js";
 import { ir } from "./rutas.js";
 import {
   agregarDestino, quitarDestino, cuerpoConfig, hayCambiosConfig, ubicarErrorConfig, textoErrorCarga, textoErrorConfig, salirDeSesion, VARIABLES_PIE, MAX_DESTINO,
-  MAX_NOMBRE_TIPO,
+  MAX_NOMBRE_TIPO, borradorHorario, leerBorradorHorario, ubicarErrorHorarios, textoHorario,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { mensajePanel } from "./lista.js";
@@ -14,6 +15,253 @@ import { panelDispositivos } from "./dispositivos.js";
 
 const SOLO_LECTURA = "Sin conexión: solo lectura";
 const CERRAR = ["M6 6l12 12", "M18 6L6 18"];
+// Los botones de los días van de domingo (0) a sábado (6), como los guarda el Worker.
+const DIAS = [["D", "Domingo"], ["L", "Lunes"], ["M", "Martes"], ["X", "Miércoles"], ["J", "Jueves"], ["V", "Viernes"], ["S", "Sábado"]];
+
+function interruptor(texto, activo, alCambiar, desactivado) {
+  const caja = h("input", { class: "interruptor", type: "checkbox", role: "switch", checked: activo, disabled: desactivado,
+    onchange: () => alCambiar(caja.checked) });
+  return h("label", { class: "fila-interruptor" }, h("span", {}, texto), caja);
+}
+
+/** Lo que dice la fila cerrada de un tipo: "Dom y mié · 17:05", "Sin horario" u "Horario incompleto". */
+function resumenBorrador(b) {
+  const r = leerBorradorHorario(b);
+  if (r.error) return "Horario incompleto";
+  if (!r.horario) return "Sin horario";
+  return `${textoHorario(r.horario)}${r.horario.vigilar ? "" : " · sin vigilar"}`;
+}
+
+/**
+ * Ajustes › Horarios: cuándo se espera cada tipo; es lo que vigila la pantalla Estado. Lee los horarios de
+ * `GET /estado` y guarda la lista completa con `PUT /horarios` (un tipo que no va en la lista queda sin horario).
+ * Como Dispositivos, el panel se crea una vez y guarda su propio estado: si no carga, el resto de Ajustes sigue igual.
+ */
+function panelHorarios({ soloLectura = false } = {}) {
+  let tipos = null; // [{ tipo, nombre }] en el orden de la config; null = todavía no cargan
+  let guardados = new Map(); // tipo → Horario del servidor
+  let borradores = []; // uno por tipo, en el mismo orden (logica.js: borradorHorario)
+  let error = null; // error al cargar
+  let guardando = false;
+  let errores = new Map(); // "budget.horas" | "budget.general" | "general" → { nodo, marcar }
+  let tarjetas = new Map(); // tipo → <details>
+  let botonGuardar = null;
+
+  const cuerpo = h("div", { class: "horarios-cuerpo" });
+  const panel = h("section", { class: "panel panel-horarios", "aria-label": "Horarios" },
+    h("div", { class: "horarios-cabecera" },
+      h("h2", { class: "seccion-titulo" }, "Horarios"),
+      h("p", { class: "texto-suave" }, "A qué hora se espera cada reporte (hora de CDMX). Con Vigilar encendido, si pasan 30 min y no llega, te aviso.")),
+    cuerpo);
+
+  function tomar(lista, horarios) {
+    tipos = lista;
+    guardados = new Map(horarios.map((x) => [x.tipo, x]));
+    borradores = lista.map((t) => borradorHorario(t.tipo, guardados.get(t.tipo) ?? null));
+  }
+
+  async function cargar() {
+    tipos = null;
+    error = null;
+    pintar();
+    try {
+      const r = await pedir("/estado");
+      if (!Array.isArray(r?.filas)) throw new Error("respuesta sin filas");
+      tomar(r.filas.map((f) => ({ tipo: f.tipo, nombre: f.nombre })), r.filas.map((f) => f.horario).filter(Boolean));
+    } catch (err) {
+      error = err;
+    }
+    pintar();
+  }
+
+  // --- Errores por campo ---
+
+  /** `marcar(malo)` pinta el campo: aria-invalid en un texto, la clase en los botones de los días. */
+  function errorCampo(clave, marcar = null) {
+    const nodo = h("p", { class: "mensaje-error", role: "alert", hidden: true });
+    errores.set(clave, { nodo, marcar });
+    return nodo;
+  }
+
+  function ponerError(clave, texto) {
+    const e = errores.get(clave);
+    if (!e) return;
+    e.nodo.textContent = texto ?? "";
+    e.nodo.hidden = !texto;
+    e.marcar?.(Boolean(texto));
+  }
+
+  function limpiarErrores() {
+    for (const clave of errores.keys()) ponerError(clave, "");
+  }
+
+  /** Pone el error junto a su campo y abre su tipo; lo que no se ubica va al tipo o junto a "Guardar". → su nodo */
+  function mostrarError(tipo, campo, texto) {
+    let clave = tipo ? `${tipo}.${campo}` : "general";
+    if (!errores.has(clave)) clave = tipo && errores.has(`${tipo}.general`) ? `${tipo}.general` : "general";
+    ponerError(clave, texto);
+    if (tipo && tarjetas.has(tipo)) tarjetas.get(tipo).open = true;
+    return errores.get(clave)?.nodo;
+  }
+
+  const mostrar = (nodo) => nodo?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+
+  // --- Estado de "Guardar" ---
+
+  // Se compara lo que saldría en el PUT: un campo a medias cuenta como cambio, para que "Guardar" diga qué falta.
+  const igualQueGuardado = (b) =>
+    JSON.stringify(leerBorradorHorario(b)) === JSON.stringify(leerBorradorHorario(borradorHorario(b.tipo, guardados.get(b.tipo) ?? null)));
+  const sucio = () => borradores.some((b) => !igualQueGuardado(b));
+
+  function actualizarGuardar() {
+    if (!botonGuardar) return;
+    botonGuardar.disabled = soloLectura || guardando || !sucio();
+    botonGuardar.textContent = guardando ? "Guardando…" : sucio() ? "Guardar horarios" : "Guardado";
+  }
+
+  async function guardar() {
+    if (soloLectura || guardando || !sucio()) return;
+    limpiarErrores();
+    // Primero se valida aquí: se marcan todos los campos que faltan y no sale nada.
+    const lista = [];
+    let primero = null;
+    for (const b of borradores) {
+      const r = leerBorradorHorario(b);
+      if (r.error) {
+        const nodo = mostrarError(b.tipo, r.campo, r.error);
+        primero ??= nodo;
+      } else if (r.horario) lista.push(r.horario);
+    }
+    if (primero) return mostrar(primero);
+    guardando = true;
+    actualizarGuardar();
+    try {
+      const r = await pedir("/horarios", { metodo: "PUT", cuerpo: { tipos: lista } });
+      tomar(tipos, Array.isArray(r?.tipos) ? r.tipos : lista);
+      aviso("Horarios guardados");
+      guardando = false;
+      return pintar();
+    } catch (err) {
+      if (err instanceof ErrorApi && err.estado === 400) {
+        const lugar = ubicarErrorHorarios(err.cuerpo?.campo);
+        mostrar(mostrarError(lugar.tipo, lugar.campo, textoErrorConfig(err.cuerpo?.error)));
+      } else if (err instanceof SinConexion) ponerError("general", "Sin conexión: no se guardó. Tus cambios siguen aquí.");
+      else if (err instanceof ErrorApi && err.estado === 401) { /* pedir ya bloqueó la app */ } else ponerError("general", "No se pudo guardar. Intenta de nuevo.");
+    }
+    guardando = false;
+    actualizarGuardar();
+  }
+
+  // --- Piezas ---
+
+  function filaTipo(b, nombre) {
+    const sub = h("span", { class: "tipo-sub" }, resumenBorrador(b));
+    const campos = h("div", { class: "horario-campos" });
+
+    /** Un campo cambió: se quita su error, y el resumen y "Guardar" se ponen al día. */
+    function alEditar(campo) {
+      ponerError(`${b.tipo}.${campo}`, "");
+      ponerError(`${b.tipo}.general`, "");
+      ponerError("general", "");
+      sub.textContent = resumenBorrador(b);
+      actualizarGuardar();
+    }
+
+    function botonesSemana() {
+      const grupo = h("div", { class: "dias-semana", role: "group", "aria-label": `Días de ${nombre}` },
+        DIAS.map(([letra, dia], n) => {
+          const boton = h("button", {
+            class: "dia", type: "button", "aria-pressed": String(b.diasSemana.includes(n)), "aria-label": dia, title: dia, disabled: soloLectura,
+            onclick: () => {
+              const puesto = b.diasSemana.includes(n);
+              b.diasSemana = puesto ? b.diasSemana.filter((x) => x !== n) : [...b.diasSemana, n];
+              boton.setAttribute("aria-pressed", String(!puesto));
+              alEditar("dias");
+            },
+          }, letra);
+          return boton;
+        }));
+      return h("div", { class: "campo-bloque" },
+        h("span", { class: "campo-titulo" }, "Días"),
+        grupo,
+        errorCampo(`${b.tipo}.dias`, (malo) => { grupo.className = malo ? "dias-semana invalido" : "dias-semana"; }));
+    }
+
+    function campoTexto({ campo, titulo, valor, ejemplo, ayuda, etiqueta, alCambiar }) {
+      const entrada = h("input", {
+        class: "entrada", type: "text", value: valor, placeholder: ejemplo, "aria-label": etiqueta, maxlength: 80,
+        autocomplete: "off", autocapitalize: "none", spellcheck: "false", disabled: soloLectura,
+        oninput: () => { alCambiar(entrada.value); alEditar(campo); },
+      });
+      return h("div", { class: "campo-bloque" },
+        h("span", { class: "campo-titulo" }, titulo),
+        entrada,
+        h("p", { class: "texto-suave" }, ayuda),
+        errorCampo(`${b.tipo}.${campo}`, (malo) => entrada.setAttribute("aria-invalid", String(malo))));
+    }
+
+    /** Vigilar, días y horas: solo si el tipo tiene horario. */
+    function dibujarCampos() {
+      errores.delete(`${b.tipo}.dias`);
+      errores.delete(`${b.tipo}.horas`);
+      if (!b.cada) return campos.replaceChildren();
+      campos.replaceChildren(
+        interruptor("Vigilar", b.vigilar, (v) => { b.vigilar = v; alEditar("vigilar"); }, soloLectura),
+        b.cada === "semana"
+          ? botonesSemana()
+          : campoTexto({
+            campo: "dias", titulo: "Días del mes", valor: b.diasMes, ejemplo: "1, 10, 20, penúltimo", etiqueta: `Días del mes de ${nombre}`,
+            ayuda: "Del 1 al 31, «último» o «penúltimo», separados por comas.", alCambiar: (v) => { b.diasMes = v; },
+          }),
+        campoTexto({
+          campo: "horas", titulo: "Horas", valor: b.horas, ejemplo: "11:25, 19:25", etiqueta: `Horas de ${nombre}`,
+          ayuda: "De 1 a 4 horas, separadas por comas.", alCambiar: (v) => { b.horas = v; },
+        }));
+    }
+
+    const selector = h("select", {
+      class: "entrada", "aria-label": `Horario de ${nombre}`, disabled: soloLectura,
+      onchange: () => { b.cada = selector.value; dibujarCampos(); alEditar("cada"); },
+    },
+      h("option", { value: "" }, "Sin horario"),
+      h("option", { value: "semana" }, "Cada semana"),
+      h("option", { value: "mes" }, "Cada mes"));
+    selector.value = b.cada;
+    dibujarCampos();
+    const detalle = h("details", { class: "horario-tipo", "data-tipo": b.tipo },
+      h("summary", { class: "tipo-resumen" }, h("span", { class: "tipo-nombre" }, nombre), sub),
+      h("div", { class: "tipo-cuerpo" },
+        h("label", { class: "campo" }, "Se espera", selector),
+        campos,
+        errorCampo(`${b.tipo}.general`)));
+    tarjetas.set(b.tipo, detalle);
+    return detalle;
+  }
+
+  function pintar() {
+    // Al repintar (tras guardar) los tipos que se veían abiertos siguen abiertos.
+    const abiertos = new Set([...tarjetas].filter(([, d]) => d.open).map(([id]) => id));
+    errores = new Map();
+    tarjetas = new Map();
+    botonGuardar = null;
+    if (!tipos) {
+      if (!error) return cuerpo.replaceChildren(h("p", { class: "texto-suave horarios-mensaje" }, "Cargando…"));
+      return cuerpo.replaceChildren(h("div", { class: "horarios-mensaje" },
+        h("p", { class: "texto-suave" }, textoErrorCarga("los horarios", error instanceof SinConexion)),
+        h("button", { class: "boton boton-claro", type: "button", onclick: cargar }, "Reintentar")));
+    }
+    botonGuardar = h("button", { class: "boton", type: "button", onclick: guardar });
+    cuerpo.replaceChildren(
+      ...tipos.map((t, i) => filaTipo(borradores[i], t.nombre)),
+      h("div", { class: "barra-guardar horarios-guardar" }, errorCampo("general"), botonGuardar));
+    for (const id of abiertos) if (tarjetas.has(id)) tarjetas.get(id).open = true;
+    if (soloLectura) botonGuardar.title = SOLO_LECTURA;
+    actualizarGuardar();
+  }
+
+  cargar();
+  return panel;
+}
 
 /** ctx: { soloLectura } — sin sesión del Worker no hay con qué guardar: los campos y "Guardar" quedan desactivados. */
 export function vistaAjustes({ soloLectura = false } = {}) {
@@ -37,6 +285,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
   let botonGuardar = null;
   // Se crea una vez: guarda su propio estado y la vista lo vuelve a poner en cada repintado.
   const dispositivos = panelDispositivos({ soloLectura });
+  const horarios = panelHorarios({ soloLectura });
 
   async function cargar() {
     cargando = true;
@@ -144,12 +393,6 @@ export function vistaAjustes({ soloLectura = false } = {}) {
 
   // --- Piezas ---
 
-  function interruptor(texto, activo, alCambiar) {
-    const caja = h("input", { class: "interruptor", type: "checkbox", role: "switch", checked: activo, disabled: soloLectura,
-      onchange: () => alCambiar(caja.checked) });
-    return h("label", { class: "fila-interruptor" }, h("span", {}, texto), caja);
-  }
-
   function chipsDestinos(tipo, clave) {
     const lista = h("div", { class: "chips-destino" });
     const nuevo = h("input", {
@@ -202,7 +445,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
           pie,
           h("p", { class: "ayuda-pie" }, "Variables: ", VARIABLES_PIE.map((v) => h("code", { class: "variable" }, v))),
           errorCampo(`${tipo.id}.pie`)),
-        interruptor("Avisarme cuando llegue", tipo.aviso, (v) => { tipo.aviso = v; alEditar(`${tipo.id}.aviso`); }),
+        interruptor("Avisarme cuando llegue", tipo.aviso, (v) => { tipo.aviso = v; alEditar(`${tipo.id}.aviso`); }, soloLectura),
         errorCampo(`${tipo.id}.aviso`),
         errorCampo(`${tipo.id}.general`)));
     tarjetas.set(tipo.id, detalle);
@@ -216,7 +459,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       oninput: () => { s.fin = fin.value; alEditar("silencio"); } });
     return h("section", { class: "panel panel-silencio", "aria-label": "Horario de silencio" },
       h("h2", { class: "seccion-titulo" }, "Horario de silencio"),
-      interruptor("No avisar en este horario", s.activo, (v) => { s.activo = v; alEditar("silencio"); }),
+      interruptor("No avisar en este horario", s.activo, (v) => { s.activo = v; alEditar("silencio"); }, soloLectura),
       h("div", { class: "filas-hora" },
         h("label", { class: "campo" }, "Desde", inicio),
         h("label", { class: "campo" }, "Hasta", fin)),
@@ -244,6 +487,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       borrador.tipos.map(panelTipo),
       panelSilencio(borrador.silencio),
       h("div", { class: "barra-guardar" }, errorCampo("general"), botonGuardar),
+      horarios,
       dispositivos,
       sesion,
     ].flat().filter(Boolean)); // replaceChildren escribiría "null" por cada hueco

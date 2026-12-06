@@ -30,6 +30,7 @@ const ARCHIVOS_SHELL = [
   "js/config.js",
   "js/detalle.js",
   "js/dispositivos.js",
+  "js/estado.js",
   "js/historial.js",
   "js/lista.js",
   "js/logica.js",
@@ -117,7 +118,7 @@ self.addEventListener("fetch", (e) => {
     // La tarjeta que devuelve un PATCH (pie, marca, visto) pasa a ser la copia sin conexión.
     if (req.method === "PATCH" && DETALLE.test(url.pathname)) e.respondWith(patchTarjeta(e, req, url));
     else if (req.method !== "GET") return;
-    else if (/^\/(cards(\/[^/]+)?|config)$/.test(url.pathname)) e.respondWith(redPrimero(e, req, url));
+    else if (/^\/(cards(\/[^/]+)?|config|estado)$/.test(url.pathname)) e.respondWith(redPrimero(e, req, url));
     else if (url.pathname.startsWith("/f/")) e.respondWith(archivo(e, req, url));
     return;
   }
@@ -216,7 +217,7 @@ function guardarApi(e, k, r, n) {
 }
 
 /**
- * ¿Se guarda copia de esta respuesta? La primera página de la bandeja por filtro, los detalles y la config.
+ * ¿Se guarda copia de esta respuesta? La primera página de la bandeja por filtro, los detalles, la config y el estado.
  * El Historial, las búsquedas (`q`) y las páginas siguientes (`cursor`) no: cada una sería otra entrada y
  * api-v1 crecería sin tope.
  */

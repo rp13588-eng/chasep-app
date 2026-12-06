@@ -566,3 +566,191 @@ export function conLimite(promesa, ms) {
   const limite = new Promise((_, rechazar) => { reloj = setTimeout(() => rechazar(new Error("Tardó demasiado")), ms); });
   return Promise.race([promesa, limite]).finally(() => clearTimeout(reloj));
 }
+
+// --- Estado y Horarios ---
+
+const DIAS_CORTOS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+const ORDEN_SEMAFORO = { rojo: 0, amarillo: 1, verde: 2, gris: 3 };
+
+const mayuscula = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
+/** ["a", "b", "c"] -> "a, b y c" */
+const enLista = (partes) => (partes.length > 1 ? `${partes.slice(0, -1).join(", ")} y ${partes.at(-1)}` : partes[0] ?? "");
+/** "09:28" -> "9:28" */
+const sinCero = (hora) => String(hora).replace(/^0(?=\d)/, "");
+const horaCorta = (d) => sinCero(fmtHora.format(d));
+/** "las 17:05" | "la 1:05" */
+const conArticulo = (hora) => `${hora.startsWith("1:") ? "la" : "las"} ${hora}`;
+const unicos = (lista) => [...new Set(lista)];
+
+/** Días del mes en orden: los números, luego penúltimo (−2) y último (−1). */
+const ordenarDiasMes = (dias) => unicos(dias).sort((a, b) => (a > 0 ? a : 100 + a) - (b > 0 ? b : 100 + b));
+const nombreDiaMes = (n) => (n === -1 ? "último" : n === -2 ? "penúltimo" : String(n));
+
+function textoDiasSemana(dias) {
+  const d = unicos(dias).filter((n) => n >= 0 && n <= 6).sort((a, b) => a - b);
+  if (d.length === 7) return "Todos los días";
+  const partes = [];
+  for (let i = 0; i < d.length;) {
+    let j = i;
+    while (d[j + 1] === d[j] + 1) j++;
+    // Tres o más días seguidos se leen como rango: "lun a sáb".
+    if (j - i >= 2) partes.push(`${DIAS_CORTOS[d[i]]} a ${DIAS_CORTOS[d[j]]}`);
+    else for (let k = i; k <= j; k++) partes.push(DIAS_CORTOS[d[k]]);
+    i = j + 1;
+  }
+  return mayuscula(enLista(partes));
+}
+
+function textoDiasDelMes(dias) {
+  const d = ordenarDiasMes(dias);
+  const numeros = d.filter((n) => n > 0);
+  const finales = d.filter((n) => n < 0).map(nombreDiaMes);
+  if (!numeros.length) return finales.length ? mayuscula(`${enLista(finales)} día`) : "";
+  return `${numeros.length > 1 ? "Días" : "Día"} ${enLista([...numeros.map(String), ...finales])}`;
+}
+
+/** "Dom y mié · 17:05" | "Lun a sáb · 11:25 y 19:25" | "Todos los días · 21:39" | "Día 14 y penúltimo · 16:56" */
+export function textoHorario(h) {
+  if (!h) return "";
+  const dias = h.cada === "mes" ? textoDiasDelMes(h.dias ?? []) : textoDiasSemana(h.dias ?? []);
+  return [dias, enLista((h.horas ?? []).map(sinCero))].filter(Boolean).join(" · ");
+}
+
+/** "" si es hoy | "lun" (hace menos de una semana) | "20 nov" */
+function diaSiNoEsHoy(d, ahora) {
+  const dif = diasEntre(diaCDMX(d), diaCDMX(ahora));
+  if (dif === 0) return "";
+  return dif > 0 && dif < 7 ? limpiar(fmtSemana.format(d)) : fechaCorta(d);
+}
+
+/**
+ * El texto que acompaña al punto del semáforo de una fila de `GET /estado` (el color lo calcula el Worker).
+ * Las horas, en CDMX; si la llegada o la corrida esperada no son de hoy, con su día: "el lun a las 9:28".
+ */
+export function textoSemaforo(fila, ahora = Date.now()) {
+  const color = fila.semaforo;
+  const cuando = (iso) => {
+    const d = new Date(iso);
+    return { dia: diaSiNoEsHoy(d, ahora), hora: horaCorta(d) };
+  };
+  if (color === "verde" || (color === "amarillo" && fila.llegada)) {
+    const base = color === "verde" ? "Llegó a tiempo" : "Llegó tarde";
+    if (!fila.llegada) return base;
+    const { dia, hora } = cuando(fila.llegada);
+    return `${base} · ${dia ? `${dia} ` : ""}${hora}`;
+  }
+  if (color === "amarillo" || color === "rojo") {
+    if (!fila.esperada) return color === "rojo" ? "No llegó" : "Se espera";
+    const { dia, hora } = cuando(fila.esperada);
+    if (color === "rojo") return `No llegó · se esperaba ${dia ? `el ${dia} ` : ""}a ${conArticulo(hora)}`;
+    return `Se espera desde ${dia ? `el ${dia} a ` : ""}${conArticulo(hora)}`;
+  }
+  if (!fila.horario) return "Sin horario";
+  if (fila.horario.vigilar === false) return "Sin vigilar";
+  return "Aún sin corrida vigilada";
+}
+
+/** "hoy 19:25" | "mañana 9:28" | "mié 9 dic 17:05"; sin próxima corrida, "". */
+export function cuandoProxima(iso, ahora = Date.now()) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const dif = diasEntre(diaCDMX(ahora), diaCDMX(d));
+  const hora = horaCorta(d);
+  if (dif === 0) return `hoy ${hora}`;
+  if (dif === 1) return `mañana ${hora}`;
+  return `${limpiar(fmtSemana.format(d))} ${fechaCorta(d)} ${hora}`;
+}
+
+/** "hoy 17:12" | "ayer 21:39" | "mié 9:28" | "20 nov 10:49": cuándo llegó algo, con la hora como en el semáforo. */
+export function cuandoLlego(iso, ahora = Date.now()) {
+  const d = new Date(iso);
+  const dif = diasEntre(diaCDMX(d), diaCDMX(ahora));
+  const dia = dif === 0 ? "hoy" : dif === 1 ? "ayer" : diaSiNoEsHoy(d, ahora);
+  return `${dia} ${horaCorta(d)}`;
+}
+
+/** Primero lo que pide atención: rojos, amarillos, verdes y grises. Dentro de cada color, el orden recibido. */
+export function ordenarEstado(filas) {
+  const orden = (f) => ORDEN_SEMAFORO[f.semaforo] ?? ORDEN_SEMAFORO.gris;
+  return (filas ?? []).map((f, i) => [f, i]).sort((a, b) => orden(a[0]) - orden(b[0]) || a[1] - b[1]).map(([f]) => f);
+}
+
+/** La línea de arriba de Estado: "1 no llegó · 2 atrasadas" o "Todo llegó a tiempo". */
+export function resumenEstado(filas) {
+  const cuenta = (color) => (filas ?? []).filter((f) => f.semaforo === color).length;
+  const rojos = cuenta("rojo");
+  const amarillos = cuenta("amarillo");
+  const partes = [];
+  if (rojos) partes.push(rojos === 1 ? "1 no llegó" : `${rojos} no llegaron`);
+  if (amarillos) partes.push(amarillos === 1 ? "1 atrasada" : `${amarillos} atrasadas`);
+  if (partes.length) return partes.join(" · ");
+  return cuenta("verde") ? "Todo llegó a tiempo" : "Aún sin corridas vigiladas";
+}
+
+export const MAX_HORAS = 4; // el límite del Worker (horarios.ts)
+
+/** Lo escrito en un campo de lista: se separa con comas, espacios o "y". */
+const partesDeLista = (texto) => String(texto ?? "").normalize("NFC").toLowerCase().split(/[\s,;]+/).filter((p) => p && p !== "y");
+
+/** "1, 10, 20, penúltimo" -> [1, 10, 20, -2] (−1 = último, −2 = penúltimo); null si algo no se entiende o está vacío. */
+export function leerDiasMes(texto) {
+  const dias = [];
+  for (const p of partesDeLista(texto)) {
+    if (p === "último" || p === "ultimo") dias.push(-1);
+    else if (p === "penúltimo" || p === "penultimo") dias.push(-2);
+    else if (/^\d{1,2}$/.test(p) && Number(p) >= 1 && Number(p) <= 31) dias.push(Number(p));
+    else return null;
+  }
+  return dias.length ? ordenarDiasMes(dias) : null;
+}
+
+/** [1, 10, 20, -2] -> "1, 10, 20, penúltimo": lo que se ve en el campo de Ajustes. */
+export function textoDiasMes(dias) {
+  return ordenarDiasMes(dias ?? []).map(nombreDiaMes).join(", ");
+}
+
+/** "11:25, 9:28" -> ["09:28", "11:25"]; null si algo no es una hora, no hay ninguna o son más de 4. */
+export function leerHoras(texto) {
+  const horas = [];
+  for (const p of partesDeLista(texto)) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(p);
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+    horas.push(`${m[1].padStart(2, "0")}:${m[2]}`);
+  }
+  const lista = unicos(horas).sort();
+  return lista.length >= 1 && lista.length <= MAX_HORAS ? lista : null;
+}
+
+/**
+ * El horario de un tipo como se edita en Ajustes › Horarios. `cada: ""` es sin horario. Los días del mes y las
+ * horas van como texto, tal cual se escriben; se leen al guardar (`leerBorradorHorario`).
+ */
+export function borradorHorario(tipo, horario) {
+  return {
+    tipo,
+    cada: horario?.cada ?? "",
+    vigilar: horario?.vigilar ?? true,
+    diasSemana: horario?.cada === "semana" ? [...horario.dias] : [],
+    diasMes: horario?.cada === "mes" ? textoDiasMes(horario.dias) : "",
+    horas: (horario?.horas ?? []).map(sinCero).join(", "),
+  };
+}
+
+/** El borrador como lo pide `PUT /horarios`: { horario } (null = sin horario), o { campo, error } con lo que falta. */
+export function leerBorradorHorario(b) {
+  if (!b.cada) return { horario: null };
+  const semana = b.cada === "semana";
+  const dias = semana ? unicos(b.diasSemana).sort((x, y) => x - y) : leerDiasMes(b.diasMes);
+  if (!dias?.length) {
+    return { campo: "dias", error: semana ? "Elige al menos un día" : "Revisa los días: del 1 al 31, «último» o «penúltimo»" };
+  }
+  const horas = leerHoras(b.horas);
+  if (!horas) return { campo: "horas", error: `Revisa las horas: de 1 a ${MAX_HORAS}, escritas como 11:25` };
+  return { horario: { tipo: b.tipo, vigilar: Boolean(b.vigilar), cada: b.cada, dias, horas } };
+}
+
+/** El `campo` de un 400 de `PUT /horarios` ("horarios.budget.horas") → { tipo, campo } | { general }. */
+export function ubicarErrorHorarios(campo) {
+  const m = /^horarios\.([^.]+)(?:\.([^.]+))?$/.exec(String(campo ?? ""));
+  return m ? { tipo: m[1], campo: m[2] ?? "general" } : { general: true };
+}
