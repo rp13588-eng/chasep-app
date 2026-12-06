@@ -13,6 +13,11 @@ avisos.get("/vapid", (c) => c.json({ publica: c.env.VAPID_PUBLICA }));
 avisos.use("/subscribe", exigirSesion);
 avisos.use("/subscribe/*", exigirSesion);
 
+// Servicios de push de los navegadores: Apple (Safari, iPhone y Mac), Google (Chrome), Mozilla y Microsoft.
+// Así el Worker no manda peticiones firmadas a cualquier sitio que alguien registre.
+const SERVICIOS_PUSH = ["push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com"];
+const servicioDePush = (host: string) => SERVICIOS_PUSH.some((d) => host === d || host.endsWith(`.${d}`));
+
 function llaveValida(s: unknown, bytes: number, primero?: number): s is string {
   if (typeof s !== "string" || !/^[A-Za-z0-9_-]+={0,2}$/.test(s)) return false;
   try {
@@ -47,7 +52,7 @@ avisos.post("/subscribe", async (c) => {
   } catch {
     url = null;
   }
-  if (!url || url.protocol !== "https:") return c.json({ error: "endpoint" }, 400);
+  if (!url || url.protocol !== "https:" || !servicioDePush(url.hostname)) return c.json({ error: "endpoint" }, 400);
   if (!llaveValida(keys?.p256dh, 65, 4)) return c.json({ error: "p256dh" }, 400);
   if (!llaveValida(keys?.auth, 16)) return c.json({ error: "auth" }, 400);
 

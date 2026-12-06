@@ -2,7 +2,7 @@
 // En iPhone los avisos solo funcionan con la app agregada a la pantalla de inicio, y el permiso se pide
 // dentro del toque: por eso `Notification.requestPermission()` es lo primero que espera `activar`.
 import { pedir, SinConexion } from "./api.js";
-import { estadoAvisos, hashEndpoint, llaveAplicacion, marcarEste, nombreEquipo, TEXTOS_AVISOS, textoEquipo } from "./logica.js";
+import { conLimite, estadoAvisos, hashEndpoint, llaveAplicacion, marcarEste, nombreEquipo, TEXTOS_AVISOS, textoEquipo } from "./logica.js";
 import { h, aviso } from "./ui.js";
 
 const esIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -10,9 +10,13 @@ const instalada = () => globalThis.matchMedia?.("(display-mode: standalone)").ma
 const soporte = () => "serviceWorker" in navigator && "PushManager" in globalThis && "Notification" in globalThis;
 const permiso = () => (globalThis.Notification ? Notification.permission : "default");
 
+// Si el service worker no quedó registrado, `ready` nunca termina: a los 10 s se da por fallido.
+const LIMITE_SW_MS = 10000;
+const swListo = () => conLimite(navigator.serviceWorker.ready, LIMITE_SW_MS);
+
 async function suscripcionLocal() {
   if (!soporte()) return null;
-  const reg = await navigator.serviceWorker.ready;
+  const reg = await swListo();
   return reg.pushManager.getSubscription();
 }
 
@@ -53,7 +57,7 @@ export function panelDispositivos({ soloLectura = false } = {}) {
     try {
       const respuesta = await Notification.requestPermission();
       if (respuesta !== "granted") return;
-      const reg = await navigator.serviceWorker.ready;
+      const reg = await swListo();
       publica ??= (await pedir("/vapid")).publica;
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: llaveAplicacion(publica) });
       await pedir("/subscribe", { metodo: "POST", cuerpo: { ...sub.toJSON(), equipo: nombreEquipo(navigator.userAgent) } });

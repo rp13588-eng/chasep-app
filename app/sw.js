@@ -311,6 +311,7 @@ self.addEventListener("push", (e) => {
     self.registration.showNotification(titulo, {
       body: d?.cuerpo || "",
       tag: d?.tag || "chasep",
+      renotify: true, // si reemplaza a uno con el mismo tag (la tarjeta cambió), vuelve a sonar
       data: { url: d?.url || "#/" },
       icon: "icons/icon-192.png",
       badge: "icons/icon-192.png",

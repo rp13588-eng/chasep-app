@@ -81,35 +81,56 @@ export async function avisar(env: Cloudflare.Env, config: Config, card: CardAvis
 const juntar = (partes: string[]) => partes.filter(Boolean).join(" · ");
 
 /**
- * Corre cada hora (cron). Solo trabaja en la primera hora después del silencio: un solo aviso con
- * lo que llegó de noche y lo que lleva más de 24 h sin reenviar. Luego vacía los pendientes.
+ * Corre cada hora (cron). Solo trabaja en la primera hora después del silencio: un solo aviso con lo que
+ * llegó o cambió de noche y sigue sin reenviar, y lo que lleva más de 24 h sin reenviar (de los tipos con
+ * aviso). Borra solo los pendientes que leyó, después de enviar. Devuelve lo que mandó (o null).
  */
-export async function resumenDeLas7(env: Cloudflare.Env, ahoraMs: number): Promise<void> {
+export async function resumenDeLas7(env: Cloudflare.Env, ahoraMs: number): Promise<DatosAviso | null> {
   const config = await leerConfig(env.DB);
-  if (!primeraHoraTrasSilencio(config.silencio, ahoraMs)) return;
-  const nuevas = (
+  if (!primeraHoraTrasSilencio(config.silencio, ahoraMs)) return null;
+  const apagados = JSON.stringify(config.tipos.filter((t) => !t.aviso).map((t) => t.id));
+  const pendientes = (
     await env.DB.prepare(
-      "SELECT c.titulo FROM avisos_pendientes p JOIN cards c ON c.id = p.card_id ORDER BY p.creado",
-    ).all<{ titulo: string }>()
+      `SELECT p.card_id, p.motivo, c.titulo, c.estado FROM avisos_pendientes p LEFT JOIN cards c ON c.id = p.card_id
+       ORDER BY p.creado`,
+    ).all<{ card_id: string; motivo: Motivo; titulo: string | null; estado: string | null }>()
   ).results;
+  // Ya reenviadas o borradas: no hay nada que avisar.
+  const vigentes = pendientes.filter((f) => f.titulo !== null && f.estado !== "reenviada");
+  const nuevas = vigentes.filter((f) => f.motivo === "nueva");
+  const cambiadas = vigentes.filter((f) => f.motivo === "cambio");
   const limite = new Date(ahoraMs - MS_DIA).toISOString();
   const atrasadas = (
     await env.DB.prepare(
       `SELECT titulo FROM cards WHERE estado = 'por_reenviar' AND en_bandeja = 1
-         AND COALESCE(cambio_tras_reenvio, generado) < ? AND id NOT IN (SELECT card_id FROM avisos_pendientes)
+         AND COALESCE(cambio_tras_reenvio, generado) < ?1
+         AND id NOT IN (SELECT card_id FROM avisos_pendientes)
+         AND tipo NOT IN (SELECT value FROM json_each(?2))
        ORDER BY generado`,
-    ).bind(limite).all<{ titulo: string }>()
+    ).bind(limite, apagados).all<{ titulo: string }>()
   ).results;
-  await env.DB.prepare("DELETE FROM avisos_pendientes").run();
-  if (nuevas.length + atrasadas.length === 0) return;
 
-  const s = (n: number, uno: string, varios: string) => (n === 0 ? "" : `${n} ${n === 1 ? uno : varios}`);
-  const titulos = [...nuevas, ...atrasadas].map((f) => `• ${f.titulo}`);
-  await enviarATodos(env, {
-    titulo: `📬 ${juntar([s(nuevas.length, "nueva", "nuevas"), s(atrasadas.length, "atrasada", "atrasadas")])}`,
-    cuerpo: titulos.slice(0, 6).join("\n") + (titulos.length > 6 ? `\n… y ${titulos.length - 6} más` : ""),
-    url: "#/",
-    badge: await contarPorReenviar(env.DB),
-    tag: "resumen",
-  });
+  let enviado: DatosAviso | null = null;
+  if (vigentes.length + atrasadas.length > 0) {
+    const s = (n: number, uno: string, varios: string) => (n === 0 ? "" : `${n} ${n === 1 ? uno : varios}`);
+    const titulos = [...nuevas, ...cambiadas, ...atrasadas].map((f) => `• ${f.titulo}`);
+    enviado = {
+      titulo: `📬 ${juntar([
+        s(nuevas.length, "nueva", "nuevas"),
+        s(cambiadas.length, "cambió", "cambiaron"),
+        s(atrasadas.length, "atrasada", "atrasadas"),
+      ])}`,
+      cuerpo: titulos.slice(0, 6).join("\n") + (titulos.length > 6 ? `\n… y ${titulos.length - 6} más` : ""),
+      url: "#/",
+      badge: await contarPorReenviar(env.DB),
+      tag: "resumen",
+    };
+    await enviarATodos(env, enviado);
+  }
+  if (pendientes.length > 0) {
+    await env.DB.prepare("DELETE FROM avisos_pendientes WHERE card_id IN (SELECT value FROM json_each(?))")
+      .bind(JSON.stringify(pendientes.map((f) => f.card_id)))
+      .run();
+  }
+  return enviado;
 }

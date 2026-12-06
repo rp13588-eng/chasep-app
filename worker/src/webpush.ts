@@ -65,9 +65,12 @@ export async function cifrar(
   return unir(cabecera, asPublica, cifrado);
 }
 
+const grafemas = new Intl.Segmenter("es", { granularity: "grapheme" });
+
+/** Recorta a `max` caracteres visibles (grafemas): no parte un emoji compuesto ni una bandera. */
 function recortar(s: string, max: number): string {
-  const cps = [...s];
-  return cps.length <= max ? s : `${cps.slice(0, max - 1).join("")}…`;
+  const partes = Array.from(grafemas.segment(s), (g) => g.segment);
+  return partes.length <= max ? s : `${partes.slice(0, max - 1).join("")}…`;
 }
 
 /** JSON del aviso, con título y cuerpo recortados para que el cifrado quepa en un registro. */

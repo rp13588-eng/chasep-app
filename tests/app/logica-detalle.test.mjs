@@ -186,3 +186,13 @@ test("marcarEste: este equipo es el del endpoint de este navegador, no el de la 
   // Quitado desde otro equipo: el navegador sigue suscrito pero el servidor ya no lo tiene → no está activo.
   assert.equal(marcarEste(equipos, "zzz").suscrito, false);
 });
+
+import { conLimite } from "../../app/js/logica.js";
+
+test("conLimite: devuelve lo de la promesa si llega a tiempo", async () => {
+  assert.equal(await conLimite(Promise.resolve(7), 50), 7);
+});
+
+test("conLimite: una promesa que nunca termina falla al vencer el límite", async () => {
+  await assert.rejects(conLimite(new Promise(() => {}), 20), /Tardó demasiado/);
+});

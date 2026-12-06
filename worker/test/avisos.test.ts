@@ -158,6 +158,33 @@ describe("resumenDeLas7", () => {
     expect((await pendientes()).length).toBe(1);
   });
 
+  it("no cuenta las que ya se reenviaron, separa las que cambiaron y las atrasadas respetan el switch del tipo", async () => {
+    await env.DB.prepare("UPDATE cards SET estado = 'reenviada'").run();
+    await ponerSilencio({ activo: true, inicio: "00:00", fin: "23:59" });
+    const nueva = `budget-n-${crypto.randomUUID()}`;
+    const yaReenviada = `budget-r-${crypto.randomUUID()}`;
+    await ingestar({ id: nueva, tipo: "budget", titulo: "Nueva" });
+    await ingestar({ id: yaReenviada, tipo: "budget", titulo: "Ya reenviada" });
+    await env.DB.prepare("UPDATE cards SET estado = 'reenviada' WHERE id = ?").bind(yaReenviada).run();
+    await env.DB.prepare("INSERT INTO avisos_pendientes (card_id, motivo, creado) VALUES (?, 'cambio', ?)")
+      .bind(`budget-c-${crypto.randomUUID()}`, new Date().toISOString()).run(); // de una tarjeta que ya no existe: no cuenta
+    const cambio = `budget-c2-${crypto.randomUUID()}`;
+    await ingestar({ id: cambio, tipo: "budget", titulo: "Cambió" });
+    await env.DB.prepare("UPDATE avisos_pendientes SET motivo = 'cambio' WHERE card_id = ?").bind(cambio).run();
+    // Atrasada de un tipo con el aviso apagado: no entra.
+    await ingestar({ tipo: "smartick", titulo: "Smartick viejo", generado: "2026-12-01T21:40:00-06:00", fecha: "2026-12-01T21:40:00-06:00" });
+    await apagarTipo("smartick");
+    await ponerSilencio(SILENCIO);
+
+    const enviado = await resumenDeLas7(env, Date.parse("2026-12-07T13:00:00Z"));
+    expect(enviado?.titulo).toBe("📬 1 nueva · 1 cambió");
+    expect(enviado?.cuerpo).toContain("Nueva");
+    expect(enviado?.cuerpo).toContain("Cambió");
+    expect(enviado?.cuerpo).not.toContain("Ya reenviada");
+    expect(enviado?.cuerpo).not.toContain("Smartick viejo");
+    expect(await pendientes()).toEqual([]);
+  });
+
   it("sin pendientes ni atrasadas no manda nada", async () => {
     await env.DB.prepare("UPDATE cards SET estado = 'reenviada'").run();
     await resumenDeLas7(env, Date.parse("2026-12-07T13:00:00Z"));

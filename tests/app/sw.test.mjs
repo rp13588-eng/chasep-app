@@ -570,6 +570,8 @@ test("sw: un push muestra el aviso con título, cuerpo y tag de la tarjeta, y po
   assert.equal(r.avisos[0].body, "92%");
   assert.equal(r.avisos[0].tag, "budget-D");
   assert.equal(r.avisos[0].data.url, "#/tarjeta/budget-D");
+  // Un aviso que reemplaza a otro con el mismo tag (la tarjeta cambió) vuelve a sonar.
+  assert.equal(r.avisos[0].renotify, true);
   assert.deepEqual(r.badges, [3]);
 });
 

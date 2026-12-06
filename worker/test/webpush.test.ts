@@ -60,6 +60,15 @@ describe("armarPayload", () => {
     expect(cifrado.length).toBeLessThan(4096);
   });
 
+  it("no parte un emoji compuesto (familia con ZWJ) al recortar", () => {
+    const familia = "👨‍👩‍👧";
+    const json = JSON.parse(new TextDecoder().decode(armarPayload({ titulo: familia.repeat(200), cuerpo: "", url: "#/", badge: 0, tag: "f" })));
+    const sinPuntos = json.titulo.slice(0, -1);
+    expect(json.titulo.endsWith("…")).toBe(true);
+    expect(sinPuntos.length % familia.length).toBe(0);
+    expect(sinPuntos.split(familia).every((p: string) => p === "")).toBe(true);
+  });
+
   it("deja igual un título corto", () => {
     const json = JSON.parse(new TextDecoder().decode(armarPayload({ titulo: "Budget D", cuerpo: "92%", url: "#/", badge: 1, tag: "b" })));
     expect(json).toEqual({ titulo: "Budget D", cuerpo: "92%", url: "#/", badge: 1, tag: "b" });

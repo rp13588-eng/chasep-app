@@ -72,7 +72,7 @@ export async function sesionDePrueba(pk?: string): Promise<string> {
 }
 
 /** Suscripción de Web Push con llaves de verdad (el Worker puede cifrarle), sin guardar en D1. */
-export async function suscripcionDePrueba(endpoint = `https://push.ejemplo.test/${crypto.randomUUID()}`) {
+export async function suscripcionDePrueba(endpoint = `https://web.push.apple.com/${crypto.randomUUID()}`) {
   const par = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
   const p256dh = aBase64Url(new Uint8Array((await crypto.subtle.exportKey("raw", par.publicKey)) as ArrayBuffer));
   return { endpoint, keys: { p256dh, auth: aBase64Url(crypto.getRandomValues(new Uint8Array(16))) } };

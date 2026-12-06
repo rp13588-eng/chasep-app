@@ -547,3 +547,10 @@ export function marcarEste(equipos, hashLocal) {
   const lista = equipos.map((e) => ({ ...e, este: hashLocal !== null && e.endpoint_hash === hashLocal }));
   return { equipos: lista, suscrito: lista.some((e) => e.este) };
 }
+
+/** La promesa, o un error si no termina en `ms` (p. ej. un service worker que nunca queda listo). */
+export function conLimite(promesa, ms) {
+  let reloj;
+  const limite = new Promise((_, rechazar) => { reloj = setTimeout(() => rechazar(new Error("Tardó demasiado")), ms); });
+  return Promise.race([promesa, limite]).finally(() => clearTimeout(reloj));
+}

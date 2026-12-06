@@ -36,7 +36,13 @@ describe("/subscribe", () => {
 
   it("rechaza un endpoint que no es https o llaves mal formadas", async () => {
     const buena = await suscripcionDePrueba();
-    expect((await suscribir({ ...buena, endpoint: "http://push.ejemplo.test/x" })).status).toBe(400);
+    expect((await suscribir({ ...buena, endpoint: "http://web.push.apple.com/x" })).status).toBe(400);
+    // Solo servicios de push conocidos: el Worker no le manda peticiones firmadas a cualquier sitio.
+    expect((await suscribir({ ...buena, endpoint: "https://push.ejemplo.test/x" })).status).toBe(400);
+    expect((await suscribir({ ...buena, endpoint: "https://web.push.apple.com.ejemplo.test/x" })).status).toBe(400);
+    for (const ok of ["https://fcm.googleapis.com/fcm/send/a", "https://updates.push.services.mozilla.com/wpush/v2/a", "https://wns2-par02p.notify.windows.com/w/?token=a"]) {
+      expect((await suscribir(await suscripcionDePrueba(ok))).status).toBe(201);
+    }
     expect((await suscribir({ ...buena, keys: { ...buena.keys, p256dh: "corta" } })).status).toBe(400);
     expect((await suscribir({ ...buena, keys: { ...buena.keys, auth: "" } })).status).toBe(400);
     expect((await suscribir({ endpoint: buena.endpoint })).status).toBe(400);

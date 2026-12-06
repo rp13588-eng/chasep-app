@@ -301,7 +301,8 @@ ingest.post("/ingest", async (c) => {
   await db.batch(escrituras(db, e, config.tipos, previa, ahoraISO()));
 
   // Vanessa: un token por versión de archivos de las tarjetas que piden confirmación.
-  await asegurarToken(db, e.id);
+  // Si esto falla, la tarjeta ya está guardada: se registra y el aviso sale igual (el watcher no reintenta).
+  await asegurarToken(db, e.id).catch((err) => console.error("token de confirmación", e.id, err));
 
   // Aviso: solo al crearse (si no viene ya reenviada ni importada) o cuando cambió tras reenviarse.
   const despues = await db

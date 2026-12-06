@@ -45,3 +45,19 @@ Final: minor (deferred): VAPID_PUBLICA falta en wrangler.toml (se pone en la Tar
 Final: minor (deferred): el recorte puede partir un emoji compuesto (ZWJ/bandera).
 Final: minor (deferred): una corrida inestable de tests/app sin investigar.
 Final: minor (deferred): prueba inestable preexistente tests/app/bloqueo.test.mjs 'estadoAlVolver… 15 min' (Fase 1, 1 de 8 corridas): actual null, esperado 'solo-lectura'.
+
+## Revisión de los 12 menores (6-dic-2026, tarde)
+Arreglados:
+- Respuesta de Vanessa atómica y con re-chequeo de versión (ya en 374022a).
+- Resumen de las 7:00: no cuenta las ya reenviadas ni las borradas, separa "cambió" de "nueva", las atrasadas respetan el switch del tipo y solo borra los pendientes que leyó, después de enviar.
+- Una falla de la página de Vanessa al ingestar ya no se come el aviso de tarjeta nueva.
+- POST /subscribe solo acepta servicios de push conocidos (Apple, Google, Mozilla, Microsoft).
+- renotify: un aviso que reemplaza a otro con el mismo tag vuelve a sonar.
+- "Activar" ya no se queda colgado: el service worker tiene 10 s para quedar listo.
+- VAPID_PUBLICA en wrangler.toml (ya en bc59f0f).
+- El recorte no parte emojis compuestos (por grafemas, Intl.Segmenter).
+- Prueba inestable de estadoAlVolver (75d488b): ponerSoloLectura acepta la hora; fallaba si pasaba 1 ms.
+Quedan anotados (no son rápidos o no conviene tocarlos):
+- Link de Vanessa vencido (7 días): sigue en el pie y no se renueva sin archivos nuevos. Pide decidir cómo renovarlo (botón en el detalle o renovar al leer).
+- La página /q muestra tokens /f permanentes de las imágenes: aceptado (PLAN: nada es confidencial); cambiarlo pide tokens /f con vencimiento.
+- Sin pushsubscriptionchange: si el navegador rota la suscripción, ese equipo deja de recibir hasta reactivar en Ajustes › Dispositivos. El SW no tiene la sesión para volver a darse de alta solo.
