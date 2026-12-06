@@ -52,6 +52,8 @@ Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archi
 
 ### Un ejemplo por tipo
 
+**Cinco tipos sin regla de nombre:** `tmr_recordatorio`, `tmr_ponentes`, `kof` y `avisos` no tienen ningún patrón en `watcher/tipos.py`: el watcher solo los crea desde un `.meta.json` (con `"archivos": []` si son solo texto), nunca por el nombre de un archivo. `otros` sí se arma sin meta: un archivo de una carpeta de salida que no encaja en ningún tipo cae en `otros`, se junta con otro `otros` que haya llegado a menos de 10 min, y si no, toma la hora de llegada del archivo (`otros-AAAAMMDD-HHMM`, como en el ejemplo). El `id` de estos cinco en los ejemplos (`tipo-clave`) es una propuesta: las tareas de la Fase 3 fijan el suyo.
+
 **budget**
 
 ```json
