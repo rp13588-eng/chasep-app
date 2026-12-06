@@ -470,3 +470,149 @@ test("reenviar: al volver a la app la guarda se suelta (tras 3 s) y lo que diga 
   await p1;
   assert.equal(hojasRespaldo(), antes, "un fallo que llega tarde no abre el respaldo");
 });
+
+// --- I2b: las marcas llevan la versión de los archivos y un 409 de versión no guarda la marca ---
+
+const CLAVE_PEND = "chasep.marcas-pendientes";
+const guardadasV = () => JSON.parse(localStorage.getItem(CLAVE_PEND) ?? "[]");
+const avisosV = () => document.body.hijos.filter((n) => n.className === "aviso").map(textoDe);
+const CUERPO_409 = (v) => ({ error: "la tarjeta cambió después de compartir", campo: "version_archivos", version_archivos: v });
+const cardV = (id, version, destino = "Grupo Norte") => ({
+  id, pie: "Pie", version_archivos: version, destinos: [{ destino, marcado_en: null }], lista_archivos: [],
+});
+
+test("versión: tras compartir el pendiente y el PATCH llevan version_archivos; guardar la marca después también", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar, guardarMarcaPendiente } = await import("../../app/js/reenviar.js");
+  let conSenal = false;
+  globalThis.fetch = async (url, op = {}) => {
+    peticiones.push({ url: String(url), metodo: op.method ?? "GET", cuerpo: op.body ? JSON.parse(op.body) : null });
+    if (!conSenal) throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify({ id: "v1", estado: "reenviada" }), { status: 200 });
+  };
+  await reenviar(cardV("v1", 3), "Grupo Norte", []);
+  assert.deepEqual(peticiones.at(-1).cuerpo, { destino: { nombre: "Grupo Norte", marcado: true }, version_archivos: 3 });
+  assert.deepEqual(guardadasV(), [{ id: "v1", destino: "Grupo Norte", version_archivos: 3 }]);
+  conSenal = true;
+  await guardarMarcaPendiente("v1", "Grupo Norte");
+  assert.deepEqual(peticiones.at(-1).cuerpo, { destino: { nombre: "Grupo Norte", marcado: true }, version_archivos: 3 });
+  assert.deepEqual(guardadasV(), []);
+});
+
+test("versión: quitar la marca nunca lleva version_archivos", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { marcar } = await import("../../app/js/reenviar.js");
+  await marcar("v2", "Grupo Norte", false);
+  assert.deepEqual(peticiones.at(-1).cuerpo, { destino: { nombre: "Grupo Norte", marcado: false } });
+});
+
+test("versión: un pendiente viejo sin versión (o con una inválida) manda el PATCH sin versión y sigue valiendo", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { guardarMarcaPendiente, marcaPendiente } = await import("../../app/js/reenviar.js");
+  localStorage.setItem(CLAVE_PEND, JSON.stringify([
+    { id: "v3", destino: "Grupo Norte" },
+    { id: "v4", destino: "Grupo Norte", version_archivos: 0 },
+    { id: "v5", destino: "Grupo Norte", version_archivos: "2" },
+  ]));
+  for (const id of ["v3", "v4", "v5"]) {
+    assert.equal(marcaPendiente(id, "Grupo Norte"), true);
+    await guardarMarcaPendiente(id, "Grupo Norte");
+    assert.deepEqual(peticiones.at(-1).cuerpo, { destino: { nombre: "Grupo Norte", marcado: true } }, id);
+  }
+});
+
+test("versión: la hoja de respaldo manda la versión de la tarjeta para la que se abrió", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar({ puede: false });
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  await reenviar(cardV("v6", 5), "Grupo Norte", []);
+  const hoja = hojas().at(-1);
+  const botonMarcar = hoja.hijos.at(-1).hijos[0];
+  botonMarcar.oyentes.click[0]();
+  await esperar();
+  assert.deepEqual(peticiones.at(-1).cuerpo, { destino: { nombre: "Grupo Norte", marcado: true }, version_archivos: 5 });
+  cerrarHojas();
+});
+
+test("versión: sin version_archivos en la tarjeta (copia vieja) el PATCH va sin versión", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  await reenviar(cardV("v7", undefined), "Grupo Norte", []);
+  assert.deepEqual(peticiones.at(-1).cuerpo, { destino: { nombre: "Grupo Norte", marcado: true } });
+});
+
+/** Red con 409 de versión en el PATCH con marca ✓ y el detalle nuevo en `GET /cards/:id`. */
+function red409(version) {
+  globalThis.fetch = async (url, op = {}) => {
+    const metodo = op.method ?? "GET";
+    peticiones.push({ url: String(url), metodo, cuerpo: op.body ? JSON.parse(op.body) : null });
+    if (metodo === "PATCH") return new Response(JSON.stringify(CUERPO_409(version)), { status: 409 });
+    return new Response(JSON.stringify({ id: String(url).split("/cards/")[1], version_archivos: version, estado: "por_reenviar" }), { status: 200 });
+  };
+}
+
+test("409 de versión al compartir: borra el pendiente, avisa, no dice «Marcado» y repinta con el detalle nuevo", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar, marcaPendiente } = await import("../../app/js/reenviar.js");
+  red409(4);
+  const eventos = [];
+  const oir = (e) => eventos.push(e.detail);
+  globalThis.addEventListener("chasep:tarjeta", oir);
+  const antes = avisosV().length;
+  await reenviar(cardV("v8", 3), "Grupo Norte", []);
+  globalThis.removeEventListener("chasep:tarjeta", oir);
+  assert.equal(marcaPendiente("v8", "Grupo Norte"), false);
+  const nuevos = avisosV().slice(antes);
+  assert.deepEqual(nuevos, ["La tarjeta cambió después de compartir. Revísala y reenvíala."]);
+  assert.ok(peticiones.some((p) => p.metodo === "GET" && p.url.endsWith("/cards/v8")));
+  assert.deepEqual(eventos, [{ id: "v8", version_archivos: 4, estado: "por_reenviar" }]);
+});
+
+test("409 de versión en «Guardar marca»: lo mismo, y si el GET falla no hace nada más", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { guardarMarcaPendiente, marcaPendiente } = await import("../../app/js/reenviar.js");
+  localStorage.setItem(CLAVE_PEND, JSON.stringify([{ id: "v9", destino: "Grupo Norte", version_archivos: 2 }]));
+  globalThis.fetch = async (url, op = {}) => {
+    peticiones.push({ url: String(url), metodo: op.method ?? "GET", cuerpo: null });
+    if (op.method === "PATCH") return new Response(JSON.stringify(CUERPO_409(3)), { status: 409 });
+    throw new TypeError("Failed to fetch");
+  };
+  let eventos = 0;
+  const contar = () => eventos++;
+  globalThis.addEventListener("chasep:tarjeta", contar);
+  const antes = avisosV().length;
+  await guardarMarcaPendiente("v9", "Grupo Norte");
+  globalThis.removeEventListener("chasep:tarjeta", contar);
+  assert.equal(marcaPendiente("v9", "Grupo Norte"), false);
+  assert.deepEqual(avisosV().slice(antes), ["La tarjeta cambió después de compartir. Revísala y reenvíala."]);
+  assert.equal(eventos, 0);
+});
+
+test("409 de versión en los reintentos: un aviso por tarjeta y destino, un solo GET por tarjeta", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reintentarMarcas, marcaPendiente } = await import("../../app/js/reenviar.js");
+  localStorage.setItem(CLAVE_PEND, JSON.stringify([
+    { id: "w1", destino: "Grupo Norte", version_archivos: 1 },
+    { id: "w1", destino: "Grupo Sur", version_archivos: 1 },
+    { id: "w2", destino: "Grupo Norte", version_archivos: 1 },
+  ]));
+  red409(2);
+  let eventos = 0;
+  const contar = () => eventos++;
+  globalThis.addEventListener("chasep:tarjeta", contar);
+  const antes = avisosV().length;
+  await reintentarMarcas();
+  globalThis.removeEventListener("chasep:tarjeta", contar);
+  assert.deepEqual(guardadasV(), []);
+  assert.equal(marcaPendiente("w1", "Grupo Sur"), false);
+  assert.deepEqual(avisosV().slice(antes), Array(3).fill("La tarjeta cambió después de compartir. Revísala y reenvíala."));
+  assert.deepEqual(peticiones.filter((p) => p.metodo === "GET").map((p) => p.url.split("/cards/")[1]), ["w1", "w2"]);
+  assert.equal(eventos, 2);
+});

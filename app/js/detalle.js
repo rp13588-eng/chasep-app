@@ -5,9 +5,10 @@ import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { obtener } from "./sesion.js";
 import {
   SIN_DESTINO, TEXTO_FALTA_MARCA, accionReenviar, enlaceSeguro, mismoPie, nombreTipo, partirKpi, precargaTras,
-  progresoDetalle, resumenArchivos, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
+  cambioTrasReenvio, progresoDetalle, resumenArchivos, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
+import { etiquetaCambio } from "./lista.js";
 import {
   precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto, envioEnCurso, guardarMarcaPendiente, marcaPendiente,
 } from "./reenviar.js";
@@ -227,9 +228,12 @@ export function vistaDetalle({ id, soloLectura = false }) {
   function pintarCabecera() {
     const kpi = partirKpi(card.kpi);
     const textos = [nombreTipo(card.tipo, tipos), card.titulo, textoFechaHora(card.fecha), textoDestinos(card, "Va para")];
-    repintar(cabecera, JSON.stringify([textos, kpi]), () => poner(cabecera,
+    const cambio = cambioTrasReenvio(card);
+    repintar(cabecera, JSON.stringify([textos, kpi, cambio]), () => poner(cabecera,
       h("span", { class: "tipo" }, textos[0]),
       h("h1", { class: "titulo detalle-titulo" }, textos[1]),
+      cambio ? [etiquetaCambio(), h("p", { class: "detalle-sub detalle-cambio" },
+        "Llegaron archivos nuevos después de que la reenviaste. Vuelve a reenviarla.")] : null,
       h("p", { class: "detalle-sub" }, textos[2]),
       textos[3] ? h("p", { class: "detalle-sub" }, textos[3]) : null,
       kpi ? h("p", { class: "detalle-kpi" },

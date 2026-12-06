@@ -14,7 +14,7 @@ globalThis.document = { createElement: nodo, createElementNS: (_, e) => nodo(e),
 const texto = (n) => n.t ?? (n.hijos ?? []).map(texto).join("");
 const buscar = (n, f) => (f(n) ? [n] : []).concat((n.hijos ?? []).flatMap((x) => buscar(x, f)));
 
-const { listaPorDia, botonCargarMas, mensajePanel, rutaTarjeta } = await import("../../app/js/lista.js");
+const { listaPorDia, botonCargarMas, mensajePanel, rutaTarjeta, avisoCambiadas } = await import("../../app/js/lista.js");
 
 const ahora = new Date("2026-12-04T01:00:00Z");
 const cards = [
@@ -67,4 +67,31 @@ test("listaPorDia: la fila de una tarjeta nueva lleva el punto de nuevo junto al
   assert.equal(buscar(vista, (n) => n.className === "fila-arriba").flatMap((a) => buscar(a, (n) => n.className === "punto")).length, 0);
   // El punto de «por reenviar» del lado sigue igual.
   assert.ok(lectores(nueva).includes("Por reenviar"));
+});
+
+test("filaLista: «Cambió después de reenviar» solo con cambio_tras_reenvio y por reenviar", () => {
+  const cambio = "2026-12-03T23:00:00Z";
+  const con = { ...cards[0], id: "x", cambio_tras_reenvio: cambio };
+  const sin = { ...cards[0], id: "y", cambio_tras_reenvio: null };
+  const hecha = { ...cards[1], id: "z", cambio_tras_reenvio: cambio }; // ya reenviada: la fecha no cuenta
+  const lista = listaPorDia([con, sin, hecha], { ahora });
+  const fila = (id) => buscar(lista, (n) => n.etiqueta === "a" && n.attrs["data-id"] === id)[0];
+  const etiqueta = (id) => buscar(fila(id), (n) => n.className === "etiqueta-cambio");
+  assert.deepEqual(etiqueta("x").map(texto), ["Cambió después de reenviar"]);
+  assert.equal(etiqueta("x")[0].attrs["aria-hidden"], undefined);
+  assert.equal(etiqueta("y").length, 0);
+  assert.equal(etiqueta("z").length, 0);
+});
+
+test("avisoCambiadas: un enlace por tarjeta con su hora; vacío o ausente no da bloque", () => {
+  const cambiadas = [
+    { id: "a b", titulo: "Corte uno", cambio_tras_reenvio: "2026-12-03T23:00:00Z" },
+    { id: "c", titulo: "Corte dos", cambio_tras_reenvio: "2026-12-02T23:00:00Z" },
+  ];
+  const bloque = avisoCambiadas(cambiadas, ahora);
+  assert.equal(texto(buscar(bloque, (n) => n.etiqueta === "h2")[0]), "Cambiaron después de reenviarse");
+  assert.deepEqual(buscar(bloque, (n) => n.etiqueta === "a").map((n) => n.attrs.href), ["#/tarjeta/a%20b", "#/tarjeta/c"]);
+  assert.match(texto(buscar(bloque, (n) => n.etiqueta === "li")[0]), /Corte uno.*Hoy 17:00/);
+  assert.equal(avisoCambiadas([], ahora), null);
+  assert.equal(avisoCambiadas(undefined, ahora), null);
 });

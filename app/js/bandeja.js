@@ -7,11 +7,11 @@ import { obtener } from "./sesion.js";
 import {
   diaCDMX, mensajeFiltro, resumenArchivos, textoFecha, tarjetaPanel, textoEncabezado, pieTarjeta, textoDestinos, nombreTipo,
   partirKpi, textosFilaAvisos, limiteRecarga, precargaTras, accionReenviar, controlPintado, panelYaMarcado, textoErrorCarga,
-  TEXTO_FALTA_MARCA,
+  TEXTO_FALTA_MARCA, cambioTrasReenvio,
 } from "./logica.js";
 import { h, icono } from "./ui.js";
 import { precargar, reenviar, respaldo, copiarPie, envioEnCurso, guardarMarcaPendiente, marcaPendiente } from "./reenviar.js";
-import { listaPorDia, botonCargarMas, mensajePanel, miniatura, rutaTarjeta, TRAZOS_LISTA } from "./lista.js";
+import { listaPorDia, botonCargarMas, mensajePanel, miniatura, rutaTarjeta, etiquetaCambio, avisoCambiadas, TRAZOS_LISTA } from "./lista.js";
 
 const CLAVE_VISTA = "chasep.vista";
 const RECARGA_MS = 60000;
@@ -50,6 +50,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   let porReenviar = null;
   let avisos = null; // { n, hayMas, ultimo }
   let avisosFallo = false; // la última petición de avisos falló (la fila nunca dice "Sin avisos" por eso)
+  let cambiadas = []; // las por reenviar que cambiaron (solo viene en la primera página)
   let panelExtra = null; // la por_reenviar más reciente cuando no vino en la primera página
   let tipos = null;
   let cargando = true;
@@ -106,6 +107,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
       cards = mas ? cards.concat(r.cards) : r.cards;
       siguiente = r.siguiente;
       porReenviar = r.por_reenviar;
+      if (!mas) cambiadas = Array.isArray(r.cambiadas) ? r.cambiadas : []; // una respuesta vieja, sin el campo, cuenta como []
       if (av === FALLO) avisosFallo = true;
       else if (av) {
         avisos = { n: av.cards.length, hayMas: Boolean(av.siguiente), ultimo: av.cards[0] ?? null };
@@ -129,7 +131,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     }
     cargando = false;
     cargandoMas = false;
-    const nueva = JSON.stringify([diaCDMX(new Date()), filtro, modo, cards, siguiente, porReenviar, avisos, avisosFallo, panelExtra,
+    const nueva = JSON.stringify([diaCDMX(new Date()), filtro, modo, cards, siguiente, porReenviar, cambiadas, avisos, avisosFallo, panelExtra,
       tipos, error?.name, reintentos]);
     if (pintado.alTerminar(nueva)) pintar();
     const p = panelActual();
@@ -226,6 +228,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
       h("div", { class: "panel-navy-medio" },
         h("div", { class: "panel-navy-textos" },
           h("h2", { class: "panel-titulo" }, h("a", { href: rutaTarjeta(c.id) }, c.titulo)),
+          cambioTrasReenvio(c) ? etiquetaCambio() : null,
           h("p", { class: "panel-para" }, textoDestinos(c, "Va para"))),
         c.miniatura ? h("img", { class: "panel-mini", src: c.miniatura, alt: "", width: 52, height: 68 }) : null),
       h("div", { class: "panel-cifras" },
@@ -244,6 +247,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
         c.nuevo ? [h("span", { class: "punto" }), h("span", { class: "sr" }, "Nuevo")] : null,
         c.miniatura ? miniatura(c, 40) : null),
       h("h3", { class: "tarjeta-titulo" }, c.titulo),
+      cambioTrasReenvio(c) ? etiquetaCambio() : null,
       kpi ? h("span", { class: "tarjeta-kpi" },
         h("span", { class: "kpi-principal" }, kpi.principal),
         kpi.resto ? h("span", { class: "kpi-resto" }, kpi.resto) : null) : null,
@@ -281,6 +285,8 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     if (!cards.length && error) return [mensaje(textoErrorCarga("la bandeja", error instanceof SinConexion, reintentos), true)];
     const partes = [];
     if (error) partes.push(h("p", { class: "nota" }, error instanceof SinConexion ? "Sin conexión: se ve lo último que se cargó." : "No se pudo actualizar la bandeja."));
+    const cambio = avisoCambiadas(cambiadas, ahora);
+    if (cambio) partes.push(cambio);
     // "Cargar más" va al final de la lista que pagina; la fila de avisos es otra lista y queda debajo.
     const mas = siguiente ? botonCargarMas({ cargando: cargandoMas, alPulsar: () => cargar({ mas: true }) }) : null;
     if (modo === "mosaico") {

@@ -1,6 +1,6 @@
 // Piezas compartidas por la Bandeja y el Historial: lista por día, filas, "Cargar más" y mensajes.
 // No importa la red ni las demás vistas: solo arma nodos con los datos que recibe.
-import { agruparPorDia, progresoDestinos, textoDestinos, textoHora, nombreTipo } from "./logica.js";
+import { agruparPorDia, progresoDestinos, textoDestinos, textoHora, textoFecha, nombreTipo, cambioTrasReenvio } from "./logica.js";
 import { h, icono } from "./ui.js";
 
 export const TRAZOS_LISTA = {
@@ -10,6 +10,20 @@ export const TRAZOS_LISTA = {
 };
 
 export const rutaTarjeta = (id) => `#/tarjeta/${encodeURIComponent(id)}`;
+
+/** La pastilla "Cambió después de reenviar" (sin aria-hidden: el texto lo leen los lectores de pantalla). */
+export const etiquetaCambio = () => h("span", { class: "etiqueta-cambio" }, "Cambió después de reenviar");
+
+/** Bloque de la bandeja con las tarjetas por reenviar que cambiaron. Sin `cambiadas` (o vacío) no hay bloque. */
+export function avisoCambiadas(cambiadas, ahora = new Date()) {
+  if (!Array.isArray(cambiadas) || !cambiadas.length) return null;
+  return h("section", { class: "aviso-cambiadas", "aria-label": "Cambiaron después de reenviarse" },
+    h("h2", { class: "aviso-cambiadas-titulo" }, "Cambiaron después de reenviarse"),
+    h("ul", { class: "aviso-cambiadas-lista" }, cambiadas.map((c) =>
+      h("li", {},
+        h("a", { href: rutaTarjeta(c.id) }, c.titulo),
+        h("span", { class: "aviso-cambiadas-hora" }, ` · ${textoFecha(c.cambio_tras_reenvio, ahora)}`)))));
+}
 
 export function miniatura(c, tamano) {
   return h("img", { class: `mini mini-${tamano}`, src: c.miniatura, alt: "", loading: "lazy", width: tamano, height: tamano });
@@ -37,6 +51,7 @@ function filaLista(c, tipos) {
         h("span", { class: "tipo" }, nombreTipo(c.tipo, tipos)),
         c.nuevo ? [h("span", { class: "punto" }), h("span", { class: "sr" }, "Nuevo")] : null),
       h("span", { class: "fila-titulo" }, c.titulo),
+      cambioTrasReenvio(c) ? etiquetaCambio() : null,
       sub ? h("span", { class: "fila-sub" }, sub) : null,
       c.kpi ? h("span", { class: "fila-kpi" }, c.kpi) : null),
     h("span", { class: "fila-lado" },

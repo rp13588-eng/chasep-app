@@ -117,7 +117,7 @@ export function reenviar(card, destino, archivos) {
   return hoja.then(() => {
     hojasVivas--;
     guarda.soltar();
-    return marcarEnviado(card.id, destino); // también si terminó tarde: sí se mandó
+    return marcarEnviado(card.id, destino, versionDe(card)); // también si terminó tarde: sí se mandó
   }, (e) => {
     hojasVivas--;
     const tarde = compartiendo !== guarda; // la guarda ya se había soltado: no es la hoja del último toque
@@ -129,11 +129,32 @@ export function reenviar(card, destino, archivos) {
   });
 }
 
-/** PATCH de la marca ✓ de un destino. Avisa a las vistas con `chasep:tarjeta` (detalle: la DetalleCard nueva). */
-export async function marcar(id, destino, marcado) {
-  const { detalle, error } = await pedirMarca(id, destino, marcado);
+/** La versión de archivos de una tarjeta (entero ≥ 1), o `undefined` si no la trae (una copia vieja en caché). */
+const versionValida = (v) => (Number.isInteger(v) && v >= 1 ? v : undefined);
+const versionDe = (card) => versionValida(card?.version_archivos);
+
+const TEXTO_CAMBIO = "La tarjeta cambió después de compartir. Revísala y reenvíala.";
+const esCambioDeVersion = (e) => e instanceof ErrorApi && e.estado === 409 && e.cuerpo?.campo === "version_archivos";
+
+/** Tras un 409 de versión: pide la tarjeta nueva y la manda a las vistas (`chasep:tarjeta`). Si falla, nada más. */
+async function traerTarjetaNueva(id) {
+  try {
+    const detalle = await pedir(`/cards/${encodeURIComponent(id)}`);
+    globalThis.dispatchEvent(new CustomEvent("chasep:tarjeta", { detail: detalle }));
+  } catch { /* se verá en la próxima recarga */ }
+}
+
+/**
+ * PATCH de la marca ✓ de un destino. Avisa a las vistas con `chasep:tarjeta` (detalle: la DetalleCard nueva).
+ * `version`: la versión de archivos que se compartió; solo va con `marcado: true`.
+ */
+export async function marcar(id, destino, marcado, version) {
+  const { detalle, error } = await pedirMarca(id, destino, marcado, version);
   if (detalle) aviso(marcado ? "✓ Marcado como reenviado" : "Marca quitada");
-  else aviso(error instanceof SinConexion ? "Sin conexión: no se guardó la marca" : "No se pudo guardar la marca");
+  else if (marcado && esCambioDeVersion(error)) {
+    aviso(TEXTO_CAMBIO);
+    await traerTarjetaNueva(id);
+  } else aviso(error instanceof SinConexion ? "Sin conexión: no se guardó la marca" : "No se pudo guardar la marca");
   return detalle ?? null;
 }
 
@@ -142,26 +163,30 @@ export async function marcar(id, destino, marcado) {
  * destino. Quitar la marca lo borra antes de salir: el ✓ solo se ofrece cuando el servidor ya la tiene, así que
  * no se pierde nada, y si el PATCH falla la marca sigue en el servidor pero un reintento no la vuelve a mandar.
  */
-async function pedirMarca(id, destino, marcado) {
+async function pedirMarca(id, destino, marcado, version) {
   if (!marcado) quitarPendiente(id, destino);
+  const cuerpo = { destino: { nombre: destino, marcado } };
+  // Quitar una marca nunca lleva versión (el servidor responde 400).
+  if (marcado && versionValida(version)) cuerpo.version_archivos = version;
   try {
-    const detalle = await pedir(`/cards/${encodeURIComponent(id)}`, { metodo: "PATCH", cuerpo: { destino: { nombre: destino, marcado } } });
+    const detalle = await pedir(`/cards/${encodeURIComponent(id)}`, { metodo: "PATCH", cuerpo });
     quitarPendiente(id, destino);
     globalThis.dispatchEvent(new CustomEvent("chasep:tarjeta", { detail: detalle }));
     return { detalle };
   } catch (error) {
     // La tarjeta ya no existe o ya no tiene ese destino: esa marca nunca se va a poder guardar.
-    if (marcado && error instanceof ErrorApi && (error.estado === 404 || error.estado === 400)) quitarPendiente(id, destino);
+    // Un 409 de versión: lo compartido era una versión vieja de los archivos, esa marca no se guarda.
+    if (marcado && error instanceof ErrorApi && (error.estado === 404 || error.estado === 400 || esCambioDeVersion(error))) quitarPendiente(id, destino);
     return { error };
   }
 }
 
 // --- Marcas pendientes: el envío ya salió, pero el PATCH no (sin señal al volver de WhatsApp, un 5xx, la sesión
-// vencida). Se guardan en localStorage (id y destino) y se reintentan al volver la red, al volver a la app y al
-// desbloquear. Sin sesión (solo lectura) no se reintenta: esperan a que la haya.
+// vencida). Se guardan en localStorage (id, destino y la versión de archivos que se compartió) y se reintentan al
+// volver la red, al volver a la app y al desbloquear. Sin sesión (solo lectura) no se reintenta: esperan a que la haya.
 
 const CLAVE_PENDIENTES = "chasep.marcas-pendientes";
-let pendientes = null; // [{ id, destino }]: copia de la última lectura de localStorage
+let pendientes = null; // [{ id, destino, version_archivos? }]: copia de la última lectura de localStorage
 
 // La lista que manda es la de localStorage, no la copia de esta página: otra pestaña de la Mac puede haber guardado
 // o borrado pendientes (por ejemplo al quitar la marca). Por eso cada consulta vuelve a leerla (una lista de unos
@@ -179,7 +204,13 @@ function listaPendientes() {
   pendientes = [];
   try {
     const guardadas = JSON.parse(crudo ?? "[]");
-    if (Array.isArray(guardadas)) pendientes = guardadas.filter((p) => typeof p?.id === "string" && typeof p?.destino === "string");
+    if (Array.isArray(guardadas)) {
+      // La versión solo vale si es un entero ≥ 1; si no, se descarta ese campo y el pendiente sigue (sin versión).
+      pendientes = guardadas.filter((p) => typeof p?.id === "string" && typeof p?.destino === "string").map((p) => {
+        const version = versionValida(p.version_archivos);
+        return version === undefined ? { id: p.id, destino: p.destino } : { id: p.id, destino: p.destino, version_archivos: version };
+      });
+    }
   } catch { /* dañado: se empieza sin pendientes */ }
   return pendientes;
 }
@@ -203,11 +234,13 @@ export function marcaPendiente(id, destino) {
 }
 
 /** Tras compartir: queda pendiente desde antes del PATCH (si la página se cierra a medias, igual se reintenta). */
-function marcarEnviado(id, destino) {
-  if (!marcaPendiente(id, destino)) guardarPendientes([...listaPendientes(), { id, destino }]);
+function marcarEnviado(id, destino, version) {
+  if (!marcaPendiente(id, destino)) {
+    guardarPendientes([...listaPendientes(), version === undefined ? { id, destino } : { id, destino, version_archivos: version }]);
+  }
   const envio = claveEnvio(id, destino);
   cambiarEnvio(envio, true);
-  return marcar(id, destino, true).finally(() => cambiarEnvio(envio, false));
+  return marcar(id, destino, true, version).finally(() => cambiarEnvio(envio, false));
 }
 
 /** "Guardar marca" de un envío ya compartido: solo el PATCH, sin abrir otra hoja. */
@@ -215,8 +248,10 @@ export function guardarMarcaPendiente(id, destino) {
   const envio = claveEnvio(id, destino);
   if (marcandoEnvio.has(envio)) return Promise.resolve(null);
   cambiarEnvio(envio, true);
-  return marcar(id, destino, true).finally(() => cambiarEnvio(envio, false));
+  return marcar(id, destino, true, versionPendiente(id, destino)).finally(() => cambiarEnvio(envio, false));
 }
+
+const versionPendiente = (id, destino) => listaPendientes().find((p) => p.id === id && p.destino === destino)?.version_archivos;
 
 let reintento = null;
 
@@ -224,14 +259,22 @@ let reintento = null;
 export function reintentarMarcas() {
   if (reintento) return reintento;
   reintento = (async () => {
-    for (const { id, destino } of [...listaPendientes()]) {
+    const refrescadas = new Set(); // tarjetas con 409 de versión: se pide su detalle una sola vez por vuelta
+    for (const { id, destino, version_archivos: version } of [...listaPendientes()]) {
       if (!obtener()) return; // solo lectura, o la app se bloqueó (401) a media vuelta
       const envio = claveEnvio(id, destino);
       if (marcandoEnvio.has(envio) || !marcaPendiente(id, destino)) continue;
       cambiarEnvio(envio, true);
-      const { detalle } = await pedirMarca(id, destino, true);
+      const { detalle, error } = await pedirMarca(id, destino, true, version);
       cambiarEnvio(envio, false);
       if (detalle) aviso("✓ Marca guardada");
+      else if (esCambioDeVersion(error)) {
+        aviso(TEXTO_CAMBIO);
+        if (!refrescadas.has(id)) {
+          refrescadas.add(id);
+          await traerTarjetaNueva(id);
+        }
+      }
     }
   })().finally(() => { reintento = null; });
   return reintento;
@@ -297,11 +340,12 @@ function mostrarHoja(card, destino, n) {
     globalThis.removeEventListener("hashchange", quitar);
     if (hojaAbierta?.quitar === quitar) hojaAbierta = null;
   };
+  const version = versionDe(card); // la de la tarjeta para la que se abrió la hoja
   const botonMarcar = h("button", {
     class: "boton", type: "button",
     onclick: async () => {
       botonMarcar.disabled = true;
-      if (await marcar(card.id, destino, true)) quitar();
+      if (await marcar(card.id, destino, true, version)) quitar();
       else botonMarcar.disabled = false;
     },
   }, "Marcar como reenviado");

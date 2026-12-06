@@ -355,3 +355,133 @@ test("marca pendiente: si getItem funciona pero setItem lanza (cuota llena), la 
     almacenLocal.delete(CLAVE_PENDIENTES);
   }
 });
+
+// --- I2b: «Cambió después de reenviar» y el aviso de la bandeja ---
+
+const CAMBIO = "2026-12-04T22:30:00Z";
+const ETIQUETA = "Cambió después de reenviar";
+const etiquetas = (vista) => conClase(vista, "etiqueta-cambio");
+
+test("detalle: una tarjeta por reenviar que cambió muestra la etiqueta y la línea; sin cambio, no", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  empezar();
+  sembrarPendientes();
+  const d = { ...detalle("e1", "Grupo Norte"), cambio_tras_reenvio: CAMBIO, version_archivos: 2 };
+  responder = ({ ruta }) => (ruta === "/cards/e1" ? d : null);
+  let vista = vistaDetalle({ id: "e1" });
+  await esperar();
+  assert.deepEqual(etiquetas(vista).map(texto), [ETIQUETA]);
+  assert.equal(etiquetas(vista)[0].attrs["aria-hidden"], undefined, "los lectores de pantalla la leen");
+  assert.match(texto(vista), /Llegaron archivos nuevos después de que la reenviaste\. Vuelve a reenviarla\./);
+  salir(vista, "hashchange");
+
+  const limpia = { ...detalle("e2", "Grupo Norte"), cambio_tras_reenvio: null, version_archivos: 1 };
+  responder = ({ ruta }) => (ruta === "/cards/e2" ? limpia : null);
+  vista = vistaDetalle({ id: "e2" });
+  await esperar();
+  assert.equal(etiquetas(vista).length, 0);
+  assert.doesNotMatch(texto(vista), /Llegaron archivos nuevos/);
+  salir(vista, "hashchange");
+});
+
+test("detalle: una tarjeta ya reenviada no muestra la etiqueta aunque guarde la fecha del cambio", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  empezar();
+  sembrarPendientes();
+  const d = marcada({ ...detalle("e3", "Grupo Norte"), cambio_tras_reenvio: CAMBIO });
+  responder = ({ ruta }) => (ruta === "/cards/e3" ? d : null);
+  const vista = vistaDetalle({ id: "e3" });
+  await esperar();
+  assert.equal(etiquetas(vista).length, 0);
+  salir(vista, "hashchange");
+});
+
+test("bandeja (mosaico): la etiqueta va en el panel y en la tarjeta; el aviso trae un enlace por tarjeta cambiada, antes del panel", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  empezar();
+  sembrarPendientes();
+  almacenLocal.delete("chasep.vista");
+  const a = resumen("f1", "Grupo Norte", { cambio_tras_reenvio: CAMBIO, version_archivos: 2 });
+  const b = resumen("f2", "Grupo Sur", { fecha: "2026-12-03T17:05:00-06:00", cambio_tras_reenvio: CAMBIO, version_archivos: 3 });
+  const c = resumen("f3", "Grupo Este", { fecha: "2026-12-02T17:05:00-06:00", cambio_tras_reenvio: null, version_archivos: 1 });
+  const cambiadas = [
+    { id: "f1", titulo: "Corte f1", cambio_tras_reenvio: CAMBIO },
+    { id: "f2", titulo: "Corte f2", cambio_tras_reenvio: CAMBIO },
+  ];
+  responder = ({ ruta }) => {
+    if (ruta.includes("filtro=avisos")) return { cards: [], siguiente: null, por_reenviar: 0 };
+    if (ruta.startsWith("/cards?")) return { cards: [a, b, c], siguiente: null, por_reenviar: 3, cambiadas };
+    return ruta === "/cards/f1" ? detalle("f1", "Grupo Norte") : null;
+  };
+  const vista = vistaBandeja();
+  await esperar();
+
+  const [bloque] = conClase(vista, "aviso-cambiadas");
+  assert.ok(bloque, "hay bloque");
+  assert.equal(bloque.etiqueta, "section");
+  assert.equal(texto(buscar(bloque, (n) => n.etiqueta === "h2")[0]), "Cambiaron después de reenviarse");
+  const enlaces = buscar(bloque, (n) => n.etiqueta === "a");
+  assert.deepEqual(enlaces.map((x) => x.attrs.href), ["#/tarjeta/f1", "#/tarjeta/f2"]);
+  assert.deepEqual(enlaces.map(texto), ["Corte f1", "Corte f2"]);
+  assert.equal(buscar(bloque, (n) => n.etiqueta === "li").length, 2);
+  assert.match(texto(bloque), /Hoy 16:30|Ayer 16:30|\d{2}:\d{2}/, "con la hora del cambio");
+
+  const [panel] = conClase(vista, "panel-navy");
+  const [tarjeta] = conClase(vista, "tarjeta");
+  assert.equal(etiquetas(panel).length, 1);
+  assert.equal(etiquetas(tarjeta).length, 1);
+  assert.equal(etiquetas(vista).length, 2, "la tarjeta sin cambio no la lleva");
+  const hijos = buscar(vista, (n) => n.className === "bandeja-contenido")[0].hijos;
+  assert.ok(hijos.indexOf(bloque) < hijos.indexOf(panel), "el aviso va antes del panel");
+  salir(vista, "chasep:envio");
+});
+
+test("bandeja (lista): el aviso y la etiqueta también salen en el modo lista", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  empezar();
+  sembrarPendientes();
+  almacenLocal.set("chasep.vista", "lista");
+  const a = resumen("g1", "Grupo Norte", { cambio_tras_reenvio: CAMBIO, version_archivos: 2 });
+  responder = ({ ruta }) => (ruta.startsWith("/cards?")
+    ? { cards: [a], siguiente: null, por_reenviar: 1, cambiadas: [{ id: "g1", titulo: "Corte g1", cambio_tras_reenvio: CAMBIO }] } : null);
+  const vista = vistaBandeja();
+  await esperar();
+  assert.equal(conClase(vista, "aviso-cambiadas").length, 1);
+  assert.equal(etiquetas(conClase(vista, "lista")[0]).length, 1);
+  salir(vista, "chasep:envio");
+  almacenLocal.delete("chasep.vista");
+});
+
+test("bandeja: con `cambiadas` vacío, ausente o recargado sin elementos no hay bloque", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  empezar();
+  sembrarPendientes();
+  almacenLocal.delete("chasep.vista");
+  const a = resumen("h1", "Grupo Norte");
+  let cambiadas = [{ id: "h1", titulo: "Corte h1", cambio_tras_reenvio: CAMBIO }];
+  let incluir = true;
+  responder = ({ ruta }) => {
+    if (ruta.includes("filtro=avisos")) return { cards: [], siguiente: null, por_reenviar: 0 };
+    return ruta.startsWith("/cards?")
+      ? { cards: [a], siguiente: null, por_reenviar: 1, ...(incluir ? { cambiadas } : {}) } : detalle("h1", "Grupo Norte");
+  };
+  const vista = vistaBandeja();
+  await esperar();
+  assert.equal(conClase(vista, "aviso-cambiadas").length, 1);
+
+  // Al recargar se repinta con la respuesta nueva: así se va cuando se reenvía todo.
+  cambiadas = [];
+  globalThis.dispatchEvent(new CustomEvent("chasep:tarjeta", { detail: detalle("h1", "Grupo Norte") }));
+  await esperar();
+  assert.equal(conClase(vista, "aviso-cambiadas").length, 0, "[]: sin bloque");
+
+  cambiadas = [{ id: "h1", titulo: "Corte h1", cambio_tras_reenvio: CAMBIO }];
+  globalThis.dispatchEvent(new CustomEvent("chasep:tarjeta", { detail: detalle("h1", "Grupo Norte") }));
+  await esperar();
+  assert.equal(conClase(vista, "aviso-cambiadas").length, 1);
+  incluir = false; // una respuesta vieja, sin el campo, cuenta como []
+  globalThis.dispatchEvent(new CustomEvent("chasep:tarjeta", { detail: detalle("h1", "Grupo Norte") }));
+  await esperar();
+  assert.equal(conClase(vista, "aviso-cambiadas").length, 0, "sin el campo: sin bloque");
+  salir(vista, "chasep:envio");
+});

@@ -22,6 +22,9 @@ function fechaCorta(d) {
   return `${fmtNumDia.format(d)} ${limpiar(fmtMes.format(d))}`;
 }
 
+/** ¿Llegaron archivos nuevos después de reenviarla? Solo mientras la tarjeta sigue por reenviar. */
+export const cambioTrasReenvio = (card) => card?.estado === "por_reenviar" && Boolean(card.cambio_tras_reenvio);
+
 /** "Hoy 18:38" | "Ayer 21:43" | "lun 18:46" | "2 dic" */
 export function textoFecha(iso, ahora = new Date()) {
   const d = new Date(iso);

@@ -410,6 +410,17 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
   display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-height: 36px; padding: 0 4px 0 12px;
   border-radius: 18px; background: var(--azul-etiqueta); color: var(--azul-etiqueta-texto); font-size: 13px; font-weight: 700;
 }
+/* "Cambió después de reenviar": pastilla chica con los colores de .chip-destino. */
+.etiqueta-cambio {
+  display: inline-block; align-self: flex-start; max-width: 100%; padding: 2px 10px; border-radius: 12px;
+  background: var(--azul-etiqueta); color: var(--azul-etiqueta-texto); font-size: 12px; font-weight: 700; line-height: 1.4;
+}
+.aviso-cambiadas { padding: 12px 16px; border-radius: var(--radio); background: var(--azul-etiqueta); color: var(--texto); }
+.aviso-cambiadas-titulo { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--azul-etiqueta-texto); }
+.aviso-cambiadas-lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.aviso-cambiadas-lista li { font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.aviso-cambiadas-lista a { color: var(--azul-etiqueta-texto); font-weight: 700; }
+.aviso-cambiadas-hora { color: var(--plata); font-size: 13px; }
 .chip-texto { min-width: 0; overflow-wrap: anywhere; }
 .chip-quitar {
   flex-shrink: 0; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px;
