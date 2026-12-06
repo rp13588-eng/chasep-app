@@ -616,3 +616,22 @@ test("409 de versión en los reintentos: un aviso por tarjeta y destino, un solo
   assert.deepEqual(peticiones.filter((p) => p.metodo === "GET").map((p) => p.url.split("/cards/")[1]), ["w1", "w2"]);
   assert.equal(eventos, 2);
 });
+
+test("409 de versión en la hoja de respaldo: la hoja se cierra y no queda un segundo toque posible", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar({ puede: false });
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  await reenviar(cardV("v10", 2), "Grupo Norte", []);
+  const hoja = hojas().at(-1);
+  const botonMarcar = hoja.hijos.at(-1).hijos[0];
+  red409(3);
+  botonMarcar.oyentes.click[0]();
+  await esperar();
+  assert.equal(hojas().includes(hoja), false, "la hoja salió del DOM");
+  assert.equal(hojasRespaldo(), 0);
+  assert.equal(avisosV().at(-1), "La tarjeta cambió después de compartir. Revísala y reenvíala.");
+  // Reenviar otra vez con los archivos nuevos abre una hoja nueva (hojaAbierta quedó en null).
+  await reenviar(cardV("v10", 3), "Grupo Norte", []);
+  assert.equal(hojasRespaldo(), 1);
+  cerrarHojas();
+});

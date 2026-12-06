@@ -149,13 +149,19 @@ async function traerTarjetaNueva(id) {
  * `version`: la versión de archivos que se compartió; solo va con `marcado: true`.
  */
 export async function marcar(id, destino, marcado, version) {
+  return (await marcarConResultado(id, destino, marcado, version)).detalle;
+}
+
+/** Como `marcar`, pero dice también si el servidor rechazó la marca por una versión vieja (`cambio`). */
+async function marcarConResultado(id, destino, marcado, version) {
   const { detalle, error } = await pedirMarca(id, destino, marcado, version);
+  const cambio = Boolean(marcado && esCambioDeVersion(error));
   if (detalle) aviso(marcado ? "✓ Marcado como reenviado" : "Marca quitada");
-  else if (marcado && esCambioDeVersion(error)) {
+  else if (cambio) {
     aviso(TEXTO_CAMBIO);
     await traerTarjetaNueva(id);
   } else aviso(error instanceof SinConexion ? "Sin conexión: no se guardó la marca" : "No se pudo guardar la marca");
-  return detalle ?? null;
+  return { detalle: detalle ?? null, cambio };
 }
 
 /**
@@ -345,7 +351,9 @@ function mostrarHoja(card, destino, n) {
     class: "boton", type: "button",
     onclick: async () => {
       botonMarcar.disabled = true;
-      if (await marcar(card.id, destino, true, version)) quitar();
+      const { detalle, cambio } = await marcarConResultado(card.id, destino, true, version);
+      // Con un 409 lo descargado era de una versión vieja: la hoja se cierra, no queda un segundo toque posible.
+      if (detalle || cambio) quitar();
       else botonMarcar.disabled = false;
     },
   }, "Marcar como reenviado");
