@@ -90,7 +90,9 @@ describe("revisarFaltas", () => {
     // 11-dic 18:00: la de budget (9-dic) ya tiene más de 24 h; las del día sí se anotan.
     const anotadas = await revisarFaltas(env, cdmx("2026-12-11", "18:00"));
     expect(anotadas).not.toContain("budget");
-    expect(anotadas).toContain("icebreakers");
+    expect(anotadas).toContain("smartick");
+    // Icebreakers va sin vigilar de fábrica: no se anota aunque no haya llegado.
+    expect(anotadas).not.toContain("icebreakers");
 
     await env.DB.prepare("DELETE FROM faltas").run();
     const h = JSON.parse(horariosDeFabrica);
@@ -129,10 +131,26 @@ describe("revisarFaltas", () => {
   });
 
   it("dos reportes que faltan a la vez: un aviso por cada uno", async () => {
-    // Lunes 7-dic a las 18:30: faltan CHASEP interno (9:28), Icebreakers (11:25) y Compras (17:52).
+    // Lunes 7-dic a las 18:30: faltan CHASEP interno (9:28) y Compras (17:52). Icebreakers no se vigila.
     await llegoTodoMenos(cdmx("2026-12-07", "18:30"), "chasep_interno", "icebreakers", "compras");
-    expect((await revisarFaltas(env, cdmx("2026-12-07", "18:30"))).sort()).toEqual(["chasep_interno", "compras", "icebreakers"]);
-    expect(llamadas).toHaveLength(3);
+    expect((await revisarFaltas(env, cdmx("2026-12-07", "18:30"))).sort()).toEqual(["chasep_interno", "compras"]);
+    expect(llamadas).toHaveLength(2);
+  });
+
+  it("con 2 h de tolerancia (CHASEP interno), la falta se anota a las 2 h, no a los 30 min", async () => {
+    // Lunes 7-dic: CHASEP interno a las 9:28.
+    await llegoTodoMenos(cdmx("2026-12-07", "11:20"), "chasep_interno");
+    expect(await revisarFaltas(env, cdmx("2026-12-07", "10:00"))).toEqual([]);
+    expect(await revisarFaltas(env, cdmx("2026-12-07", "11:20"))).toEqual([]);
+    expect(await revisarFaltas(env, cdmx("2026-12-07", "11:30"))).toEqual(["chasep_interno"]);
+    expect(await faltas()).toEqual([{ tipo: "chasep_interno", esperada: isoCdmx("2026-12-07", "09:28"), avisada: isoCdmx("2026-12-07", "11:30") }]);
+  });
+
+  it("un lunes día 1 no se espera CHASEP interno: no hay falta", async () => {
+    // Lunes 1-feb-2027 a las 12:00. HyCite (día 1, 10:49) sí se espera, pero con 2 h aún no vence.
+    await llegoTodoMenos(cdmx("2027-02-01", "12:00"), "chasep_interno", "hycite");
+    expect(await revisarFaltas(env, cdmx("2027-02-01", "12:00"))).toEqual([]);
+    expect(await revisarFaltas(env, cdmx("2027-02-01", "12:50"))).toEqual(["hycite"]);
   });
 
   it("en silencio anota la falta sin avisar; el resumen de las 7:00 la incluye y la marca", async () => {

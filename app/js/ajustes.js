@@ -7,7 +7,7 @@ import { cerrar, marcarSalidaManual } from "./sesion.js";
 import { ir } from "./rutas.js";
 import {
   agregarDestino, quitarDestino, cuerpoConfig, hayCambiosConfig, ubicarErrorConfig, textoErrorCarga, textoErrorConfig, salirDeSesion, VARIABLES_PIE, MAX_DESTINO,
-  MAX_NOMBRE_TIPO, borradorHorario, leerBorradorHorario, ubicarErrorHorarios, textoHorario,
+  MAX_NOMBRE_TIPO, borradorHorario, leerBorradorHorario, ubicarErrorHorarios, textoHorario, textoTolerancia, TOLERANCIAS, TOLERANCIA_MIN,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { mensajePanel } from "./lista.js";
@@ -24,12 +24,13 @@ function interruptor(texto, activo, alCambiar, desactivado) {
   return h("label", { class: "fila-interruptor" }, h("span", {}, texto), caja);
 }
 
-/** Lo que dice la fila cerrada de un tipo: "Dom y mié · 17:05", "Sin horario" u "Horario incompleto". */
+/** Lo que dice la fila cerrada de un tipo: "Dom y mié · 17:05", "Lun · 9:28 · excepto día 1 · espera 2 h", "Sin horario" u "Horario incompleto". */
 function resumenBorrador(b) {
   const r = leerBorradorHorario(b);
   if (r.error) return "Horario incompleto";
   if (!r.horario) return "Sin horario";
-  return `${textoHorario(r.horario)}${r.horario.vigilar ? "" : " · sin vigilar"}`;
+  const espera = r.horario.tolerancia ? ` · espera ${textoTolerancia(r.horario.tolerancia)}` : "";
+  return `${textoHorario(r.horario)}${espera}${r.horario.vigilar ? "" : " · sin vigilar"}`;
 }
 
 /**
@@ -51,7 +52,7 @@ function panelHorarios({ soloLectura = false } = {}) {
   const panel = h("section", { class: "panel panel-horarios", "aria-label": "Horarios" },
     h("div", { class: "horarios-cabecera" },
       h("h2", { class: "seccion-titulo" }, "Horarios"),
-      h("p", { class: "texto-suave" }, "A qué hora se espera cada reporte (hora de CDMX). Con Vigilar encendido, si pasan 30 min y no llega, te aviso.")),
+      h("p", { class: "texto-suave" }, "A qué hora se espera cada reporte (hora de CDMX). Con Vigilar encendido, si pasa su tolerancia (30 min, si no la cambias) y no llega, te aviso.")),
     cuerpo);
 
   function tomar(lista, horarios) {
@@ -200,12 +201,28 @@ function panelHorarios({ soloLectura = false } = {}) {
         errorCampo(`${b.tipo}.${campo}`, (malo) => entrada.setAttribute("aria-invalid", String(malo))));
     }
 
-    /** Vigilar, días y horas: solo si el tipo tiene horario. */
+    /** Cuánto se espera antes de avisar. Si el horario trae una tolerancia que no está en la lista, se agrega. */
+    function campoTolerancia() {
+      const opciones = [...new Set([...TOLERANCIAS, Number(b.tolerancia) || TOLERANCIA_MIN])].sort((x, y) => x - y);
+      const lista = h("select", {
+        class: "entrada", "aria-label": `Tolerancia de ${nombre}`, disabled: soloLectura,
+        onchange: () => { b.tolerancia = Number(lista.value); alEditar("tolerancia"); },
+      }, opciones.map((min) => h("option", { value: String(min) }, textoTolerancia(min))));
+      lista.value = String(Number(b.tolerancia) || TOLERANCIA_MIN);
+      return h("div", { class: "campo-bloque" },
+        h("span", { class: "campo-titulo" }, "Tolerancia"),
+        lista,
+        h("p", { class: "texto-suave" }, "Cuánto se espera después de su hora antes de avisar que no llegó."));
+    }
+
+    /** Vigilar, días, horas, tolerancia y (por semana) los días del mes en que no corre: solo si el tipo tiene horario. */
     function dibujarCampos() {
       errores.delete(`${b.tipo}.dias`);
       errores.delete(`${b.tipo}.horas`);
+      errores.delete(`${b.tipo}.excepto`);
       if (!b.cada) return campos.replaceChildren();
-      campos.replaceChildren(
+      // replaceChildren no descarta null: la lista se arma solo con lo que hay.
+      campos.replaceChildren(...[
         interruptor("Vigilar", b.vigilar, (v) => { b.vigilar = v; alEditar("vigilar"); }, soloLectura),
         b.cada === "semana"
           ? botonesSemana()
@@ -216,7 +233,15 @@ function panelHorarios({ soloLectura = false } = {}) {
         campoTexto({
           campo: "horas", titulo: "Horas", valor: b.horas, ejemplo: "11:25, 19:25", etiqueta: `Horas de ${nombre}`,
           ayuda: "De 1 a 4 horas, separadas por comas.", alCambiar: (v) => { b.horas = v; },
-        }));
+        }),
+        campoTolerancia(),
+        b.cada === "semana"
+          ? campoTexto({
+            campo: "excepto", titulo: "No corre si cae en", valor: b.excepto, ejemplo: "1", etiqueta: `Días del mes en que no corre ${nombre}`,
+            ayuda: "Opcional. Días del mes en que no se espera: del 1 al 31, «último» o «penúltimo».", alCambiar: (v) => { b.excepto = v; },
+          })
+          : null,
+      ].filter(Boolean));
     }
 
     const selector = h("select", {

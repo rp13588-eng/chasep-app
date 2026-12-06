@@ -30,6 +30,13 @@ async function llego(tipo: string, id: string, ...horas: string[]) {
 
 const fila = (filas: FilaEstado[], tipo: string) => filas.find((f) => f.tipo === tipo)!;
 
+/** De fábrica Icebreakers va sin vigilar (solo deja tarjeta si hay corte nuevo); aquí se enciende para probar dos corridas al día. */
+async function vigilarIcebreakers() {
+  const h = JSON.parse(horariosDeFabrica);
+  h.tipos = h.tipos.map((t: { tipo: string }) => (t.tipo === "icebreakers" ? { ...t, vigilar: true } : t));
+  await env.DB.prepare("UPDATE config SET valor = ? WHERE clave = 'horarios'").bind(JSON.stringify(h)).run();
+}
+
 describe("llegadas al ingestar", () => {
   it("un envío nuevo y su repetición dejan dos llegadas con el tipo de la tarjeta", async () => {
     const id = `budget-${crypto.randomUUID()}`;
@@ -101,6 +108,7 @@ describe("semáforo por tipo (leerEstado)", () => {
   });
 
   it("Icebreakers usa el mismo id dos veces al día: la corrida de las 19:25 cuenta su propia llegada", async () => {
+    await vigilarIcebreakers();
     await llego("icebreakers", "icebreakers-2026-12-07", isoCdmx("2026-12-07", "11:27"));
     expect(fila(await leerEstado(env.DB, cdmx("2026-12-07", "15:00")), "icebreakers").semaforo).toBe("verde");
     expect(fila(await leerEstado(env.DB, cdmx("2026-12-07", "20:00")), "icebreakers")).toMatchObject({ semaforo: "rojo", llegada: null });
@@ -109,9 +117,29 @@ describe("semáforo por tipo (leerEstado)", () => {
   });
 
   it("una corrida adelantada hasta 60 min cuenta para la que sigue, no para la anterior", async () => {
+    await vigilarIcebreakers();
     await llego("icebreakers", "icebreakers-adelantado", isoCdmx("2026-12-07", "18:40"));
     expect(fila(await leerEstado(env.DB, cdmx("2026-12-07", "18:45")), "icebreakers")).toMatchObject({ esperada: isoCdmx("2026-12-07", "11:25"), llegada: null, semaforo: "rojo" });
     expect(fila(await leerEstado(env.DB, cdmx("2026-12-07", "19:30")), "icebreakers")).toMatchObject({ llegada: isoCdmx("2026-12-07", "18:40"), semaforo: "verde" });
+  });
+
+  it("de fábrica: Icebreakers sin vigilar; CHASEP interno y HyCite con 2 h de tolerancia; CHASEP interno no corre en día 1", async () => {
+    const tipos = JSON.parse(horariosDeFabrica).tipos as { tipo: string; vigilar: boolean; tolerancia?: number; excepto?: number[] }[];
+    const de = (tipo: string) => tipos.find((t) => t.tipo === tipo)!;
+    expect(tipos.filter((t) => !t.vigilar).map((t) => t.tipo)).toEqual(["icebreakers"]);
+    expect(tipos.filter((t) => t.tolerancia !== undefined).map((t) => [t.tipo, t.tolerancia])).toEqual([["chasep_interno", 120], ["hycite", 120]]);
+    expect(de("chasep_interno").excepto).toEqual([1]);
+
+    // Lunes 7-dic: CHASEP interno a las 9:28. A los 90 min sigue en espera; si llega a las 11:20, a tiempo; a las 2 h sin llegar, rojo.
+    expect(fila(await leerEstado(env.DB, cdmx("2026-12-07", "10:58")), "chasep_interno").semaforo).toBe("amarillo");
+    expect(fila(await leerEstado(env.DB, cdmx("2026-12-07", "11:28")), "chasep_interno").semaforo).toBe("rojo");
+    await llego("chasep_interno", "chasep_interno-2026-12-07", isoCdmx("2026-12-07", "11:20"));
+    expect(fila(await leerEstado(env.DB, cdmx("2026-12-07", "11:28")), "chasep_interno").semaforo).toBe("verde");
+
+    // Lunes 1-feb-2027: no se espera corrida; la última sigue siendo la del 25-ene y la próxima, la del 8-feb.
+    expect(fila(await leerEstado(env.DB, cdmx("2027-02-01", "12:00")), "chasep_interno")).toMatchObject({
+      esperada: isoCdmx("2027-01-25", "09:28"), proxima: isoCdmx("2027-02-08", "09:28"),
+    });
   });
 
   it("gris: lo anterior al inicio de la vigilancia, y un tipo sin vigilar", async () => {

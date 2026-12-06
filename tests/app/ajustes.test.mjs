@@ -115,6 +115,31 @@ test("horarios: salen de GET /estado, un tipo por fila con su resumen y sus día
   assert.equal(texto(botonHorarios(vista)), "Guardado");
 });
 
+test("horarios: la tolerancia y los días en que no corre se editan y viajan en el PUT", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = red();
+  const vista = vistaAjustes();
+  await esperar();
+  // De entrada: 30 min y sin excepciones. Un horario por mes no tiene el campo de excepciones.
+  assert.equal(conEtiqueta(vista, "Tolerancia de Budget").value, "30");
+  assert.equal(conEtiqueta(vista, "Días del mes en que no corre Budget").attrs.value, "");
+  assert.equal(conEtiqueta(vista, "Días del mes en que no corre Quincena"), undefined);
+  assert.equal(conEtiqueta(vista, "Tolerancia de Quincena").value, "30");
+
+  elegir(conEtiqueta(vista, "Tolerancia de Budget"), "120");
+  escribirEn(conEtiqueta(vista, "Días del mes en que no corre Budget"), "día uno");
+  botonHorarios(vista).oyentes.click[0]();
+  await esperar();
+  assert.deepEqual(r.puts, [], "con un día que no se entiende no sale nada");
+  assert.equal(conEtiqueta(vista, "Días del mes en que no corre Budget").attrs["aria-invalid"], "true");
+
+  escribirEn(conEtiqueta(vista, "Días del mes en que no corre Budget"), "1");
+  assert.equal(resumenes(vista)[0], "Dom y mié · 17:05 · excepto día 1 · espera 2 h");
+  botonHorarios(vista).oyentes.click[0]();
+  await esperar();
+  assert.deepEqual(r.puts[0].tipos[0], { tipo: "budget", vigilar: true, cada: "semana", dias: [0, 3], horas: ["17:05"], tolerancia: 120, excepto: [1] });
+});
+
 test("horarios: Guardar manda a PUT /horarios la lista completa de los tipos con horario", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] }); // el aviso "Horarios guardados" se quita solo a los 3 s
   const r = red();

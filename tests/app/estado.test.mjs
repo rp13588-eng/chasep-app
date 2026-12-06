@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   textoHorario, textoSemaforo, cuandoProxima, cuandoLlego, ordenarEstado, resumenEstado,
-  leerDiasMes, textoDiasMes, leerHoras, borradorHorario, leerBorradorHorario, ubicarErrorHorarios,
+  leerDiasMes, textoDiasMes, leerHoras, borradorHorario, leerBorradorHorario, ubicarErrorHorarios, textoTolerancia,
 } from "../../app/js/logica.js";
 
 // Domingo 6-dic-2026. CDMX es UTC−6 fijo: las 17:05 son las 23:05Z.
@@ -120,13 +120,42 @@ test("leerHoras: de 1 a 4 horas HH:MM; «9:28» se normaliza a «09:28»", () =>
 test("borradorHorario y leerBorradorHorario: ida y vuelta de lo que guarda el Worker", () => {
   const budget = { tipo: "budget", vigilar: true, cada: "semana", dias: [0, 3], horas: ["17:05"] };
   const quincena = { tipo: "quincena", vigilar: false, cada: "mes", dias: [14, -2], horas: ["16:56"] };
-  assert.deepEqual(borradorHorario("budget", budget), { tipo: "budget", cada: "semana", vigilar: true, diasSemana: [0, 3], diasMes: "", horas: "17:05" });
-  assert.deepEqual(borradorHorario("quincena", quincena), { tipo: "quincena", cada: "mes", vigilar: false, diasSemana: [], diasMes: "14, penúltimo", horas: "16:56" });
+  assert.deepEqual(borradorHorario("budget", budget),
+    { tipo: "budget", cada: "semana", vigilar: true, diasSemana: [0, 3], diasMes: "", horas: "17:05", tolerancia: 30, excepto: "" });
+  assert.deepEqual(borradorHorario("quincena", quincena),
+    { tipo: "quincena", cada: "mes", vigilar: false, diasSemana: [], diasMes: "14, penúltimo", horas: "16:56", tolerancia: 30, excepto: "" });
   assert.deepEqual(leerBorradorHorario(borradorHorario("budget", budget)), { horario: budget });
   assert.deepEqual(leerBorradorHorario(borradorHorario("quincena", quincena)), { horario: quincena });
   // Sin horario: vigilar queda encendido para cuando se le ponga uno.
-  assert.deepEqual(borradorHorario("avisos", null), { tipo: "avisos", cada: "", vigilar: true, diasSemana: [], diasMes: "", horas: "" });
+  assert.deepEqual(borradorHorario("avisos", null),
+    { tipo: "avisos", cada: "", vigilar: true, diasSemana: [], diasMes: "", horas: "", tolerancia: 30, excepto: "" });
   assert.deepEqual(leerBorradorHorario(borradorHorario("avisos", null)), { horario: null });
+});
+
+test("tolerancia y días en que no corre: ida y vuelta, y solo viajan si dicen algo", () => {
+  const interno = { tipo: "chasep_interno", vigilar: true, cada: "semana", dias: [1], horas: ["09:28"], tolerancia: 120, excepto: [1] };
+  const borrador = borradorHorario("chasep_interno", interno);
+  assert.equal(borrador.tolerancia, 120);
+  assert.equal(borrador.excepto, "1");
+  assert.deepEqual(leerBorradorHorario(borrador), { horario: interno });
+  assert.equal(textoHorario(interno), "Lun · 9:28 · excepto día 1");
+  assert.equal(textoHorario({ ...interno, excepto: [1, 15, -1] }), "Lun · 9:28 · excepto días 1, 15 y último");
+
+  // El select entrega texto; 30 y el campo vacío no viajan.
+  assert.deepEqual(leerBorradorHorario({ ...borrador, tolerancia: "30", excepto: "  " }).horario,
+    { tipo: "chasep_interno", vigilar: true, cada: "semana", dias: [1], horas: ["09:28"] });
+  assert.deepEqual(leerBorradorHorario({ ...borrador, excepto: "1, último" }).horario.excepto, [1, -1]);
+  assert.equal(leerBorradorHorario({ ...borrador, excepto: "día uno" }).campo, "excepto");
+
+  // En un horario por mes no hay excepciones: lo que hubiera en el campo no viaja.
+  const hycite = { tipo: "hycite", vigilar: true, cada: "mes", dias: [1, 10, 20], horas: ["10:49"], tolerancia: 120 };
+  assert.deepEqual(leerBorradorHorario({ ...borradorHorario("hycite", hycite), excepto: "1" }), { horario: hycite });
+
+  assert.equal(textoTolerancia(30), "30 min");
+  assert.equal(textoTolerancia(60), "1 h");
+  assert.equal(textoTolerancia(120), "2 h");
+  assert.equal(textoTolerancia(90), "1 h 30 min");
+  assert.equal(textoTolerancia(undefined), "30 min");
 });
 
 test("leerBorradorHorario: dice qué campo falta antes de mandar nada", () => {

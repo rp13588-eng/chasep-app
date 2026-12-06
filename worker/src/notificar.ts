@@ -1,7 +1,7 @@
 // Envío de avisos: a todos los equipos, al ingestar y en el resumen de las 7:00.
 // Sin rutas ni sesión: ingest lo importa y así no se cierra el ciclo auth → ingest → avisos → auth.
 import { leerConfig } from "./config";
-import { consultaLlegada, desdeDe, leerHorarios, proximaCorrida, TOLERANCIA_MS, ultimaCorrida } from "./horarios";
+import { consultaLlegada, desdeDe, leerHorarios, proximaCorrida, toleranciaMs, ultimaCorrida } from "./horarios";
 import { enSilencio, minutoCdmx, primeraHoraTrasSilencio } from "./silencio";
 import type { Config } from "./tipos";
 import { ahoraISO } from "./util";
@@ -169,8 +169,8 @@ function horaCdmx(ms: number): string {
 }
 
 /**
- * Corre cada 10 min (cron). Por cada tipo vigilado mira su última corrida esperada: si pasaron 30 min
- * (y menos de 24 h), es posterior al inicio de la vigilancia y no llegó nada, la anota en `faltas` y manda
+ * Corre cada 10 min (cron). Por cada tipo vigilado mira su última corrida esperada: si pasó su tolerancia
+ * (30 min si el horario no trae otra, y menos de 24 h), es posterior al inicio de la vigilancia y no llegó nada, la anota en `faltas` y manda
  * "⚠️ No llegó <reporte>". Cada falta se anota una sola vez, así que avisa una sola vez. En silencio no
  * suena: queda con `avisada` NULL y sale en el resumen de las 7:00. Lo mismo si el aviso falla: `avisada`
  * solo se llena después de mandarlo. Devuelve los tipos que anotó.
@@ -182,7 +182,7 @@ export async function revisarFaltas(env: Cloudflare.Env, ahoraMs: number): Promi
     const esperada = h.vigilar && tipo ? ultimaCorrida(h, ahoraMs) : null;
     if (!tipo || esperada === null || esperada < desdeDe(h, horarios.desde)) return [];
     const pasado = ahoraMs - esperada;
-    if (pasado < TOLERANCIA_MS || pasado > MS_DIA) return [];
+    if (pasado < toleranciaMs(h) || pasado > MS_DIA) return [];
     return [{ tipo, esperada, proxima: proximaCorrida(h, ahoraMs) }];
   });
   if (vencidas.length === 0) return [];

@@ -13,6 +13,10 @@ export type Horario = {
   cada: "semana" | "mes";
   dias: number[];
   horas: string[];
+  /** Minutos que se espera un reporte antes de darlo por no llegado. Sin el campo, 30. */
+  tolerancia?: number;
+  /** Solo en `semana`: días del mes (como en `mes`) en que no se espera corrida. P. ej. [1]: no corre si cae en día 1. */
+  excepto?: number[];
   /** Desde cuándo vale este horario. Lo pone el Worker al cambiarlo o al encender "Vigilar" (`conDesde`). */
   desde?: string;
 };
@@ -23,8 +27,11 @@ export type Horario = {
 export type Horarios = { desde: string; tipos: Horario[] };
 export type Semaforo = "verde" | "amarillo" | "rojo" | "gris";
 
-/** Un reporte llega "a tiempo" hasta 30 min después de su hora; pasado eso sin llegar, falta. */
-export const TOLERANCIA_MS = 30 * 60_000;
+/** Un reporte llega "a tiempo" hasta 30 min después de su hora; pasado eso sin llegar, falta. Cada horario puede traer la suya. */
+export const TOLERANCIA_MIN = 30;
+export const TOLERANCIA_MS = TOLERANCIA_MIN * 60_000;
+const TOLERANCIA_MAX_MIN = 240;
+export const toleranciaMs = (h: Horario) => (h.tolerancia ?? TOLERANCIA_MIN) * 60_000;
 /** Una llegada cuenta para su corrida desde 60 min antes de la hora (una corrida adelantada a mano). */
 export const ANTICIPO_MS = 60 * 60_000;
 
@@ -36,12 +43,17 @@ const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Medianoche (en UTC) del día de CDMX en que cae `ms`. */
 const diaCdmx = (ms: number) => Math.floor((ms - DESFASE_CDMX_MS) / MS_DIA) * MS_DIA;
 
-function tocaEseDia(h: Horario, dia: number): boolean {
-  const f = new Date(dia);
-  if (h.cada === "semana") return h.dias.includes(f.getUTCDay());
+/** ¿El día del mes de `f` está en la lista? (1…31, −1 = último, −2 = penúltimo) */
+function esDiaDelMes(dias: number[], f: Date): boolean {
   const n = f.getUTCDate();
   const ultimo = new Date(Date.UTC(f.getUTCFullYear(), f.getUTCMonth() + 1, 0)).getUTCDate();
-  return h.dias.includes(n) || (n === ultimo && h.dias.includes(-1)) || (n === ultimo - 1 && h.dias.includes(-2));
+  return dias.includes(n) || (n === ultimo && dias.includes(-1)) || (n === ultimo - 1 && dias.includes(-2));
+}
+
+function tocaEseDia(h: Horario, dia: number): boolean {
+  const f = new Date(dia);
+  if (h.cada === "semana") return h.dias.includes(f.getUTCDay()) && !esDiaDelMes(h.excepto ?? [], f);
+  return esDiaDelMes(h.dias, f);
 }
 
 /** El instante (ms UTC) de una hora "HH:MM" de CDMX en ese día. */
@@ -81,15 +93,21 @@ export function proximaCorrida(h: Horario, ahoraMs: number): number | null {
 }
 
 /**
- * Color de la última corrida esperada de un tipo vigilado. Verde: llegó hasta 30 min después de su hora.
- * Amarillo: llegó más tarde, o ya pasó su hora y todavía no llega. Rojo: pasaron 30 min y no llegó.
+ * Color de la última corrida esperada de un tipo vigilado. Verde: llegó dentro de su tolerancia (30 min si el
+ * horario no trae otra). Amarillo: llegó más tarde, o ya pasó su hora y todavía no llega. Rojo: pasó la tolerancia y no llegó.
  * Gris: no hay corrida, o es anterior a `desde` (lo de antes de vigilar no se califica: sus horas de
  * llegada vienen de la importación).
  */
-export function semaforo(esperadaMs: number | null, llegadaMs: number | null, ahoraMs: number, desdeMs: number): Semaforo {
+export function semaforo(
+  esperadaMs: number | null,
+  llegadaMs: number | null,
+  ahoraMs: number,
+  desdeMs: number,
+  tolerancia = TOLERANCIA_MS,
+): Semaforo {
   if (esperadaMs === null || esperadaMs < desdeMs) return "gris";
-  if (llegadaMs !== null) return llegadaMs <= esperadaMs + TOLERANCIA_MS ? "verde" : "amarillo";
-  return ahoraMs - esperadaMs >= TOLERANCIA_MS ? "rojo" : "amarillo";
+  if (llegadaMs !== null) return llegadaMs <= esperadaMs + tolerancia ? "verde" : "amarillo";
+  return ahoraMs - esperadaMs >= tolerancia ? "rojo" : "amarillo";
 }
 
 /** Desde cuándo se vigila un tipo: lo más tarde entre el inicio general y el último cambio de su horario. */
@@ -97,12 +115,14 @@ export function desdeDe(h: Horario, general: string): number {
   return Math.max(Date.parse(general), h.desde ? Date.parse(h.desde) : 0);
 }
 
+// La tolerancia no cuenta: cambiarla no mueve las corridas esperadas.
 const mismoHorario = (a: Horario, b: Horario) =>
-  a.cada === b.cada && a.dias.join() === b.dias.join() && a.horas.join() === b.horas.join();
+  a.cada === b.cada && a.dias.join() === b.dias.join() && a.horas.join() === b.horas.join() &&
+  (a.excepto ?? []).join() === (b.excepto ?? []).join();
 
 /**
- * Los horarios que se van a guardar, cada uno con su `desde`. Uno nuevo, uno al que le cambiaron días u
- * horas y uno al que le encendieron "Vigilar" empiezan a contar `ahora`: con el horario viejo no se puede
+ * Los horarios que se van a guardar, cada uno con su `desde`. Uno nuevo, uno al que le cambiaron días,
+ * horas o excepciones y uno al que le encendieron "Vigilar" empiezan a contar `ahora`: con el horario viejo no se puede
  * saber si su última corrida "llegó", y saldría un "No llegó" de algo que nadie esperaba. Los demás
  * conservan el suyo.
  */
@@ -115,8 +135,15 @@ export function conDesde(nuevos: Horario[], guardados: Horario[], ahora: string)
   });
 }
 
-/** Minutos entre dos corridas del mismo día: con menos, sus ventanas se enciman y una falta se pierde. */
-const MIN_ENTRE_HORAS = 60;
+/**
+ * Entre dos corridas del mismo día debe caber la tolerancia de la primera más el anticipo de la segunda
+ * (60 min): con menos, una llegada dentro de la tolerancia contaría para la corrida siguiente y la falta
+ * de la primera no se revisaría.
+ */
+const ANTICIPO_MIN = ANTICIPO_MS / 60_000;
+const DIA_DEL_MES = (n: number) => (n >= 1 && n <= 31) || n === -1 || n === -2;
+// 1…31 y al final penúltimo (−2) y último (−1).
+const ordenDelMes = (a: number, b: number) => (a < 0 ? 100 + a : a) - (b < 0 ? 100 + b : b);
 const minutos = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 
 const mal = (campo: string, que: string): never => {
@@ -140,23 +167,35 @@ export function validarHorarios(valor: unknown, idsDeTipo: string[]): Horario[] 
     if (v.cada !== "semana" && v.cada !== "mes") mal(campo("cada"), "debe ser semana o mes");
     const dias = v.dias;
     if (!enteros(dias) || dias.length === 0 || new Set(dias).size !== dias.length) return mal(campo("dias"), "al menos un día, sin repetir");
-    const diaValido = v.cada === "semana" ? (n: number) => n >= 0 && n <= 6 : (n: number) => (n >= 1 && n <= 31) || n === -1 || n === -2;
+    const diaValido = v.cada === "semana" ? (n: number) => n >= 0 && n <= 6 : DIA_DEL_MES;
     if (!dias.every(diaValido)) mal(campo("dias"), v.cada === "semana" ? "de 0 (domingo) a 6 (sábado)" : "del 1 al 31, −1 (último) o −2 (penúltimo)");
     const horas = v.horas;
     if (!Array.isArray(horas) || horas.length < 1 || horas.length > 4) return mal(campo("horas"), "de 1 a 4 horas");
     if (!horas.every((x): x is string => typeof x === "string" && HORA.test(x))) return mal(campo("horas"), "formato HH:MM");
     if (new Set(horas).size !== horas.length) mal(campo("horas"), "sin repetir");
-    const enOrden = [...horas].sort();
-    if (enOrden.some((x, i) => i > 0 && minutos(x) - minutos(enOrden[i - 1]) < MIN_ENTRE_HORAS)) {
-      mal(campo("horas"), "con al menos una hora entre una y otra");
+    const tolerancia = v.tolerancia === undefined ? TOLERANCIA_MIN : v.tolerancia;
+    if (!Number.isInteger(tolerancia) || (tolerancia as number) < TOLERANCIA_MIN || (tolerancia as number) > TOLERANCIA_MAX_MIN) {
+      return mal(campo("tolerancia"), `de ${TOLERANCIA_MIN} a ${TOLERANCIA_MAX_MIN} minutos`);
     }
+    const separacion = (tolerancia as number) + ANTICIPO_MIN;
+    const enOrden = [...horas].sort();
+    if (enOrden.some((x, i) => i > 0 && minutos(x) - minutos(enOrden[i - 1]) < separacion)) {
+      mal(campo("horas"), `con al menos ${separacion} min entre una y otra (su tolerancia más una hora)`);
+    }
+    const excepto = v.excepto === undefined ? [] : v.excepto;
+    if (!enteros(excepto) || new Set(excepto).size !== excepto.length || !excepto.every(DIA_DEL_MES)) {
+      return mal(campo("excepto"), "días del mes del 1 al 31, −1 (último) o −2 (penúltimo), sin repetir");
+    }
+    if (excepto.length > 0 && v.cada !== "semana") mal(campo("excepto"), "solo en horarios por semana");
     return {
       tipo: v.tipo,
       vigilar: v.vigilar as boolean,
       cada: v.cada as Horario["cada"],
-      // Los días del mes: 1…31 y al final penúltimo (−2) y último (−1).
-      dias: [...dias].sort((a, b) => (a < 0 ? 100 + a : a) - (b < 0 ? 100 + b : b)),
+      dias: [...dias].sort(ordenDelMes),
       horas: enOrden,
+      // Solo viajan si dicen algo: la tolerancia de siempre y la lista vacía no se guardan.
+      ...(tolerancia === TOLERANCIA_MIN ? {} : { tolerancia: tolerancia as number }),
+      ...(excepto.length === 0 ? {} : { excepto: [...excepto].sort(ordenDelMes) }),
     };
   });
 }

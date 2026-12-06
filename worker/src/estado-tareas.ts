@@ -3,7 +3,9 @@
 import { Hono } from "hono";
 import { exigirSesion } from "./auth";
 import { ErrorValidacion, leerConfig } from "./config";
-import { conDesde, consultaLlegada, desdeDe, leerHorarios, proximaCorrida, semaforo, SIN_VIGILANCIA, ultimaCorrida, validarHorarios } from "./horarios";
+import {
+  conDesde, consultaLlegada, desdeDe, leerHorarios, proximaCorrida, semaforo, SIN_VIGILANCIA, toleranciaMs, ultimaCorrida, validarHorarios,
+} from "./horarios";
 import type { Horario, Horarios, Semaforo } from "./horarios";
 import { ahoraISO } from "./util";
 
@@ -51,7 +53,7 @@ export async function leerEstado(db: D1Database, ahoraMs: number): Promise<FilaE
       esperada: iso(c?.esperada ?? null),
       llegada,
       proxima: iso(c?.proxima ?? null),
-      semaforo: c && c.h.vigilar ? semaforo(c.esperada, llegada === null ? null : Date.parse(llegada), ahoraMs, desdeDe(c.h, horarios.desde)) : "gris",
+      semaforo: c && c.h.vigilar ? semaforo(c.esperada, llegada === null ? null : Date.parse(llegada), ahoraMs, desdeDe(c.h, horarios.desde), toleranciaMs(c.h)) : "gris",
     };
   });
 }

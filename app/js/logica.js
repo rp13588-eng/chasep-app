@@ -573,6 +573,7 @@ const DIAS_CORTOS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const ORDEN_SEMAFORO = { rojo: 0, amarillo: 1, verde: 2, gris: 3 };
 
 const mayuscula = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
+const minuscula = (t) => (t ? t[0].toLowerCase() + t.slice(1) : t);
 /** ["a", "b", "c"] -> "a, b y c" */
 const enLista = (partes) => (partes.length > 1 ? `${partes.slice(0, -1).join(", ")} y ${partes.at(-1)}` : partes[0] ?? "");
 /** "09:28" -> "9:28" */
@@ -609,11 +610,27 @@ function textoDiasDelMes(dias) {
   return `${numeros.length > 1 ? "Días" : "Día"} ${enLista([...numeros.map(String), ...finales])}`;
 }
 
-/** "Dom y mié · 17:05" | "Lun a sáb · 11:25 y 19:25" | "Todos los días · 21:39" | "Día 14 y penúltimo · 16:56" */
+/**
+ * "Dom y mié · 17:05" | "Lun a sáb · 11:25 y 19:25" | "Todos los días · 21:39" | "Día 14 y penúltimo · 16:56" |
+ * "Lun · 9:28 · excepto día 1" (un horario semanal que no corre ciertos días del mes)
+ */
 export function textoHorario(h) {
   if (!h) return "";
   const dias = h.cada === "mes" ? textoDiasDelMes(h.dias ?? []) : textoDiasSemana(h.dias ?? []);
-  return [dias, enLista((h.horas ?? []).map(sinCero))].filter(Boolean).join(" · ");
+  const excepto = h.cada === "semana" && h.excepto?.length ? `excepto ${minuscula(textoDiasDelMes(h.excepto))}` : "";
+  return [dias, enLista((h.horas ?? []).map(sinCero)), excepto].filter(Boolean).join(" · ");
+}
+
+/** Lo que se espera un reporte antes de darlo por no llegado, si el horario no dice otra cosa (minutos). */
+export const TOLERANCIA_MIN = 30;
+/** Las opciones de Ajustes › Horarios, en minutos. */
+export const TOLERANCIAS = [30, 60, 120, 180];
+
+/** 30 → "30 min" | 60 → "1 h" | 120 → "2 h" | 90 → "1 h 30 min" */
+export function textoTolerancia(min) {
+  const m = Number(min) || TOLERANCIA_MIN;
+  const horas = Math.floor(m / 60);
+  return [horas ? `${horas} h` : "", m % 60 ? `${m % 60} min` : ""].filter(Boolean).join(" ");
 }
 
 /** "" si es hoy | "lun" (hace menos de una semana) | "20 nov" */
@@ -733,6 +750,8 @@ export function borradorHorario(tipo, horario) {
     diasSemana: horario?.cada === "semana" ? [...horario.dias] : [],
     diasMes: horario?.cada === "mes" ? textoDiasMes(horario.dias) : "",
     horas: (horario?.horas ?? []).map(sinCero).join(", "),
+    tolerancia: horario?.tolerancia ?? TOLERANCIA_MIN,
+    excepto: horario?.cada === "semana" ? textoDiasMes(horario.excepto ?? []) : "",
   };
 }
 
@@ -746,7 +765,19 @@ export function leerBorradorHorario(b) {
   }
   const horas = leerHoras(b.horas);
   if (!horas) return { campo: "horas", error: `Revisa las horas: de 1 a ${MAX_HORAS}, escritas como 11:25` };
-  return { horario: { tipo: b.tipo, vigilar: Boolean(b.vigilar), cada: b.cada, dias, horas } };
+  // Los días en que no corre: solo en un horario por semana, y el campo puede ir vacío.
+  const hayExcepto = semana && String(b.excepto ?? "").trim() !== "";
+  const excepto = hayExcepto ? leerDiasMes(b.excepto) : [];
+  if (!excepto) return { campo: "excepto", error: "Revisa los días: del 1 al 31, «último» o «penúltimo»" };
+  const tolerancia = Number(b.tolerancia) || TOLERANCIA_MIN;
+  // Como el Worker: la tolerancia de siempre y la lista vacía no viajan.
+  return {
+    horario: {
+      tipo: b.tipo, vigilar: Boolean(b.vigilar), cada: b.cada, dias, horas,
+      ...(tolerancia === TOLERANCIA_MIN ? {} : { tolerancia }),
+      ...(excepto.length ? { excepto } : {}),
+    },
+  };
 }
 
 /** El `campo` de un 400 de `PUT /horarios` ("horarios.budget.horas") → { tipo, campo } | { general }. */

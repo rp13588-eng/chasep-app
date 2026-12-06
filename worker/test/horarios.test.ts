@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ErrorValidacion } from "../src/config";
-import { conDesde, desdeDe, proximaCorrida, semaforo, TOLERANCIA_MS, ultimaCorrida, validarHorarios } from "../src/horarios";
+import { conDesde, desdeDe, proximaCorrida, semaforo, TOLERANCIA_MS, toleranciaMs, ultimaCorrida, validarHorarios } from "../src/horarios";
 import type { Horario } from "../src/horarios";
 
 /** Milisegundos de una fecha y hora de CDMX (UTC−6). */
@@ -49,6 +49,19 @@ describe("corridas esperadas (hora de CDMX)", () => {
     expect(proximaCorrida(ultimo, cdmx("2027-06-01", "00:00"))).toBe(cdmx("2027-06-30", "08:49"));
   });
 
+  it("un horario semanal puede saltarse días del mes: CHASEP interno no corre el lunes que cae en día 1", () => {
+    const interno: Horario = { tipo: "chasep_interno", vigilar: true, cada: "semana", dias: [1], horas: ["09:28"], excepto: [1] };
+    // 1-feb-2027 y 1-mar-2027 son lunes.
+    expect(ultimaCorrida(interno, cdmx("2027-02-01", "12:00"))).toBe(cdmx("2027-01-25", "09:28"));
+    expect(proximaCorrida(interno, cdmx("2027-01-26", "00:00"))).toBe(cdmx("2027-02-08", "09:28"));
+    expect(proximaCorrida(interno, cdmx("2027-02-23", "00:00"))).toBe(cdmx("2027-03-08", "09:28"));
+    // Un lunes cualquiera sí corre, y sin la excepción el día 1 también.
+    expect(ultimaCorrida(interno, cdmx("2026-12-07", "12:00"))).toBe(cdmx("2026-12-07", "09:28"));
+    expect(ultimaCorrida({ ...interno, excepto: [] }, cdmx("2027-02-01", "12:00"))).toBe(cdmx("2027-02-01", "09:28"));
+    // «último»: el lunes 31-may-2027 no corre.
+    expect(ultimaCorrida({ ...interno, excepto: [-1] }, cdmx("2027-05-31", "12:00"))).toBe(cdmx("2027-05-24", "09:28"));
+  });
+
   it("sin corrida en 62 días devuelve null", () => {
     const feb30: Horario = { tipo: "kof", vigilar: true, cada: "mes", dias: [30], horas: ["08:49"] };
     expect(ultimaCorrida(feb30, cdmx("2027-03-29", "12:00"))).toBe(cdmx("2027-01-30", "08:49"));
@@ -76,6 +89,16 @@ describe("semáforo", () => {
     expect(semaforo(esperada, null, esperada + TOLERANCIA_MS, desde)).toBe("rojo");
     expect(semaforo(esperada, null, esperada + 5 * 3_600_000, desde)).toBe("rojo");
   });
+  it("con otra tolerancia (2 h): verde hasta las 2 h, rojo a las 2 h sin llegar", () => {
+    const dosHoras = toleranciaMs({ ...BUDGET, tolerancia: 120 });
+    expect(dosHoras).toBe(120 * MIN);
+    expect(toleranciaMs(BUDGET)).toBe(TOLERANCIA_MS);
+    expect(semaforo(esperada, esperada + 90 * MIN, esperada + 200 * MIN, desde, dosHoras)).toBe("verde");
+    expect(semaforo(esperada, esperada + 121 * MIN, esperada + 200 * MIN, desde, dosHoras)).toBe("amarillo");
+    expect(semaforo(esperada, null, esperada + 119 * MIN, desde, dosHoras)).toBe("amarillo");
+    expect(semaforo(esperada, null, esperada + 120 * MIN, desde, dosHoras)).toBe("rojo");
+  });
+
   it("gris: sin corrida, o una corrida anterior al inicio de la vigilancia (llegara o no)", () => {
     expect(semaforo(null, null, esperada, desde)).toBe("gris");
     const vieja = cdmx("2026-12-02", "17:05");
@@ -129,11 +152,23 @@ describe("validarHorarios", () => {
     expect(campo({ tipos: [{ ...budget, horas: ["01:00", "02:00", "03:00", "04:00", "05:00"] }] })).toBe("horarios.budget.horas");
   });
 
-  it("dos horas del mismo tipo van con al menos una hora entre sí", () => {
+  it("entre dos horas del mismo tipo cabe la tolerancia más una hora", () => {
     // Con 10:05 y 10:40, la falta de las 10:05 nunca se revisaría: a las 10:40 la última corrida ya es otra.
     expect(campo({ tipos: [{ ...budget, horas: ["10:40", "10:05"] }] })).toBe("horarios.budget.horas");
-    expect(campo({ tipos: [{ ...budget, horas: ["10:00", "10:59"] }] })).toBe("horarios.budget.horas");
-    expect(campo({ tipos: [{ ...budget, horas: ["10:00", "11:00", "19:25"] }] })).toBeNull();
+    // Con 10:00 y 11:00, lo que llegue a las 10:05 contaría para las 11:00 (su ventana abre una hora antes).
+    expect(campo({ tipos: [{ ...budget, horas: ["10:00", "11:00"] }] })).toBe("horarios.budget.horas");
+    expect(campo({ tipos: [{ ...budget, horas: ["10:00", "11:30", "19:25"] }] })).toBeNull();
+    expect(campo({ tipos: [{ ...budget, tolerancia: 120, horas: ["09:00", "11:30"] }] })).toBe("horarios.budget.horas");
+    expect(campo({ tipos: [{ ...budget, tolerancia: 120, horas: ["09:00", "12:00"] }] })).toBeNull();
+  });
+
+  it("tolerancia y excepto: opcionales; solo se guardan si dicen algo", () => {
+    const uno = (extra: object) => validarHorarios({ tipos: [{ ...budget, ...extra }] }, IDS)[0];
+    expect(uno({ tolerancia: 30, excepto: [] })).toEqual({ tipo: "budget", vigilar: true, cada: "semana", dias: [0, 3], horas: ["17:05"] });
+    expect(uno({ tolerancia: 120, excepto: [-1, 15, 1] })).toMatchObject({ tolerancia: 120, excepto: [1, 15, -1] });
+    for (const tolerancia of [29, 241, 45.5, "60", null]) expect(campo({ tipos: [{ ...budget, tolerancia }] })).toBe("horarios.budget.tolerancia");
+    for (const excepto of [[0], [32], [1, 1], [1.5], "1"]) expect(campo({ tipos: [{ ...budget, excepto }] })).toBe("horarios.budget.excepto");
+    expect(campo({ tipos: [{ ...budget, cada: "mes", dias: [1], excepto: [1] }] })).toBe("horarios.budget.excepto");
   });
 
   it("no toma `desde` del cuerpo", () => {
@@ -159,6 +194,12 @@ describe("desde de cada horario (conDesde, desdeDe)", () => {
     expect(conDesde([{ ...BUDGET, horas: ["19:00"] }], guardados, AHORA)[0].desde).toBe(AHORA);
     expect(conDesde([{ ...BUDGET, dias: [0] }], guardados, AHORA)[0].desde).toBe(AHORA);
     expect(conDesde([{ ...QUINCENA, cada: "semana", dias: [1] }], guardados, AHORA)[0].desde).toBe(AHORA);
+  });
+
+  it("cambiar las excepciones cuenta desde ahora; cambiar la tolerancia no", () => {
+    const guardado = { ...BUDGET, desde: viejo };
+    expect(conDesde([{ ...BUDGET, excepto: [1] }], [guardado], AHORA)[0].desde).toBe(AHORA);
+    expect(conDesde([{ ...BUDGET, tolerancia: 120 }], [guardado], AHORA)[0].desde).toBe(viejo);
   });
 
   it("encender Vigilar cuenta desde ahora; apagarlo no mueve nada", () => {

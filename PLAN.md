@@ -387,7 +387,8 @@ Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con e
 - [x] **5. Logo e ícono CHASEP** (publicado el 6-dic-2026, commit `59d91c7`): ícono de la app, pantalla de carga y encabezado con el logo de `reportes-chasep`. Alejandro eligió la opción A (emblema a color sobre blanco); se regenera con `scripts/iconos.sh`.
   - En el iPhone, el ícono y la pantalla de carga nuevos salen al quitar la app de la pantalla de inicio y volver a agregarla.
 - [ ] **1. Pantalla "Estado"** (hoy, se publica después de las 17:50): una fila por tipo con su última tarjeta, la próxima corrida y el semáforo; horarios editables en Ajustes; aviso "⚠️ No llegó <reporte>" a los 30 min, que respeta el silencio.
-  - Decisiones: una llegada es cada `POST /ingest` (tabla `llegadas`); un horario por tipo en la fila `horarios` de `config`; tolerancia fija de 30 min; cron cada 10 min; no se vigila nada anterior al 6-dic a las 17:05. "Vigilar" encendido en los 10 tipos con horario.
+  - Decisiones: una llegada es cada `POST /ingest` (tabla `llegadas`); un horario por tipo en la fila `horarios` de `config`; tolerancia de 30 min, que cada horario puede cambiar; cron cada 10 min; no se vigila nada anterior al 6-dic a las 17:05, ni lo anterior al último cambio de cada horario.
+  - Ajustes de Alejandro (6-dic): "Vigilar" encendido en los tipos con horario menos Icebreakers (solo deja tarjeta si hay corte nuevo); CHASEP interno y HyCite con 2 h de tolerancia (esperan a que él entre al portal); CHASEP interno no se espera el lunes que cae en día 1 (ese día corre el cierre mensual de HyCite).
   - Sin horario: Radiografía (solo deja tarjeta si hay una nueva), TMR flyer, resumen y ponentes, Bootcamp registrados, Invitaciones, Avisos y Otros.
 - [ ] **4. Buscar dentro de los PDF** (martes 8-dic, toca el watcher).
 - [ ] **3. Comparar cortes** (martes 8-dic).
