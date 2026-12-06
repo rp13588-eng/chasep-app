@@ -19,6 +19,8 @@ APP_ORIGIN = "https://chasep-app.pages.dev"
 RP_ID = "chasep-app.pages.dev"
 RP_NAME = "CHASEP Reportes"
 VAPID_SUJETO = "https://chasep-app.pages.dev"
+# Llave pública VAPID (la privada es el secreto VAPID_PRIVADA).
+VAPID_PUBLICA = "BIFsz-YKHCwsrHHdDk8ZYBZYTu8QcJHjejR44vFE0E6tAoo__KOTzV2B0zIyEGk8gXN9yGkhHXP98Bz-chKShRw"
 
 [triggers]
 crons = ["0 * * * *"]
