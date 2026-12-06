@@ -361,6 +361,7 @@ Pendiente:
 - **HyCite, Parte B:** la skill pide captura.py para "Crecimiento HyCite", pero el prompt arma el PDF con un script. Se revisa con la primera corrida.
 
 ### Fase 2 · Avisos, silencio, 7:00 y Vanessa
+- **Estado (6-dic-2026):** código publicado (Worker y app en bc59f0f, migraciones 0004 y 0005, cron cada hora). Falta que Alejandro active los avisos en iPhone y Mac y probar la página de Vanessa en producción; las casillas se marcan al probarlas. Plan: `docs/superpowers/plans/2026-12-06-fase-2.md`.
 - [ ] Web Push en iPhone y Mac:
   - llaves VAPID como secretos;
   - `POST /subscribe` por equipo;
