@@ -149,6 +149,51 @@ class TestCiclo(PruebaEnvio):
         self.assertEqual(fila.proximo, ahora)
 
 
+class TestOrdenDeAsignacion(PruebaEnvio):
+    """I3: los archivos con fecha en el nombre se asignan antes que los sin fecha (un HTML cae en la tarjeta del PDF)."""
+
+    def setUp(self):
+        super().setUp()
+        [self.carpeta] = self.carpetas("smartick")
+        self.T = ts(2026, 12, 4, 21, 44)
+
+    def dos_archivos(self):
+        self.escribir(self.carpeta.ruta / "Smartick_dashboard.html", b"<html>demo</html>", self.T)
+        self.escribir(self.carpeta.ruta / "Smartick_2026-12-04.pdf", b"%PDF-demo", self.T + 20)
+
+    def miembros_de(self, card_id):
+        return [f[0] for f in self.estado.con.execute(
+            "SELECT nombre FROM miembros WHERE card_id = ? ORDER BY nombre", (card_id,))]
+
+    def test_importacion_el_html_sin_fecha_cae_en_la_tarjeta_del_pdf(self):
+        self.dos_archivos()
+        ahora = self.T + 86400
+        modulo_ciclo.agrupar_listos(self.listos([self.carpeta], ahora), [self.carpeta], self.estado, ahora)
+        self.assertEqual(self.tarjetas(), ["smartick-2026-12-04"])
+        self.assertEqual(self.miembros_de("smartick-2026-12-04"), ["Smartick_2026-12-04.pdf", "Smartick_dashboard.html"])
+
+    def test_en_vivo_el_html_sin_fecha_cae_en_la_tarjeta_del_pdf(self):
+        self.dos_archivos()
+        ahora = ahora_de_prueba()  # en vivo el tiempo es el de llegada: los dos listos en el mismo ciclo, pasada la espera
+        modulo_ciclo.agrupar_listos(self.listos([self.carpeta], ahora, "vivo"), [self.carpeta], self.estado, ahora)
+        self.assertEqual(self.tarjetas(), ["smartick-2026-12-04"])
+        self.assertEqual(self.miembros_de("smartick-2026-12-04"), ["Smartick_2026-12-04.pdf", "Smartick_dashboard.html"])
+
+    def test_un_archivo_sin_fecha_sin_hermano_abre_su_tarjeta_por_hora(self):
+        self.escribir(self.carpeta.ruta / "Smartick_dashboard.html", b"<html>demo</html>", self.T)
+        ahora = self.T + 86400
+        modulo_ciclo.agrupar_listos(self.listos([self.carpeta], ahora), [self.carpeta], self.estado, ahora)
+        self.assertEqual(self.tarjetas(), ["smartick-20261204-2144"])
+
+    def test_clasificar_se_llama_una_vez_por_archivo(self):
+        self.dos_archivos()
+        ahora = self.T + 86400
+        listos = self.listos([self.carpeta], ahora)
+        with mock.patch.object(modulo_ciclo, "clasificar", wraps=modulo_ciclo.clasificar) as c:
+            modulo_ciclo.agrupar_listos(listos, [self.carpeta], self.estado, ahora)
+        self.assertEqual(c.call_count, 2)
+
+
 class TestPayload(PruebaEnvio):
     def tarjeta(self, card_id="x-1", tipo="budget", miembros=(), **datos):
         base = {"titulo": "Título", "fecha": "2026-12-09T17:05:00-06:00", "variables": {"fecha": "9 de diciembre"},
