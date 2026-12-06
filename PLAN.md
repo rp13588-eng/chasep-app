@@ -201,7 +201,7 @@ CLAUDE.md · PLAN.md · README.md (contrato meta.json + ejemplo por tipo)
 docs/      ENCARGO.md · CHASEP-Reportes-Paso-1.md · superpowers/plans/
 app/       PWA: index.html, manifest.webmanifest, sw.js, js/, css/, icons/
 mudanza/   página de mudanza que sirve GitHub Pages (la app vive en Cloudflare Pages)
-scripts/   publicar-app.sh · alta-equipo.sh · revisar-secretos.sh · sesion-local.sh · iconos.sh
+scripts/   publicar-app.sh · regresar.sh · alta-equipo.sh · revisar-secretos.sh · sesion-local.sh · iconos.sh (+ iconos.swift, logo-chasep.png)
 worker/    wrangler.toml, src/, migrations/, test/
 watcher/   chasep_watcher.py, tipos.py, agrupar.py, importar.py, tests/, com.chasep.reportes.watcher.plist
 tests/app/ pruebas de la PWA (node --test)

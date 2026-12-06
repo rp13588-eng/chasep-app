@@ -60,7 +60,7 @@ const ARCHIVOS_SHELL = [
   "vendor/simplewebauthn-browser/types/index.js",
   "fonts/outfit.woff2",
   "fonts/plus-jakarta-sans.woff2",
-  "icons/icono.svg",
+  "icons/emblema.png",
   "icons/icon-180.png",
   "icons/icon-192.png",
   "icons/icon-512.png",

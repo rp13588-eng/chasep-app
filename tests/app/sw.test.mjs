@@ -373,6 +373,26 @@ test("el shell precarga cada módulo de app/js (un módulo fuera de la lista no 
   assert.deepEqual(faltan, []);
 });
 
+test("cada archivo del shell existe en app/ (uno que falte hace fallar toda la instalación del service worker)", async () => {
+  const { access } = await import("node:fs/promises");
+  const lista = fuente.slice(fuente.indexOf("const ARCHIVOS_SHELL = ["), fuente.indexOf("];", fuente.indexOf("const ARCHIVOS_SHELL = [")));
+  const rutas = [...lista.matchAll(/"([^"]+)"/g)].map((m) => m[1]).filter((r) => r !== "./");
+  assert.ok(rutas.includes("icons/emblema.png"), "el emblema del encabezado va en el shell");
+  const faltan = [];
+  for (const r of rutas) await access(new URL(`../../app/${r}`, import.meta.url)).catch(() => faltan.push(r));
+  assert.deepEqual(faltan, []);
+});
+
+test("index.html: el ícono, el emblema y cada pantalla de carga que nombra existen en app/icons", async () => {
+  const { access } = await import("node:fs/promises");
+  const html = await readFile(new URL("../../app/index.html", import.meta.url), "utf8");
+  const rutas = [...html.matchAll(/(?:href|src)="(icons\/[^"]+)"/g)].map((m) => m[1]);
+  assert.equal(rutas.filter((r) => r.startsWith("icons/carga-")).length, 8);
+  const faltan = [];
+  for (const r of rutas) await access(new URL(`../../app/${r}`, import.meta.url)).catch(() => faltan.push(r));
+  assert.deepEqual(faltan, []);
+});
+
 // --- Ola final de arreglos ---
 
 test("sw: con mala señal la red primero se rinde antes que la página (api.js: 10 s) y contesta con la copia", async () => {

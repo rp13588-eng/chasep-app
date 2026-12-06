@@ -1,16 +1,9 @@
 #!/bin/bash
-# Genera los PNG de app/icons/ a partir de los SVG, con qlmanage y sips (solo macOS).
+# Genera en app/icons/ los íconos, el emblema y las pantallas de carga, a partir del logo CHASEP
+# (scripts/logo-chasep.png). Solo macOS: usa Swift con CoreGraphics.
+#   scripts/iconos.sh        con la opción elegida (la de OPCION)
+#   scripts/iconos.sh B      con la otra: A = emblema a color sobre blanco; B = blanco y plateado sobre azul
 set -euo pipefail
-cd "$(dirname "$0")/../app/icons"
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-
-qlmanage -t -s 1024 -o "$tmp" icono.svg >/dev/null 2>&1
-# icon-180 (iOS) sale del cuadrado completo: iOS rellena de negro la transparencia.
-qlmanage -t -s 1024 -o "$tmp" icono-maskable.svg >/dev/null 2>&1
-
-sips -z 180 180 "$tmp/icono-maskable.svg.png" --out icon-180.png >/dev/null
-sips -z 192 192 "$tmp/icono.svg.png" --out icon-192.png >/dev/null
-sips -z 512 512 "$tmp/icono.svg.png" --out icon-512.png >/dev/null
-sips -z 512 512 "$tmp/icono-maskable.svg.png" --out icon-512-maskable.png >/dev/null
-echo "Íconos generados en app/icons/"
+cd "$(dirname "$0")/.."
+OPCION="${1:-A}"
+swift scripts/iconos.swift scripts/logo-chasep.png app/icons "$OPCION"

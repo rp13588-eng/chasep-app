@@ -57,7 +57,13 @@ a { color: var(--azul); }
 .vista { display: flex; flex-direction: column; gap: 12px; }
 
 .encabezado { display: flex; flex-direction: column; gap: 2px; padding: 0 4px; }
-.marca { font-size: 11px; font-weight: 700; letter-spacing: 0.14em; color: var(--azul); }
+.marca { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; color: var(--azul); }
+/* El emblema CHASEP va antes del nombre en todos los encabezados. */
+.marca::before { content: ""; width: 17px; height: 18px; flex-shrink: 0; background: url("../icons/emblema.png") center / contain no-repeat; }
+
+/* Lo que se ve mientras carga el JS (index.html); la primera vista lo reemplaza. */
+.carga { min-height: 70vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+.carga p { margin: 0; font-family: var(--fuente-titulo); font-weight: 600; font-size: 20px; color: var(--navy); }
 .titulo { margin: 0; font-family: var(--fuente-titulo); font-weight: 600; font-size: 30px; line-height: 1.1; color: var(--navy); }
 
 .panel { background: var(--panel); border-radius: var(--radio); padding: 16px; }
