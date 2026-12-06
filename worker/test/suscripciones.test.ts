@@ -14,7 +14,7 @@ afterEach(() => vi.restoreAllMocks());
 const con = (t: string | null, extra: Record<string, string> = {}) => ({ ...(t ? { Authorization: `Bearer ${t}` } : {}), ...extra });
 const suscribir = (cuerpo: unknown, t: string | null = token) =>
   pedir("/subscribe", { method: "POST", headers: con(t, { "Content-Type": "application/json" }), body: JSON.stringify(cuerpo) });
-type Lista = { equipos: { endpoint_hash: string; equipo: string; creado: string; ultimo_ok: string | null; este: boolean }[] };
+type Lista = { equipos: { endpoint_hash: string; equipo: string; creado: string; ultimo_ok: string | null }[] };
 const listar = async (t = token) => (await (await pedir("/subscribe", { headers: con(t) })).json()) as Lista;
 const cuantas = async () => ((await env.DB.prepare("SELECT COUNT(*) AS n FROM suscripciones").first<{ n: number }>())!).n;
 
@@ -53,26 +53,39 @@ describe("/subscribe", () => {
     expect(fila).toEqual({ p256dh: nuevas.keys.p256dh, equipo: "iPhone de prueba", passkey_id: pk });
   });
 
-  it("la lista no expone el endpoint y marca el equipo de esta sesión", async () => {
+  it("el equipo lo nombra la app si lo manda (una passkey sincronizada no sirve para nombrarlo)", async () => {
+    const s = await suscripcionDePrueba();
+    expect((await suscribir({ ...s, equipo: "Mac" })).status).toBe(201);
+    const fila = await env.DB.prepare("SELECT equipo FROM suscripciones WHERE endpoint = ?").bind(s.endpoint).first();
+    expect(fila).toEqual({ equipo: "Mac" });
+    expect((await suscribir({ ...s, equipo: "x".repeat(61) })).status).toBe(400);
+  });
+
+  it("la lista trae el endpoint_hash (SHA-256 hex del endpoint) para que la app reconozca su equipo", async () => {
     const s = await suscripcionDePrueba();
     await suscribir(s);
-    const otraPk = await insertarPasskey();
-    const otro = await sesionDePrueba(otraPk);
-    await suscribir(await suscripcionDePrueba(), otro);
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s.endpoint)))]
+      .map((x) => x.toString(16).padStart(2, "0")).join("");
+    expect((await listar()).equipos.some((e) => e.endpoint_hash === hash)).toBe(true);
+  });
 
+  it("la lista no expone el endpoint ni las llaves", async () => {
+    const s = await suscripcionDePrueba();
+    await suscribir(s);
+    const otro = await sesionDePrueba(await insertarPasskey());
+    await suscribir(await suscripcionDePrueba(), otro);
     const texto = JSON.stringify(await listar());
     expect(texto).not.toContain(s.endpoint);
     expect(texto).not.toContain(s.keys.p256dh);
-    const { equipos } = await listar();
-    expect(equipos.filter((e) => e.este).every((e) => e.equipo === "iPhone de prueba")).toBe(true);
-    expect(equipos.some((e) => !e.este)).toBe(true);
+    expect(texto).not.toContain(s.keys.auth);
   });
 
   it("DELETE quita un equipo por su endpoint_hash", async () => {
     const s = await suscripcionDePrueba();
     await suscribir(s);
     const antes = await cuantas();
-    const hash = (await listar()).equipos.find((e) => e.este)!.endpoint_hash;
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s.endpoint)))]
+      .map((x) => x.toString(16).padStart(2, "0")).join("");
     expect((await pedir(`/subscribe/${hash}`, { method: "DELETE", headers: con(token) })).status).toBe(204);
     expect(await cuantas()).toBe(antes - 1);
     expect((await pedir(`/subscribe/${hash}`, { method: "DELETE", headers: con(token) })).status).toBe(404);

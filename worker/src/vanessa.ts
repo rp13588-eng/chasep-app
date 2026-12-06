@@ -154,17 +154,25 @@ vanessa.post("/q/:token", async (c) => {
     return formulario(db, f!, "Escribe qué hay que corregir.", comentario, 400);
   }
 
-  // Un solo uso: solo gana el primer envío, aunque lleguen dos a la vez.
+  // Un solo uso: solo gana el primer envío, aunque lleguen dos a la vez, y solo si la tarjeta sigue en la
+  // versión del token (una corrección pudo llegar en medio). Token y tarjeta se marcan en el mismo lote.
   const ahora = ahoraISO();
-  const usado = await db
-    .prepare("UPDATE confirmaciones SET usado_en = ?, resultado = ?, comentario = ? WHERE token = ? AND usado_en IS NULL AND vence > ?")
-    .bind(ahora, accion, comentario || null, f!.token, ahora)
-    .run();
-  if (usado.meta.changes === 0) return YA();
-  await db
-    .prepare("UPDATE cards SET confirmado_en = ?, confirmacion_resultado = ?, confirmacion_comentario = ? WHERE id = ?")
-    .bind(ahora, accion, comentario || null, f!.card_id)
-    .run();
+  const [usado] = await db.batch([
+    db
+      .prepare(
+        `UPDATE confirmaciones SET usado_en = ?1, resultado = ?2, comentario = ?3
+           WHERE token = ?4 AND usado_en IS NULL AND vence > ?1
+             AND version_archivos = (SELECT version_archivos FROM cards WHERE id = confirmaciones.card_id)`,
+      )
+      .bind(ahora, accion, comentario || null, f!.token),
+    db
+      .prepare(
+        `UPDATE cards SET confirmado_en = ?1, confirmacion_resultado = ?2, confirmacion_comentario = ?3
+           WHERE id = ?4 AND EXISTS (SELECT 1 FROM confirmaciones WHERE token = ?5 AND usado_en = ?1)`,
+      )
+      .bind(ahora, accion, comentario || null, f!.card_id, f!.token),
+  ]);
+  if (usado.meta.changes === 0) return problema(await buscar(db, f!.token), Date.now()) ?? YA();
 
   // Es respuesta directa: avisa aunque sea horario de silencio.
   const envio = enviarATodos(c.env, {

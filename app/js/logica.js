@@ -532,3 +532,18 @@ export function llaveAplicacion(base64url) {
   const b64 = base64url.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(base64url.length / 4) * 4, "=");
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
+
+/** SHA-256 hex del endpoint: el mismo `endpoint_hash` que guarda el Worker. */
+export async function hashEndpoint(endpoint) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint));
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * "Este equipo" es el del endpoint de este navegador (no el de la passkey, que iCloud sincroniza).
+ * `suscrito` solo si el servidor todavía lo tiene: si lo quitaron desde otro equipo, vuelve a "Activar".
+ */
+export function marcarEste(equipos, hashLocal) {
+  const lista = equipos.map((e) => ({ ...e, este: hashLocal !== null && e.endpoint_hash === hashLocal }));
+  return { equipos: lista, suscrito: lista.some((e) => e.este) };
+}

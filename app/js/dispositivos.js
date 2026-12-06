@@ -2,7 +2,7 @@
 // En iPhone los avisos solo funcionan con la app agregada a la pantalla de inicio, y el permiso se pide
 // dentro del toque: por eso `Notification.requestPermission()` es lo primero que espera `activar`.
 import { pedir, SinConexion } from "./api.js";
-import { estadoAvisos, llaveAplicacion, TEXTOS_AVISOS, textoEquipo } from "./logica.js";
+import { estadoAvisos, hashEndpoint, llaveAplicacion, marcarEste, nombreEquipo, TEXTOS_AVISOS, textoEquipo } from "./logica.js";
 import { h, aviso } from "./ui.js";
 
 const esIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -37,13 +37,10 @@ export function panelDispositivos({ soloLectura = false } = {}) {
         publica ? { publica } : pedir("/vapid"),
       ]);
       publica = vapid.publica;
-      equipos = lista.equipos;
-      suscrito = Boolean(local);
-      // Si el servidor ya no tiene este equipo (lo borró un 410) pero el navegador sí, se vuelve a dar de alta.
-      if (local && !equipos.some((e) => e.este) && permiso() === "granted") {
-        await pedir("/subscribe", { metodo: "POST", cuerpo: local.toJSON() });
-        equipos = (await pedir("/subscribe")).equipos;
-      }
+      // No se vuelve a dar de alta solo: si lo quitaron desde otro equipo, aquí aparece "Activar" otra vez.
+      const marcado = marcarEste(lista.equipos, local ? await hashEndpoint(local.endpoint) : null);
+      equipos = marcado.equipos;
+      suscrito = marcado.suscrito;
     } catch (err) {
       error = err instanceof SinConexion ? "Sin conexión." : "No se pudo cargar la lista de equipos.";
     }
@@ -59,7 +56,7 @@ export function panelDispositivos({ soloLectura = false } = {}) {
       const reg = await navigator.serviceWorker.ready;
       publica ??= (await pedir("/vapid")).publica;
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: llaveAplicacion(publica) });
-      await pedir("/subscribe", { metodo: "POST", cuerpo: sub.toJSON() });
+      await pedir("/subscribe", { metodo: "POST", cuerpo: { ...sub.toJSON(), equipo: nombreEquipo(navigator.userAgent) } });
       aviso("Avisos activados en este equipo");
     } catch {
       aviso("No se pudieron activar los avisos");

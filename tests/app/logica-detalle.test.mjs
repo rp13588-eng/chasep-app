@@ -166,3 +166,23 @@ test("llaveAplicacion: base64url de 65 bytes a Uint8Array", () => {
   const texto = Buffer.from(b).toString("base64url");
   assert.deepEqual([...llaveAplicacion(texto)], [...b]);
 });
+
+import { hashEndpoint, marcarEste } from "../../app/js/logica.js";
+
+test("hashEndpoint: SHA-256 hex, igual que el endpoint_hash del Worker", async () => {
+  const { createHash } = await import("node:crypto");
+  const ep = "https://web.push.apple.com/abc";
+  assert.equal(await hashEndpoint(ep), createHash("sha256").update(ep).digest("hex"));
+});
+
+test("marcarEste: este equipo es el del endpoint de este navegador, no el de la passkey", () => {
+  const equipos = [{ endpoint_hash: "a", equipo: "iPhone", este: true }, { endpoint_hash: "b", equipo: "Mac", este: true }];
+  const r = marcarEste(equipos, "b");
+  assert.deepEqual(r.equipos.map((e) => e.este), [false, true]);
+  assert.equal(r.suscrito, true);
+  const sin = marcarEste(equipos, null);
+  assert.deepEqual(sin.equipos.map((e) => e.este), [false, false]);
+  assert.equal(sin.suscrito, false);
+  // Quitado desde otro equipo: el navegador sigue suscrito pero el servidor ya no lo tiene → no está activo.
+  assert.equal(marcarEste(equipos, "zzz").suscrito, false);
+});

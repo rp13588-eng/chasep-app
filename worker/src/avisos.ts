@@ -31,13 +31,16 @@ async function sesionYEquipo(db: D1Database, sesionHash: string) {
 }
 
 avisos.post("/subscribe", async (c) => {
-  let cuerpo: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
+  let cuerpo: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown }; equipo?: unknown };
   try {
     cuerpo = await c.req.json();
   } catch {
     return c.json({ error: "el cuerpo no es JSON" }, 400);
   }
-  const { endpoint, keys } = cuerpo ?? {};
+  const { endpoint, keys, equipo } = cuerpo ?? {};
+  // El nombre lo manda la app (iPhone, Mac…): la passkey puede venir sincronizada de otro equipo.
+  const nombre = typeof equipo === "string" ? equipo.trim() : "";
+  if (equipo !== undefined && (nombre === "" || nombre.length > 60)) return c.json({ error: "equipo" }, 400);
   let url: URL | null = null;
   try {
     url = typeof endpoint === "string" && endpoint.length <= 1024 ? new URL(endpoint) : null;
@@ -58,19 +61,17 @@ avisos.post("/subscribe", async (c) => {
        ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth,
          passkey_id = excluded.passkey_id, equipo = excluded.equipo, ultimo_error = NULL`,
     )
-    .bind(ep, await sha256Hex(ep), keys!.p256dh, keys!.auth, yo.passkey_id, yo.equipo, ahoraISO())
+    .bind(ep, await sha256Hex(ep), keys!.p256dh, keys!.auth, yo.passkey_id, nombre || yo.equipo, ahoraISO())
     .run();
   return c.json({ ok: true }, 201);
 });
 
+// La app reconoce su propio equipo comparando el SHA-256 de su endpoint con `endpoint_hash`.
 avisos.get("/subscribe", async (c) => {
-  const yo = await sesionYEquipo(c.env.DB, c.get("sesionHash"));
   const { results } = await c.env.DB
-    .prepare("SELECT endpoint_hash, equipo, creado, ultimo_ok, passkey_id FROM suscripciones ORDER BY creado")
-    .all<{ endpoint_hash: string; equipo: string; creado: string; ultimo_ok: string | null; passkey_id: string | null }>();
-  return c.json({
-    equipos: results.map(({ passkey_id, ...e }) => ({ ...e, este: !!yo && passkey_id === yo.passkey_id })),
-  });
+    .prepare("SELECT endpoint_hash, equipo, creado, ultimo_ok FROM suscripciones ORDER BY creado")
+    .all<{ endpoint_hash: string; equipo: string; creado: string; ultimo_ok: string | null }>();
+  return c.json({ equipos: results });
 });
 
 avisos.post("/subscribe/prueba", async (c) => {

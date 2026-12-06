@@ -11,6 +11,7 @@ type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
 
 const MS_DIA = 86_400_000;
 export const LINEA_CONFIRMACION = "Confírmame aquí: ";
+const LINEA_CONFIRMACION_RE = /^Confírmame aquí: https?:\/\/\S+\/q\/[A-Za-z0-9_-]+[ \t]*$/gm;
 const MAX_CAMBIADAS = 10;
 const FECHA_UTC = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 const ID_CARD = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
@@ -120,6 +121,9 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
   const linkConfirmacion = f.confirmacion === 1 && f.token_confirmacion ? `${origen}/q/${f.token_confirmacion}` : null;
   let pie = !editado && dashboard.enPie ? pieConDashboard(f.pie, dashboard.link) : f.pie;
   if (!editado && linkConfirmacion) pie = `${pie.trimEnd()}\n\n${LINEA_CONFIRMACION}${linkConfirmacion}`.trimStart();
+  // Un pie editado conserva su texto, pero el link de Vanessa siempre es el de la versión actual:
+  // tras una corrección, el viejo ya no sirve.
+  if (editado && linkConfirmacion) pie = pie.replace(LINEA_CONFIRMACION_RE, `${LINEA_CONFIRMACION}${linkConfirmacion}`);
   return {
     ...resumen(f, origen, Date.now()),
     pie,

@@ -199,4 +199,35 @@ describe("POST /q/:token", () => {
     expect(d.confirmacion_estado).toBeNull();
     expect(d.pie).toContain(`/q/${lista[1]}`);
   });
+
+  it("un pie editado que trae el link viejo recibe el link nuevo tras una corrección", async () => {
+    const id = await quincena();
+    const [viejo] = await tokens(id);
+    const conLink = (await detalle(id)).pie.replace("Vane,", "Vane querida,");
+    expect(conLink).toContain(`/q/${viejo}`);
+    const r = await pedir(`/cards/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${sesion}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ pie: conLink }),
+    });
+    expect(r.status).toBe(200);
+    await quincena(id, "v2");
+    const [, nuevo] = await tokens(id);
+    const d = await detalle(id);
+    expect(d.pie_editado).toBe(true);
+    expect(d.pie).toContain("Vane querida,");
+    expect(d.pie).toContain(`/q/${nuevo}`);
+    expect(d.pie).not.toContain(`/q/${viejo}`);
+  });
+
+  it("una respuesta para una versión que ya cambió no marca la versión nueva", async () => {
+    const id = await quincena();
+    const [viejo] = await tokens(id);
+    // La corrección sube la versión sin crear token todavía (como si llegara entre la lectura y la escritura).
+    await env.DB.prepare("UPDATE cards SET version_archivos = version_archivos + 1 WHERE id = ?").bind(id).run();
+    const r = await responder(viejo, { accion: "ok" });
+    expect(r.status).toBe(410);
+    expect((await detalle(id)).confirmacion_estado).toBeNull();
+  });
 });
+
