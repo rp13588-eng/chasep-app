@@ -43,7 +43,7 @@ Van en el orden de su siguiente corrida. Cada una se pega igual que el paso 2, c
 | 12 | Reporte HyCite | `hycite.md` | jueves 10-dic, 10:49 |
 | 13 | Proyecto KOF | `kof.md` | 1-ene, 8:49 |
 
-Estos archivos se suben hoy; se avisa cuando estén.
+Ya están `tmr.md` y `smartick.md`. Los demás se suben hoy; se avisa cuando estén.
 
 Mientras una tarea no tenga su bloque, la skill igual la deja en la app, con un tipo y un pie genéricos.
 
