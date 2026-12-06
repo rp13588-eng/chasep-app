@@ -114,7 +114,7 @@ describe("semáforo por tipo (leerEstado)", () => {
     expect(fila(await leerEstado(env.DB, cdmx("2026-12-07", "19:30")), "icebreakers")).toMatchObject({ llegada: isoCdmx("2026-12-07", "18:40"), semaforo: "verde" });
   });
 
-  it("gris: lo anterior al inicio de la vigilancia sin llegada, y un tipo sin vigilar", async () => {
+  it("gris: lo anterior al inicio de la vigilancia, y un tipo sin vigilar", async () => {
     // El 6-dic a las 17:00 la última corrida de budget fue el 2-dic, antes de `desde`.
     expect(fila(await leerEstado(env.DB, cdmx("2026-12-06", "17:00")), "budget")).toMatchObject({ esperada: isoCdmx("2026-12-02", "17:05"), semaforo: "gris" });
     const h = JSON.parse(horariosDeFabrica);

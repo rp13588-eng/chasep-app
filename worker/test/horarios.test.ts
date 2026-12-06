@@ -76,11 +76,13 @@ describe("semáforo", () => {
     expect(semaforo(esperada, null, esperada + TOLERANCIA_MS, desde)).toBe("rojo");
     expect(semaforo(esperada, null, esperada + 5 * 3_600_000, desde)).toBe("rojo");
   });
-  it("gris: sin corrida, o una corrida anterior al inicio de la vigilancia que no tiene llegada", () => {
+  it("gris: sin corrida, o una corrida anterior al inicio de la vigilancia (llegara o no)", () => {
     expect(semaforo(null, null, esperada, desde)).toBe("gris");
     const vieja = cdmx("2026-12-02", "17:05");
     expect(semaforo(vieja, null, esperada, desde)).toBe("gris");
-    expect(semaforo(vieja, vieja + 5 * MIN, esperada, desde)).toBe("verde");
+    expect(semaforo(vieja, vieja + 5 * MIN, esperada, desde)).toBe("gris");
+    expect(semaforo(vieja, vieja + 26 * 3_600_000, esperada, desde)).toBe("gris");
+    expect(semaforo(desde, desde + 5 * MIN, esperada, desde)).toBe("verde");
   });
 });
 

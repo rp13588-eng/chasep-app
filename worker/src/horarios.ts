@@ -72,12 +72,12 @@ export function proximaCorrida(h: Horario, ahoraMs: number): number | null {
 /**
  * Color de la última corrida esperada de un tipo vigilado. Verde: llegó hasta 30 min después de su hora.
  * Amarillo: llegó más tarde, o ya pasó su hora y todavía no llega. Rojo: pasaron 30 min y no llegó.
- * Gris: no hay corrida, o es anterior a `desde` y no tiene llegada.
+ * Gris: no hay corrida, o es anterior a `desde` (lo de antes de vigilar no se califica: sus horas de
+ * llegada vienen de la importación).
  */
 export function semaforo(esperadaMs: number | null, llegadaMs: number | null, ahoraMs: number, desdeMs: number): Semaforo {
-  if (esperadaMs === null) return "gris";
+  if (esperadaMs === null || esperadaMs < desdeMs) return "gris";
   if (llegadaMs !== null) return llegadaMs <= esperadaMs + TOLERANCIA_MS ? "verde" : "amarillo";
-  if (esperadaMs < desdeMs) return "gris";
   return ahoraMs - esperadaMs >= TOLERANCIA_MS ? "rojo" : "amarillo";
 }
 
