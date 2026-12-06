@@ -112,7 +112,7 @@ export function nombreEquipo(userAgent) {
 
 /**
  * Al abrir la app o al volver a ella: ¿sigue desbloqueada sin pedir Face ID / Touch ID?
- * Sí solo si hay sesión sin vencer (o entró en solo lectura) y pasaron menos de `limiteMs` desde que se ocultó.
+ * Sí solo si hay sesión sin vencer (o entró en solo lectura) y pasaron menos de `limiteMs` desde la mayor entre `ocultoDesde` (se ocultó una ventana) y `visibleEn` (otra seguía visible).
  * → "sesion" | "solo-lectura" | null (bloquear)
  */
 export function sigueDesbloqueada({ sesion, soloLectura, ocultoDesde, visibleEn = null, ahora, limiteMs }) {

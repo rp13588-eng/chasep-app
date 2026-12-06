@@ -1,4 +1,4 @@
-import { obtener, cerrar, marcarOculta, resolverDesbloqueo, latido } from "./sesion.js";
+import { obtener, cerrar, alOcultarse, resolverDesbloqueo, latido } from "./sesion.js";
 import { h, icono, aviso } from "./ui.js";
 import { iniciar, ir } from "./rutas.js";
 import { enLocal } from "./config.js";
@@ -130,19 +130,21 @@ globalThis.addEventListener("chasep:bloquear", bloquear);
 
 // La hora en que se ocultó la app vive en localStorage: sobrevive si iOS la cierra en segundo plano.
 // Al volver, o al abrirla en frío, sigue desbloqueada solo si pasaron menos de 15 min (BLOQUEO_MS).
+const esPublica = () => ["bloqueo", "alta"].includes(location.hash.replace(/^#\//, ""));
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) return marcarOculta();
-  const estado = resolverDesbloqueo();
+  if (document.hidden) return alOcultarse();
+  if (enLocal && obtener()) return; // vista previa en localhost: sin bloqueo
+  const estado = resolverDesbloqueo(Date.now(), { latir: !esPublica() });
   if (estado === "solo-lectura") fijarSoloLectura(true);
-  if (estado === null && ["bloqueo", "alta"].every((n) => n !== location.hash.replace(/^#\//, ""))) bloquear();
+  if (estado === null && !esPublica()) bloquear();
 });
-globalThis.addEventListener("pagehide", () => marcarOculta());
+globalThis.addEventListener("pagehide", () => alOcultarse());
 // Latido: mientras esta ventana sigue visible y desbloqueada, las demás ventanas lo ven y no cierran la sesión.
 setInterval(() => { if (!document.hidden) latido(); }, 30000);
 
 // Apertura en frío: sin sesión vigente, o con 15 min o más sin señal de ninguna ventana, se borra lo guardado y `mostrar` lleva al bloqueo.
 if (!enLocal) {
-  if (resolverDesbloqueo() === "solo-lectura") fijarSoloLectura(true);
+  if (resolverDesbloqueo(Date.now(), { latir: !esPublica() }) === "solo-lectura") fijarSoloLectura(true);
 }
 
 iniciar(mostrar);

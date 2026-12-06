@@ -380,17 +380,99 @@ test("resolverDesbloqueo: una sola ventana oculta 15 min bloquea y borra", () =>
   assert.deepEqual([...almacenLocal.keys()], ["chasep.ya-entro"]);
 });
 
-test("latido: solo con sesión o solo lectura; mostrar el bloqueo (cerrar) lo borra", () => {
+test("latido: solo con sesión o solo lectura; mostrar el bloqueo (cerrar) lo borra y lo apaga", () => {
   almacenLocal.clear();
-  sesionJs.latido(5);
+  document.hidden = false;
+  sesionJs.alOcultarse();
+  sesionJs.latido(Date.now());
   assert.equal(almacenLocal.has("chasep.visible-en"), false);
-  sesionJs.guardar(sesionValida);
-  sesionJs.latido(7);
-  assert.equal(almacenLocal.get("chasep.visible-en"), "7");
+  sesionJs.guardar(sesionValida); // desbloquear enciende el latido de esta ventana
+  const ahora = Date.now() + 1000;
+  sesionJs.latido(ahora);
+  assert.equal(almacenLocal.get("chasep.visible-en"), String(ahora));
   sesionJs.cerrar();
+  assert.equal(almacenLocal.has("chasep.visible-en"), false);
+  sesionJs.latido(ahora);
   assert.equal(almacenLocal.has("chasep.visible-en"), false);
   sesionJs.ponerSoloLectura();
   assert.notEqual(almacenLocal.get("chasep.visible-en"), undefined);
+});
+
+// --- Ronda 2 · el latido no revive un plazo ni late sin esta ventana desbloqueada y visible ---
+
+test("latido: un intervalo que corre antes del manejador tras 20 min oculta no escribe, y el regreso bloquea", () => {
+  almacenLocal.clear();
+  document.hidden = false;
+  sesionJs.guardar(sesionValida);
+  const ahora = Date.now();
+  sesionJs.alOcultarse(ahora - 20 * MIN);
+  almacenLocal.set("chasep.visible-en", String(ahora - 20 * MIN));
+  sesionJs.latido(ahora); // WebKit: el intervalo corre con document.hidden en false antes del evento
+  assert.equal(almacenLocal.get("chasep.visible-en"), String(ahora - 20 * MIN));
+  assert.equal(sesionJs.resolverDesbloqueo(ahora), null);
+});
+
+test("latido: aunque la bandera siga encendida, no revive un plazo vencido", () => {
+  almacenLocal.clear();
+  document.hidden = false;
+  sesionJs.guardar(sesionValida); // bandera encendida
+  const ahora = Date.now();
+  almacenLocal.set("chasep.visible-en", String(ahora - 16 * MIN));
+  sesionJs.latido(ahora);
+  assert.equal(almacenLocal.get("chasep.visible-en"), String(ahora - 16 * MIN));
+});
+
+test("latido: una ventana visible en el bloqueo o el alta no late por la sesión de otra", () => {
+  almacenLocal.clear();
+  document.hidden = false;
+  sesionJs.alOcultarse();
+  sesionJs.guardar(sesionValida); // la otra ventana desbloqueó
+  sesionJs.alOcultarse(); // esta ventana nunca lo hizo
+  const reciente = String(Date.now() - 20_000);
+  almacenLocal.set("chasep.visible-en", reciente);
+  assert.equal(sesionJs.resolverDesbloqueo(Date.now(), { latir: false }), "sesion");
+  sesionJs.latido(Date.now());
+  assert.equal(almacenLocal.get("chasep.visible-en"), reciente);
+});
+
+test("latido: un arranque con la página oculta no late", () => {
+  almacenLocal.clear();
+  sesionJs.alOcultarse();
+  sesionJs.guardar(sesionValida);
+  sesionJs.alOcultarse();
+  const reciente = String(Date.now() - 20_000);
+  almacenLocal.set("chasep.visible-en", reciente);
+  document.hidden = true;
+  try {
+    assert.equal(sesionJs.resolverDesbloqueo(Date.now()), "sesion");
+    sesionJs.latido(Date.now());
+    assert.equal(almacenLocal.get("chasep.visible-en"), reciente);
+  } finally {
+    document.hidden = false;
+  }
+});
+
+test("latido: tras desbloquear con Face ID / Touch ID sí late (en línea y sin red)", () => {
+  for (const desbloquear of [() => sesionJs.guardar(sesionValida), () => sesionJs.ponerSoloLectura()]) {
+    almacenLocal.clear();
+    document.hidden = false;
+    sesionJs.alOcultarse();
+    desbloquear();
+    const ahora = Date.now() + 5000;
+    sesionJs.latido(ahora);
+    assert.equal(almacenLocal.get("chasep.visible-en"), String(ahora));
+  }
+});
+
+test("latido: al volver desbloqueada y visible esta ventana empieza a latir", () => {
+  almacenLocal.clear();
+  document.hidden = false;
+  sesionJs.guardar(sesionValida);
+  sesionJs.alOcultarse();
+  const ahora = Date.now();
+  assert.equal(sesionJs.resolverDesbloqueo(ahora), "sesion");
+  sesionJs.latido(ahora + 1000);
+  assert.equal(almacenLocal.get("chasep.visible-en"), String(ahora + 1000));
 });
 
 test("sigueDesbloqueada: cuenta desde el mayor entre visibleEn y ocultoDesde; ignora inválidos", () => {

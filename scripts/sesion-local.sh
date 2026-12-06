@@ -18,4 +18,4 @@ INSERT OR REPLACE INTO sesiones (token_hash, passkey_id, creado, expira)
 echo "Sesión local lista (solo vale con el Worker local en http://localhost:8787)."
 echo "Pega esto en la consola del navegador, en http://localhost:8788, y recarga:"
 echo
-echo "sessionStorage.setItem(\"chasep.sesion\", JSON.stringify({token: \"$TOKEN\", expira: \"$EXPIRA\"}))"
+echo "localStorage.setItem(\"chasep.sesion\", JSON.stringify({token: \"$TOKEN\", expira: \"$EXPIRA\"}))"

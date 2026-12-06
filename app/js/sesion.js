@@ -4,6 +4,10 @@
 import { CLAVE_SESION, CLAVE_OCULTA, CLAVE_SOLO_LECTURA, CLAVE_YA_ENTRO, CLAVE_VISIBLE, BLOQUEO_MS } from "./config.js";
 import { sigueDesbloqueada } from "./logica.js";
 
+// Esta ventana late solo si ella misma quedó desbloqueada (al volver o arrancar visible, o con Face ID / Touch ID):
+// ver `latido`. Se apaga al ocultarse y al cerrar la sesión.
+let late = false;
+
 const leer = (clave) => { try { return globalThis.localStorage.getItem(clave); } catch { return null; } };
 const escribir = (clave, valor) => { try { globalThis.localStorage.setItem(clave, valor); } catch { /* sin almacenamiento */ } };
 const borrar = (clave) => { try { globalThis.localStorage.removeItem(clave); } catch { /* sin almacenamiento */ } };
@@ -22,10 +26,12 @@ export function guardar(s) {
   borrar(CLAVE_OCULTA);
   escribir(CLAVE_VISIBLE, String(Date.now()));
   escribir(CLAVE_YA_ENTRO, "1");
+  late = true;
 }
 
 /** Cierra la sesión local: sesión, hora de ocultarse y solo lectura. "Este equipo ya entró" se conserva. */
 export function cerrar() {
+  late = false;
   borrar(CLAVE_SESION);
   borrar(CLAVE_OCULTA);
   borrar(CLAVE_VISIBLE);
@@ -35,6 +41,12 @@ export function cerrar() {
 /** Hora (ms) en que se ocultó la app; sobrevive si iOS la cierra. */
 export function marcarOculta(ahora = Date.now()) {
   escribir(CLAVE_OCULTA, String(ahora));
+}
+
+/** Esta ventana se oculta: guarda la hora y deja de latir hasta que vuelva a quedar desbloqueada. */
+export function alOcultarse(ahora = Date.now()) {
+  late = false;
+  marcarOculta(ahora);
 }
 
 export const leerOculta = () => leerHora(CLAVE_OCULTA);
@@ -51,13 +63,18 @@ export function ponerSoloLectura() {
   escribir(CLAVE_SOLO_LECTURA, "1");
   escribir(CLAVE_VISIBLE, String(Date.now()));
   escribir(CLAVE_YA_ENTRO, "1");
+  late = true;
 }
 
 export const enSoloLectura = () => leer(CLAVE_SOLO_LECTURA) === "1";
 
-/** Latido de la ventana visible: otra ventana que se abre o vuelve lo ve y no cierra la sesión compartida. Solo si hay algo desbloqueado. */
+/**
+ * Latido de la ventana visible: otra ventana que se abre o vuelve lo ve y no cierra la sesión compartida.
+ * Solo si esta ventana quedó desbloqueada, está visible y el plazo de 15 min no ha vencido: un latido nunca lo revive.
+ */
 export function latido(ahora = Date.now()) {
-  if (obtener() || enSoloLectura()) escribir(CLAVE_VISIBLE, String(ahora));
+  if (!late || globalThis.document?.hidden) return;
+  if (estadoAlVolver(ahora) !== null) escribir(CLAVE_VISIBLE, String(ahora));
 }
 
 /** Al abrir la app o al volver a ella: "sesion" | "solo-lectura" si sigue desbloqueada (menos de 15 min sin señal), o null. */
@@ -67,11 +84,17 @@ export function estadoAlVolver(ahora = Date.now()) {
   });
 }
 
-/** Decide al abrir en frío o al volver: si sigue desbloqueada anota el latido; si no, borra lo guardado. */
-export function resolverDesbloqueo(ahora = Date.now()) {
+/**
+ * Decide al abrir en frío o al volver: si no sigue desbloqueada, borra lo guardado.
+ * Esta ventana empieza a latir solo si sigue desbloqueada, está visible y `latir` (falso en #/bloqueo y #/alta).
+ */
+export function resolverDesbloqueo(ahora = Date.now(), { latir = true } = {}) {
   const estado = estadoAlVolver(ahora);
   if (estado === null) cerrar();
-  else latido(ahora);
+  else if (latir && !globalThis.document?.hidden) {
+    late = true;
+    latido(ahora);
+  }
   return estado;
 }
 
