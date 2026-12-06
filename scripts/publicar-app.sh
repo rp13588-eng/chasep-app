@@ -66,10 +66,16 @@ if grep -q "Delegating" "$salida"; then
   exit 1
 fi
 
+# Sin -q: grep -q sale en la primera coincidencia (la versión está en la línea 2) y curl, con pipefail, daría
+# error 23 (EPIPE) en cuanto sw.js pese más de ~16 KB. Con la salida a /dev/null, grep lee todo el cuerpo.
+sw_en_linea() {
+  curl -fsS --max-time 10 -H 'Cache-Control: no-cache' "$1?v=$(date +%s)" 2>/dev/null \
+    | grep -F "const VERSION = \"$2\";" >/dev/null
+}
+
 # El deploy tarda en propagarse: se consulta sw.js sin caché hasta ver la versión nueva (máximo ~2 min).
 for _ in $(seq 1 24); do
-  if curl -fsS -H 'Cache-Control: no-cache' "https://chasep-app.pages.dev/sw.js?v=$(date +%s)" 2>/dev/null \
-    | grep -qF "const VERSION = \"${corto}\";"; then
+  if sw_en_linea "https://chasep-app.pages.dev/sw.js" "$corto"; then
     echo "Publicado: https://chasep-app.pages.dev/ ya sirve la versión ${corto}."
     exit 0
   fi
