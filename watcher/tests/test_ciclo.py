@@ -185,6 +185,20 @@ class TestOrdenDeAsignacion(PruebaEnvio):
         modulo_ciclo.agrupar_listos(self.listos([self.carpeta], ahora), [self.carpeta], self.estado, ahora)
         self.assertEqual(self.tarjetas(), ["smartick-20261204-2144"])
 
+    def test_reservado_de_un_meta_inactivo_no_abre_tarjeta_antes_que_el_pdf(self):
+        """Un meta anterior a DESDE queda ignorado, pero reserva su archivo: éste va a `asignar` como suelto y
+        debe esperar a los sueltos con fecha igual que uno sin meta."""
+        meta = {"id": "smartick-viejo", "tipo": "smartick", "titulo": "Smartick viejo",
+                "fecha": "2026-10-01T21:44:00-06:00", "destinos": ["Familia Demo"],
+                "archivos": ["Smartick_dashboard.html"], "pie": "demo", "confirmacion": False}
+        self.escribir_meta(self.carpeta.ruta / "viejo.meta.json", meta, ts(2026, 10, 1, 21, 44))
+        self.escribir(self.carpeta.ruta / "Smartick_2026-12-04.pdf", b"%PDF-demo", self.T)
+        self.escribir(self.carpeta.ruta / "Smartick_dashboard.html", b"<html>demo</html>", self.T + 20)
+        ahora = self.T + 86400
+        modulo_ciclo.agrupar_listos(self.listos([self.carpeta], ahora), [self.carpeta], self.estado, ahora)
+        self.assertEqual(self.tarjetas(), ["smartick-2026-12-04"])
+        self.assertEqual(self.miembros_de("smartick-2026-12-04"), ["Smartick_2026-12-04.pdf", "Smartick_dashboard.html"])
+
     def test_clasificar_se_llama_una_vez_por_archivo(self):
         self.dos_archivos()
         ahora = self.T + 86400

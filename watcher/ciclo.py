@@ -306,19 +306,24 @@ def agrupar_listos(listos, carpetas, estado: Estado, ahora: float) -> None:
         resto = [l for l in listos if not es_meta(l.ruta.name)]
         sueltos = []  # (listo, clasificación): `clasificar` se llama una vez por archivo
         for l in resto:
-            if l.ruta in res:  # también un .txt: si un meta lo nombra, es un adjunto y no un pie
-                _seguro(l.ruta, lambda: asignar_reservado(l, res[l.ruta], estado, ahora))
-            elif rol_texto(l.ruta.name) is None:
+            if l.ruta not in res and rol_texto(l.ruta.name) is None:
                 try:  # sin `_seguro`: su éxito borraría la falla que `asignar` ya registró y la línea saldría en cada ciclo
                     sueltos.append((l, clasificar(l.ruta.name, l.carpeta, datetime.fromtimestamp(l.tiempo, MX))))
                 except Exception as error:
                     error_una_vez("ciclo", l.ruta, "ERROR %s: %s", l.ruta.name, _texto(error), error=error)
-        # Primero los que traen la fecha en el nombre (regla 1) y luego el resto (regla 2): así un archivo sin
-        # fecha encuentra ya la tarjeta de su hermano con fecha, sea cual sea el orden en que llegaron.
-        for con_clave in (True, False):
+
+        def asignar_sueltos(con_clave: bool) -> None:
             for l, c in sueltos:
                 if (c is not None and bool(c.clave)) == con_clave:
                     _seguro(l.ruta, lambda: asignar(l, sha256_de(l.ruta), c, estado, ahora))
+        # Primero los sueltos con la fecha en el nombre (regla 1), luego los reservados y al final los sueltos sin
+        # clave o sin tipo (regla 2): así un archivo sin fecha encuentra ya la tarjeta de su hermano con fecha.
+        # Un reservado cuyo meta no está activo también pasa por `asignar`, por eso va antes de los sin clave.
+        asignar_sueltos(True)
+        for l in resto:
+            if l.ruta in res:  # también un .txt: si un meta lo nombra, es un adjunto y no un pie
+                _seguro(l.ruta, lambda: asignar_reservado(l, res[l.ruta], estado, ahora))
+        asignar_sueltos(False)
         for l in resto:
             rol = rol_texto(l.ruta.name)
             if rol is not None and l.ruta not in res:
