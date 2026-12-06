@@ -33,7 +33,7 @@
    - `rojo`: pasaron 30 min y no llegó.
    - `gris`: sin horario, sin vigilar, o la corrida es anterior a `desde` y no tiene llegada.
 5. **Aviso de falta:** el cron revisa la última corrida esperada de cada tipo vigilado. Si es posterior a `desde`, pasaron entre 30 min y 24 h, no hay llegada y no está en `faltas`, la anota y manda "⚠️ No llegó <nombre>" con el cuerpo "Se esperaba a las HH:MM", `url: "#/estado"` y `tag: "falta-<tipo>"`. En silencio la anota con `avisada = NULL`; el resumen de las 7:00 agrega "N no llegó / no llegaron" con sus nombres y las marca avisadas (se salta las que ya llegaron).
-6. **Cron:** `["0 * * * *", "*/10 * * * *"]`. En `scheduled`: siempre `revisarFaltas`; `resumenDeLas7` solo si `evento.cron === "0 * * * *"`, después de las faltas.
+6. **Cron:** uno solo, `*/10 * * * *` (en vez del de cada hora). Cada disparo corre `revisarFaltas`; el del minuto 0 corre además `resumenDeLas7`, igual que antes. Con dos crons, a la hora en punto llegarían dos eventos y el resumen podría salir doble.
 7. **`desde`:** `2026-12-06T23:05:00Z` (hoy 17:05 CDMX), fijo en la migración: el Budget D de hoy ya cuenta.
 8. **Horarios precargados** (de `docs/fase-3/`), todos con `vigilar: true`:
 

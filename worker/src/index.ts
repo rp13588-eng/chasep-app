@@ -4,8 +4,9 @@ import { ajustes } from "./ajustes";
 import { avisos } from "./avisos";
 import { archivos } from "./archivos";
 import { auth } from "./auth";
+import { estadoTareas } from "./estado-tareas";
 import { ingest } from "./ingest";
-import { resumenDeLas7 } from "./notificar";
+import { resumenDeLas7, revisarFaltas } from "./notificar";
 import { tarjetas } from "./tarjetas";
 import { vanessa } from "./vanessa";
 
@@ -30,12 +31,20 @@ app.route("/", tarjetas);
 app.route("/", ajustes);
 app.route("/", avisos);
 app.route("/", vanessa);
+app.route("/", estadoTareas);
+
+/** Lo que hace cada disparo del cron. Una falla al revisar las faltas no detiene el resumen. */
+export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise<void> {
+  await revisarFaltas(env, programadoMs).catch((e) => console.error("faltas", e));
+  if (new Date(programadoMs).getUTCMinutes() === 0) await resumenDeLas7(env, programadoMs);
+}
 
 export default {
   fetch: app.fetch,
-  // Cron cada hora: el resumen solo sale en la primera hora después del silencio (7:00 CDMX).
+  // Cron cada 10 min: revisa los reportes que no llegaron. En el minuto 0 de cada hora corre además el
+  // resumen, que solo sale en la primera hora después del silencio (7:00 CDMX).
   scheduled(evento, env, ctx) {
-    ctx.waitUntil(resumenDeLas7(env, evento.scheduledTime));
+    ctx.waitUntil(alCron(env, evento.scheduledTime));
   },
 } satisfies ExportedHandler<Cloudflare.Env>;
 

@@ -23,4 +23,4 @@ VAPID_SUJETO = "https://chasep-app.pages.dev"
 VAPID_PUBLICA = "BIFsz-YKHCwsrHHdDk8ZYBZYTu8QcJHjejR44vFE0E6tAoo__KOTzV2B0zIyEGk8gXN9yGkhHXP98Bz-chKShRw"
 
 [triggers]
-crons = ["0 * * * *"]
+crons = ["*/10 * * * *"]

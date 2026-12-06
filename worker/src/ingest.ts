@@ -309,6 +309,15 @@ ingest.post("/ingest", async (c) => {
     .prepare("SELECT tipo, titulo, kpi, cambio_tras_reenvio FROM cards WHERE id = ?")
     .bind(e.id)
     .first<{ tipo: string; titulo: string; kpi: string | null; cambio_tras_reenvio: string | null }>();
+  // Estado (Fase 4): cada envío que llega, nuevo o repetido, queda anotado con su hora. La importación no cuenta.
+  // Si esto falla, la tarjeta ya está guardada: se registra y la ingesta responde igual.
+  if (despues && !e.importado) {
+    await db
+      .prepare("INSERT INTO llegadas (card_id, tipo, en) VALUES (?, ?, ?)")
+      .bind(e.id, despues.tipo, ahoraISO())
+      .run()
+      .catch((err) => console.error("llegada", e.id, err));
+  }
   let motivo: Motivo | null = null;
   if (despues && !previa && !e.importado && !e.reenviada && e.en_bandeja) motivo = "nueva";
   if (despues && previa && despues.cambio_tras_reenvio && despues.cambio_tras_reenvio !== previa.cambio_tras_reenvio) motivo = "cambio";

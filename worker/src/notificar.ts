@@ -1,7 +1,8 @@
 // Envío de avisos: a todos los equipos, al ingestar y en el resumen de las 7:00.
 // Sin rutas ni sesión: ingest lo importa y así no se cierra el ciclo auth → ingest → avisos → auth.
 import { leerConfig } from "./config";
-import { enSilencio, primeraHoraTrasSilencio } from "./silencio";
+import { consultaLlegada, leerHorarios, proximaCorrida, TOLERANCIA_MS, ultimaCorrida } from "./horarios";
+import { enSilencio, minutoCdmx, primeraHoraTrasSilencio } from "./silencio";
 import type { Config } from "./tipos";
 import { ahoraISO } from "./util";
 import { enviarPush } from "./webpush";
@@ -110,15 +111,28 @@ export async function resumenDeLas7(env: Cloudflare.Env, ahoraMs: number): Promi
     ).bind(limite, apagados).all<{ titulo: string }>()
   ).results;
 
+  // Reportes que no llegaron mientras había silencio (revisarFaltas). Si llegaron después, ya no se avisan.
+  const faltasPendientes = (
+    await env.DB.prepare(
+      `SELECT f.tipo, f.esperada,
+              EXISTS (SELECT 1 FROM llegadas l WHERE l.tipo = f.tipo AND l.en >= f.esperada) AS llego
+       FROM faltas f WHERE f.avisada IS NULL ORDER BY f.esperada`,
+    ).all<{ tipo: string; esperada: string; llego: number }>()
+  ).results;
+  const faltas = faltasPendientes
+    .filter((f) => f.llego === 0)
+    .map((f) => ({ titulo: `⚠️ No llegó ${config.tipos.find((t) => t.id === f.tipo)?.nombre ?? f.tipo}` }));
+
   let enviado: DatosAviso | null = null;
-  if (vigentes.length + atrasadas.length > 0) {
+  if (vigentes.length + atrasadas.length + faltas.length > 0) {
     const s = (n: number, uno: string, varios: string) => (n === 0 ? "" : `${n} ${n === 1 ? uno : varios}`);
-    const titulos = [...nuevas, ...cambiadas, ...atrasadas].map((f) => `• ${f.titulo}`);
+    const titulos = [...nuevas, ...cambiadas, ...atrasadas, ...faltas].map((f) => `• ${f.titulo}`);
     enviado = {
       titulo: `📬 ${juntar([
         s(nuevas.length, "nueva", "nuevas"),
         s(cambiadas.length, "cambió", "cambiaron"),
         s(atrasadas.length, "atrasada", "atrasadas"),
+        s(faltas.length, "no llegó", "no llegaron"),
       ])}`,
       cuerpo: titulos.slice(0, 6).join("\n") + (titulos.length > 6 ? `\n… y ${titulos.length - 6} más` : ""),
       url: "#/",
@@ -132,5 +146,68 @@ export async function resumenDeLas7(env: Cloudflare.Env, ahoraMs: number): Promi
       .bind(JSON.stringify(pendientes.map((f) => f.card_id)))
       .run();
   }
+  // Solo las que leyó: una falta que se anote mientras sale el resumen espera al siguiente.
+  if (faltasPendientes.length > 0) {
+    const ahora = new Date(ahoraMs).toISOString();
+    await env.DB.batch(
+      faltasPendientes.map((f) =>
+        env.DB.prepare("UPDATE faltas SET avisada = ? WHERE tipo = ? AND esperada = ? AND avisada IS NULL").bind(ahora, f.tipo, f.esperada)),
+    );
+  }
   return enviado;
+}
+
+/** "17:05" → "17:05"; "09:28" → "9:28" (hora de CDMX de un instante). */
+function horaCdmx(ms: number): string {
+  const m = minutoCdmx(ms);
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Corre cada 10 min (cron). Por cada tipo vigilado mira su última corrida esperada: si pasaron 30 min
+ * (y menos de 24 h), es posterior al inicio de la vigilancia y no llegó nada, la anota en `faltas` y manda
+ * "⚠️ No llegó <reporte>". Cada falta se anota una sola vez, así que avisa una sola vez. En silencio no
+ * suena: queda con `avisada` NULL y sale en el resumen de las 7:00. Devuelve los tipos que anotó.
+ */
+export async function revisarFaltas(env: Cloudflare.Env, ahoraMs: number): Promise<string[]> {
+  const [config, horarios] = await Promise.all([leerConfig(env.DB), leerHorarios(env.DB)]);
+  const desdeMs = Date.parse(horarios.desde);
+  const vencidas = horarios.tipos.flatMap((h) => {
+    const tipo = config.tipos.find((t) => t.id === h.tipo);
+    const esperada = h.vigilar && tipo ? ultimaCorrida(h, ahoraMs) : null;
+    if (!tipo || esperada === null || esperada < desdeMs) return [];
+    const pasado = ahoraMs - esperada;
+    if (pasado < TOLERANCIA_MS || pasado > MS_DIA) return [];
+    return [{ tipo, esperada, proxima: proximaCorrida(h, ahoraMs) }];
+  });
+  if (vencidas.length === 0) return [];
+
+  const llegadas = await env.DB.batch<{ en: string | null }>(vencidas.map((v) => consultaLlegada(env.DB, v.tipo.id, v.esperada, v.proxima)));
+  const sinLlegar = vencidas.filter((_, i) => (llegadas[i].results[0]?.en ?? null) === null);
+  if (sinLlegar.length === 0) return [];
+
+  const silencio = enSilencio(config.silencio, ahoraMs);
+  const ahora = new Date(ahoraMs).toISOString();
+  const anotadas = await env.DB.batch(
+    sinLlegar.map((v) =>
+      env.DB
+        .prepare("INSERT INTO faltas (tipo, esperada, detectada, avisada) VALUES (?, ?, ?, ?) ON CONFLICT (tipo, esperada) DO NOTHING")
+        .bind(v.tipo.id, new Date(v.esperada).toISOString(), ahora, silencio ? null : ahora)),
+  );
+  // Solo las que esta corrida anotó: las demás ya se avisaron (o esperan al resumen).
+  const nuevas = sinLlegar.filter((_, i) => anotadas[i].meta.changes > 0);
+  if (!silencio && nuevas.length > 0) {
+    const badge = await contarPorReenviar(env.DB);
+    await Promise.all(
+      nuevas.map((v) =>
+        enviarATodos(env, {
+          titulo: `⚠️ No llegó ${v.tipo.nombre}`,
+          cuerpo: `Se esperaba a las ${horaCdmx(v.esperada)}`,
+          url: "#/estado",
+          badge,
+          tag: `falta-${v.tipo.id}`,
+        })),
+    );
+  }
+  return nuevas.map((v) => v.tipo.id);
 }
