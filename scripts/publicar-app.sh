@@ -22,14 +22,14 @@ fi
 
 # El SHA que se publica debe estar ya en GitHub: así Pages y el repo nunca se desfasan.
 git fetch -q origin main
-if ! git merge-base --is-ancestor HEAD origin/main; then
+# HEAD se resuelve una sola vez: si otra sesión hace un commit a medias, todo lo de abajo habla del mismo SHA.
+completo="$(git rev-parse HEAD)"
+corto="$(git rev-parse --short=7 "$completo")"
+asunto="$(git log -1 --format=%s "$completo")"
+if ! git merge-base --is-ancestor "$completo" origin/main; then
   echo "HEAD todavía no está en origin/main. Haz push antes de publicar." >&2
   exit 1
 fi
-
-completo="$(git rev-parse HEAD)"
-corto="$(git rev-parse --short=7 HEAD)"
-asunto="$(git log -1 --format=%s)"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -37,7 +37,7 @@ carpeta="$tmp/app"
 mkdir "$carpeta"
 
 # Se extrae lo del commit, no la carpeta de trabajo.
-git archive "HEAD:app" | tar -x -C "$carpeta"
+git archive "$completo:app" | tar -x -C "$carpeta"
 
 # sed -i de macOS lleva '' (BSD).
 sed -i '' "s/__VERSION__/${corto}/" "$carpeta/sw.js"
