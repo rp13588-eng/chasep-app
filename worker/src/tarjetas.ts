@@ -2,13 +2,14 @@ import { Hono } from "hono";
 import { exigirSesion } from "./auth";
 import { textoBusqueda } from "./busqueda";
 import { recalcularEstado } from "./estado";
-import type { DetalleCard, Destino, ResumenCard } from "./tipos";
+import type { Cambiada, DetalleCard, Destino, ResumenCard } from "./tipos";
 import { aBase64Url, ahoraISO, deBase64Url, nfc, plegar } from "./util";
 import { esObjeto } from "./validar-ingest";
 
 type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
 
 const MS_DIA = 86_400_000;
+const MAX_CAMBIADAS = 10;
 const FECHA_UTC = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 const ID_CARD = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const DIA = /^\d{4}-\d\d-\d\d$/;
@@ -25,6 +26,8 @@ type FilaResumen = {
   en_bandeja: number;
   visto_en: string | null;
   miniatura_token: string | null;
+  version_archivos: number;
+  cambio_tras_reenvio: string | null;
   destinos: string;
   nombres: string;
 };
@@ -70,7 +73,10 @@ function resumen(f: FilaResumen, origen: string, ahora: number): ResumenCard {
     en_bandeja: f.en_bandeja === 1,
     nuevo: f.visto_en === null,
     // Desde que se generó, no desde que llegó al Worker: lo importado se pone rojo según su edad real.
-    roja: f.estado === "por_reenviar" && Date.parse(f.generado) < ahora - MS_DIA,
+    // Si cambió después de reenviarse, cuenta desde ese cambio: no sale roja de golpe.
+    roja: f.estado === "por_reenviar" && Date.parse(f.cambio_tras_reenvio ?? f.generado) < ahora - MS_DIA,
+    version_archivos: f.version_archivos,
+    cambio_tras_reenvio: f.cambio_tras_reenvio,
     destinos: JSON.parse(f.destinos) as Destino[],
     miniatura: f.miniatura_token ? `${origen}/f/${f.miniatura_token}` : null,
     archivos: { total: nombres.length, por_tipo },
@@ -84,7 +90,7 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
       .prepare(
         `SELECT c.id, c.tipo, c.titulo, c.fecha, c.creado, c.kpi, c.estado, c.en_bandeja, c.visto_en,
                 c.miniatura_token, c.pie, c.pie_editado, c.texto_extra, c.link, c.confirmacion,
-                c.generado, c.actualizado, ${SUBCONSULTAS}
+                c.generado, c.actualizado, c.version_archivos, c.cambio_tras_reenvio, ${SUBCONSULTAS}
            FROM cards c WHERE c.id = ?`,
       )
       .bind(id),
@@ -193,16 +199,23 @@ tarjetas.get("/cards", async (c) => {
 
   const db = c.env.DB;
   const donde = cond.length ? `WHERE ${cond.join(" AND ")}` : "";
-  // Una sola llamada a D1: la página y el contador viajan en el mismo batch.
-  const [pagina, contador] = await db.batch([
+  // Una sola llamada a D1: la página, el contador y (solo en la primera página) las cambiadas viajan en el mismo batch.
+  const [pagina, contador, cambiadas] = await db.batch([
     db
       .prepare(
         `SELECT c.id, c.tipo, c.titulo, c.fecha, c.creado, c.generado, c.kpi, c.estado, c.en_bandeja, c.visto_en,
-                c.miniatura_token, ${SUBCONSULTAS}
+                c.miniatura_token, c.version_archivos, c.cambio_tras_reenvio, ${SUBCONSULTAS}
            FROM cards c ${donde} ORDER BY c.fecha DESC, c.id DESC LIMIT ?`,
       )
       .bind(...args, limite + 1),
     db.prepare("SELECT count(*) AS n FROM cards WHERE estado = 'por_reenviar' AND en_bandeja = 1"),
+    // Cualquier fecha, en cualquier vista: es lo que la bandeja usa para avisar.
+    db
+      .prepare(
+        `SELECT id, titulo, cambio_tras_reenvio FROM cards WHERE estado = 'por_reenviar' AND cambio_tras_reenvio IS NOT NULL
+          ORDER BY cambio_tras_reenvio DESC, id DESC LIMIT ?`,
+      )
+      .bind(cursor ? 0 : MAX_CAMBIADAS),
   ]);
 
   const filas = pagina.results as FilaResumen[];
@@ -215,6 +228,7 @@ tarjetas.get("/cards", async (c) => {
     cards: visibles.map((f) => resumen(f, origen, ahora)),
     siguiente: hayMas && ultima ? aBase64Url(new TextEncoder().encode(`${ultima.fecha}|${ultima.id}`)) : null,
     por_reenviar: (contador.results[0] as { n: number }).n,
+    cambiadas: cambiadas.results as Cambiada[],
   });
 });
 
@@ -225,7 +239,7 @@ tarjetas.get("/cards/:id", async (c) => {
 
 const MAX_PIE = 4000;
 
-type Cambios = { pie?: string; visto?: true; destino?: { nombre: string; marcado: boolean } };
+type Cambios = { pie?: string; visto?: true; destino?: { nombre: string; marcado: boolean }; version?: number };
 
 /** Revisa el cuerpo de PATCH; devuelve los cambios o el primer campo que no cuadra. */
 function validarPatch(v: unknown): Cambios | Error400 {
@@ -246,6 +260,12 @@ function validarPatch(v: unknown): Cambios | Error400 {
     if (typeof v.destino.marcado !== "boolean") return mal("destino.marcado");
     cambios.destino = { nombre: nfc(v.destino.nombre), marcado: v.destino.marcado };
   }
+  if (v.version_archivos !== undefined) {
+    // Solo acompaña a una marca ✓: al quitarla, o sin destino, nunca se pide versión.
+    const v1 = v.version_archivos;
+    if (typeof v1 !== "number" || !Number.isInteger(v1) || v1 < 1 || !cambios.destino?.marcado) return mal("version_archivos");
+    cambios.version = v1;
+  }
   if (cambios.pie === undefined && !cambios.visto && !cambios.destino) {
     return { error: "el cuerpo no trae pie, visto ni destino", campo: "cuerpo" };
   }
@@ -254,7 +274,7 @@ function validarPatch(v: unknown): Cambios | Error400 {
 
 type Previa = { tipo: string; titulo: string; pie: string; texto_extra: string | null; kpi: string | null };
 
-// Tres llamadas a D1: lecturas (batch), escrituras (batch) y el detalle (batch).
+// Tres llamadas a D1: lecturas (batch), escrituras (batch) y el detalle (batch); con un 409, una más.
 tarjetas.patch("/cards/:id", async (c) => {
   const id = c.req.param("id");
   let cuerpo: unknown;
@@ -287,6 +307,17 @@ tarjetas.patch("/cards/:id", async (c) => {
 
   const ahora = ahoraISO();
   const lote: D1PreparedStatement[] = [];
+  // Con versión, cada escritura se hace solo si la tarjeta sigue en esa versión (`con`, ?1 = id). El batch de
+  // D1 es una transacción: ningún ingest se cuela entre la guarda y las demás sentencias, así que la guarda
+  // con changes = 0 es un 409 y el resto no escribió nada. Un ingest que subió la versión antes del lote gana.
+  const v = cambios.version;
+  const con = (sql: string, ...args: (string | number | null)[]) =>
+    v === undefined
+      ? db.prepare(sql).bind(...args)
+      : db.prepare(`${sql} AND (SELECT version_archivos FROM cards WHERE id = ?1) = ?${args.length + 1}`).bind(...args, v);
+  if (v !== undefined) {
+    lote.push(db.prepare("UPDATE cards SET version_archivos = version_archivos WHERE id = ?1 AND version_archivos = ?2").bind(id, v));
+  }
   if (cambios.pie !== undefined) {
     const busqueda = textoBusqueda(
       { titulo: previa.titulo, pie: cambios.pie, texto_extra: previa.texto_extra, kpi: previa.kpi },
@@ -294,22 +325,27 @@ tarjetas.patch("/cards/:id", async (c) => {
       (archivos.results as { nombre: string }[]).map((a) => a.nombre),
       (nombreTipo.results[0] as { nombre: string } | undefined)?.nombre ?? previa.tipo,
     );
-    lote.push(
-      db.prepare("UPDATE cards SET pie = ?2, pie_editado = 1, busqueda = ?3, actualizado = ?4 WHERE id = ?1").bind(id, cambios.pie, busqueda, ahora),
-    );
+    lote.push(con("UPDATE cards SET pie = ?2, pie_editado = 1, busqueda = ?3, actualizado = ?4 WHERE id = ?1", id, cambios.pie, busqueda, ahora));
   }
   if (cambios.visto) {
-    lote.push(db.prepare("UPDATE cards SET visto_en = COALESCE(visto_en, ?2) WHERE id = ?1").bind(id, ahora));
+    lote.push(con("UPDATE cards SET visto_en = COALESCE(visto_en, ?2) WHERE id = ?1", id, ahora));
   }
   if (cambios.destino) {
     lote.push(
-      db
-        .prepare("UPDATE card_destinos SET marcado_en = ?3, marcado_por = 'app' WHERE card_id = ?1 AND destino = ?2")
-        .bind(id, cambios.destino.nombre, cambios.destino.marcado ? ahora : null),
+      con(
+        "UPDATE card_destinos SET marcado_en = ?3, marcado_por = 'app' WHERE card_id = ?1 AND destino = ?2",
+        id, cambios.destino.nombre, cambios.destino.marcado ? ahora : null,
+      ),
     );
   }
   lote.push(recalcularEstado(db, id));
-  await db.batch(lote);
+  const resultados = await db.batch(lote);
+  if (v !== undefined && resultados[0].meta.changes === 0) {
+    const actual = await db.prepare("SELECT version_archivos AS v FROM cards WHERE id = ?").bind(id).first<{ v: number }>();
+    // Si la tarjeta desapareció entre tanto (un reemplaza), ya no hay nada que versionar.
+    if (!actual) return c.json({ error: "no encontrada" }, 404);
+    return c.json({ error: "la tarjeta cambió después de compartir", campo: "version_archivos", version_archivos: actual.v }, 409);
+  }
 
   const d = await leerDetalle(db, id, new URL(c.req.url).origin);
   return d ? c.json(d) : c.json({ error: "no encontrada" }, 404);

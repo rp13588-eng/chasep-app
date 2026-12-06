@@ -133,10 +133,20 @@ async function leerPrevia(db: D1Database, id: string): Promise<Previa | null> {
   return { ...fila, shas: JSON.parse(fila.shas), destinos: JSON.parse(fila.destinos) };
 }
 
+/**
+ * SQL: ¿el payload (JSON de archivos en el parámetro ?n) trae algún par (nombre, sha256) que la tarjeta ?1
+ * no tiene en card_archivos? Un archivo nuevo o uno regenerado con el mismo nombre cuenta; quitar archivos
+ * o traer el mismo conjunto, no. Se evalúa al escribir y solo vale antes de que el lote toque card_archivos.
+ */
+const agrega = (n: number) =>
+  `EXISTS (SELECT 1 FROM json_each(?${n}) AS j WHERE NOT EXISTS (
+     SELECT 1 FROM card_archivos AS a WHERE a.card_id = ?1
+       AND a.nombre = json_extract(j.value, '$.nombre') AND a.sha256 = json_extract(j.value, '$.sha256')))`;
+
 const conjuntoSha = (shas: string[]) => [...new Set(shas)].sort().join(",");
 
 /**
- * Todas las escrituras de un POST /ingest, para un solo DB.batch: de 4 a 7 sentencias. Lo que la
+ * Todas las escrituras de un POST /ingest, para un solo DB.batch: de 4 a 8 sentencias. Lo que la
  * app puede cambiar entre las lecturas y el lote (pie editado, ✓, filas que siguen) se decide en
  * SQL al escribir, nunca con valores leídos antes.
  */
@@ -177,11 +187,23 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
              miniatura_sha = ?8,
              pie = CASE WHEN pie_editado = 0 THEN COALESCE(?10, pie) ELSE pie END,
              busqueda = ?11, actualizado = ?12,
-             visto_en = CASE WHEN ?13 = 1 THEN NULL ELSE visto_en END
+             visto_en = CASE WHEN ?13 = 1 THEN NULL ELSE visto_en END,
+             version_archivos = version_archivos + CASE WHEN ${agrega(14)} THEN 1 ELSE 0 END,
+             cambio_tras_reenvio = CASE WHEN ${agrega(14)}
+               AND EXISTS (SELECT 1 FROM card_destinos WHERE card_id = cards.id AND marcado_en IS NOT NULL)
+               THEN ?12 ELSE cambio_tras_reenvio END
            WHERE id = ?1`,
         )
         .bind(e.id, e.titulo, e.fecha, e.kpi, e.link, e.texto_extra, e.confirmacion ? 1 : 0, e.miniatura, miniaturaToken,
-          e.pie, busqueda, ahora, cambioSha ? 1 : 0),
+          e.pie, busqueda, ahora, cambioSha ? 1 : 0, filas),
+      // Todavía con las filas de card_archivos de antes (el DELETE y el INSERT vienen después): "agrega"
+      // da lo mismo que en el UPDATE de arriba. Las dos marcas se quitan solo si la tarjeta agrega.
+      db
+        .prepare(
+          `UPDATE card_destinos SET marcado_en = NULL, marcado_por = NULL
+           WHERE card_id = ?1 AND marcado_en IS NOT NULL AND ${agrega(2)}`,
+        )
+        .bind(e.id, filas),
       // Se borra solo lo que ya no viene igual (mismo nombre y mismo SHA); lo que sigue no se toca.
       db
         .prepare(

@@ -37,10 +37,15 @@ export type ResumenCard = {
   en_bandeja: boolean;
   nuevo: boolean;
   roja: boolean;
+  version_archivos: number; // sube en 1 cada vez que la tarjeta recibe un archivo (nombre, sha256) que no tenía
+  cambio_tras_reenvio: string | null; // ISO UTC: recibió archivos nuevos teniendo algún ✓; null si ya se atendió o no aplica
   destinos: Destino[];
   miniatura: string | null; // URL absoluta /f/<token>
   archivos: { total: number; por_tipo: Record<string, number> }; // {"PNG":7,"PDF":2}
 };
+
+/** Tarjeta por reenviar que cambió después de reenviarse; `GET /cards` trae hasta 10 (primera página). */
+export type Cambiada = { id: string; titulo: string; cambio_tras_reenvio: string };
 
 export type DetalleCard = ResumenCard & {
   pie: string;

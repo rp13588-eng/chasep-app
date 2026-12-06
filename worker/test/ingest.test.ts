@@ -18,6 +18,8 @@ type FilaCard = {
   estado: string;
   en_bandeja: number;
   visto_en: string | null;
+  version_archivos: number;
+  cambio_tras_reenvio: string | null;
   miniatura_sha: string | null;
   miniatura_token: string | null;
   importado: number;
@@ -144,7 +146,7 @@ describe("POST /ingest", () => {
     expect(await archivos("doble")).toEqual(antes);
   });
 
-  it("archivo reescrito: token nuevo, visto_en null y conserva las marcas", async () => {
+  it("archivo reescrito: token nuevo, visto_en null y, al ser un par nuevo, quita las marcas (cambió después de reenviar)", async () => {
     const fijo = await archivo("portada.png", "portada sin cambios", "image/png");
     const v1 = await archivo("reporte.pdf", "reporte versión 1");
     await ingestar({ id: "reescrito", tipo: "hycite", archivos: [fijo, v1] });
@@ -164,8 +166,8 @@ describe("POST /ingest", () => {
     expect(despues.map((a) => a.sha256)).toEqual([fijo.sha256, v2.sha256]);
     expect(despues[0].token_url).toBe(antes[0].token_url);
     expect(despues[1].token_url).not.toBe(antes[1].token_url);
-    expect(await card("reescrito")).toMatchObject({ visto_en: null, estado: "reenviada" });
-    expect(await destinos("reescrito")).toEqual([{ destino: "Reporte HyCite", marcado_en: MARCA, marcado_por: "app" }]);
+    expect(await card("reescrito")).toMatchObject({ visto_en: null, estado: "por_reenviar", version_archivos: 2 });
+    expect(await destinos("reescrito")).toEqual([{ destino: "Reporte HyCite", marcado_en: null, marcado_por: null }]);
   });
 
   it("no pisa el pie editado (pie_editado=1)", async () => {
