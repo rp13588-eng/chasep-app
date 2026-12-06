@@ -59,9 +59,9 @@ function leerHora(clave) {
 }
 
 /** Entró sin red con la passkey local: cuenta como equipo que ya entró. */
-export function ponerSoloLectura() {
+export function ponerSoloLectura(ahora = Date.now()) {
   escribir(CLAVE_SOLO_LECTURA, "1");
-  escribir(CLAVE_VISIBLE, String(Date.now()));
+  escribir(CLAVE_VISIBLE, String(ahora));
   escribir(CLAVE_YA_ENTRO, "1");
   late = true;
 }

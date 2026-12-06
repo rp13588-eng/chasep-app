@@ -133,9 +133,19 @@ test("estadoAlVolver: lee lo guardado; a los 15 min borra nada pero pide bloquea
   sesionJs.marcarOculta(ahora - 15 * MIN);
   assert.equal(sesionJs.estadoAlVolver(ahora), null);
   sesionJs.cerrar();
-  sesionJs.ponerSoloLectura();
+  // Con la misma hora: si ponerSoloLectura tomara su propio Date.now(), un milisegundo de diferencia la dejaría
+  // "en el futuro" respecto a `ahora` y bloquearía (antes fallaba a veces por eso).
+  sesionJs.ponerSoloLectura(ahora);
   sesionJs.marcarOculta(ahora - 14 * MIN);
   assert.equal(sesionJs.estadoAlVolver(ahora), "solo-lectura");
+});
+
+test("ponerSoloLectura usa la hora que se le pasa", () => {
+  almacenLocal.clear();
+  const antes = Date.now() - 5 * MIN;
+  sesionJs.ponerSoloLectura(antes);
+  assert.equal(almacenLocal.get("chasep.visible-en"), String(antes));
+  sesionJs.cerrar();
 });
 
 test("la salida manual se toma una sola vez", () => {
