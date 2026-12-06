@@ -134,14 +134,13 @@ async function leerPrevia(db: D1Database, id: string): Promise<Previa | null> {
 }
 
 /**
- * SQL: ¿el payload (JSON de archivos en el parámetro ?n) trae algún par (nombre, sha256) que la tarjeta ?1
- * no tiene en card_archivos? Un archivo nuevo o uno regenerado con el mismo nombre cuenta; quitar archivos
- * o traer el mismo conjunto, no. Se evalúa al escribir y solo vale antes de que el lote toque card_archivos.
+ * SQL: ¿el payload (JSON de archivos en el parámetro ?n) trae algún sha256 que la tarjeta ?1 no tiene en
+ * card_archivos? Es por contenido: un archivo nuevo o uno regenerado (mismo nombre, otro SHA) cuenta; quitar
+ * archivos, renombrar o copiar con otro nombre bytes que ya tenía, no (los destinos ya los recibieron). Se evalúa al escribir y solo vale antes de que el lote toque card_archivos.
  */
 const agrega = (n: number) =>
   `EXISTS (SELECT 1 FROM json_each(?${n}) AS j WHERE NOT EXISTS (
-     SELECT 1 FROM card_archivos AS a WHERE a.card_id = ?1
-       AND a.nombre = json_extract(j.value, '$.nombre') AND a.sha256 = json_extract(j.value, '$.sha256')))`;
+     SELECT 1 FROM card_archivos AS a WHERE a.card_id = ?1 AND a.sha256 = json_extract(j.value, '$.sha256')))`;
 
 const conjuntoSha = (shas: string[]) => [...new Set(shas)].sort().join(",");
 
@@ -191,7 +190,10 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
              version_archivos = version_archivos + CASE WHEN ${agrega(14)} THEN 1 ELSE 0 END,
              cambio_tras_reenvio = CASE WHEN ${agrega(14)}
                AND EXISTS (SELECT 1 FROM card_destinos WHERE card_id = cards.id AND marcado_en IS NOT NULL)
-               THEN ?12 ELSE cambio_tras_reenvio END
+               THEN ?12 ELSE cambio_tras_reenvio END,
+             en_bandeja = CASE WHEN ${agrega(14)}
+               AND EXISTS (SELECT 1 FROM card_destinos WHERE card_id = cards.id AND marcado_en IS NOT NULL)
+               THEN 1 ELSE en_bandeja END
            WHERE id = ?1`,
         )
         .bind(e.id, e.titulo, e.fecha, e.kpi, e.link, e.texto_extra, e.confirmacion ? 1 : 0, e.miniatura, miniaturaToken,

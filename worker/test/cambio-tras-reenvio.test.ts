@@ -107,12 +107,38 @@ describe("archivos nuevos después de reenviar (ingest)", () => {
     expect(await fila(m)).toMatchObject({ estado: "por_reenviar", v: 2, c: expect.any(String) });
   });
 
-  it("un archivo que ya estaba con otro nombre y el mismo SHA cuenta como nuevo (par distinto)", async () => {
+  it("un renombre o una copia con otro nombre y el mismo SHA no agrega: nada cambia", async () => {
     const m = marca("renombre");
     const a = await archivo("a.pdf", `a ${m}`);
     await base(m, [a], { destinos: ["G1"] });
-    await base(m, [{ ...a, nombre: "otro.pdf" }], { destinos: ["G1"] });
-    expect((await fila(m))!.v).toBe(2);
+    await marcarTodos(m, ["G1"]);
+    await base(m, [{ ...a, nombre: "otro.pdf" }], { destinos: ["G1"] }); // renombre puro
+    await base(m, [a, { ...a, nombre: "copia.pdf" }], { destinos: ["G1"] }); // copia con otro nombre
+    expect(await fila(m)).toMatchObject({ estado: "reenviada", v: 1, c: null });
+    expect((await marcas(m))[0].marcado_en).not.toBeNull();
+  });
+
+  it("al cambiar, una tarjeta fuera de la bandeja vuelve a ella; sin ✓ no cambia en_bandeja", async () => {
+    const m = marca("bandeja");
+    const a = await archivo("a.pdf", `a ${m}`);
+    const b = await archivo("b.pdf", `b ${m}`);
+    const c = await archivo("c.pdf", `c ${m}`);
+    await base(m, [a], { destinos: ["G1"], estado_inicial: "reenviada", en_bandeja: false, importado: true });
+    expect(((await detalle(m)) as DetalleCard).en_bandeja).toBe(false);
+    await base(m, [a, b], { destinos: ["G1"] });
+    expect(await fila(m)).toMatchObject({ estado: "por_reenviar", v: 2, c: expect.any(String) });
+    expect((await detalle(m)).en_bandeja).toBe(true);
+    const r = await lista(`q=${m}&vista=bandeja&filtro=por_reenviar`);
+    expect(r.cards.map((x) => x.id)).toEqual([m]);
+    const antes = (await lista("")).por_reenviar;
+    await env.DB.prepare("UPDATE cards SET en_bandeja = 0 WHERE id = ?").bind(m).run();
+    expect((await lista("")).por_reenviar).toBe(antes - 1);
+
+    const n = marca("bandeja-sin-marca");
+    await base(n, [a], { destinos: ["G1"], en_bandeja: false });
+    await base(n, [a, c], { destinos: ["G1"] });
+    expect(await fila(n)).toMatchObject({ v: 2, c: null });
+    expect((await detalle(n)).en_bandeja).toBe(false);
   });
 
   it("una tarjeta de solo lectura (aviso) solo sube la versión", async () => {
