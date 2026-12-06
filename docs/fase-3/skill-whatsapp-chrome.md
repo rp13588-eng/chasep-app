@@ -71,6 +71,7 @@ Las tareas programadas no usan WhatsApp: cada envío queda como tarjeta en la ap
 - **Avisos para Alejandro:** lo que iba al grupo "Claude Report" (fallas, confirmaciones, resúmenes, "para revisar").
   - Es una tarjeta con `tipo` "avisos", `id` `avisos-<tarea>-<AAAA-MM-DD-HHMM>` y sin `destinos`.
   - El texto va en `pie`, y `archivos` es [] salvo que el aviso traiga uno.
+  - Si en una misma corrida hay varios avisos, van juntos en una sola tarjeta de aviso, separados por una línea en blanco. Así no chocan dos avisos con el mismo id.
   - Si el aviso pide algo de Alejandro (una falla, un permiso, una confirmación), también lleva el Recordatorio del paso 5, con cuerpo "⚠️ <primera línea del aviso>".
   - Nunca va por PushNotification ni por WhatsApp.
 - **The Mentor's Room (Alejandro, 3-dic-2026):** los mensajes a ponentes son la confirmación, el recordatorio de una semana, el del jueves, el flyer, el del lunes y la sala de Zoom del martes. Van uno por tarjeta:

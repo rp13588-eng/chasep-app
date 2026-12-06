@@ -59,7 +59,7 @@ Mientras una tarea no tenga su bloque, la skill igual la deja en la app, con un 
 | avisos | `avisos-<tarea>-<AAAA-MM-DD-HHMM>` | `avisos-budget-2026-12-06-1712` |
 | otros | `otros-<tarea>-<AAAA-MM-DD-HHMM>` | `otros-plaud-2026-12-07-1043` |
 
-`<tarea>` es una palabra: budget, bootcamp, tmr, smartick, compras, interno, hycite, icebreakers, radiografia, quincena, kof, brindis, plaud, correos o buenosdias.
+`<tarea>` es una palabra: budget, bootcamp, tmr, tmrrec (recordatorio del martes), smartick, compras, interno, hycite, icebreakers, radiografia, quincena, kof, brindis, plaud, correos o buenosdias.
 
 ## Cómo se confirma cada corrida
 

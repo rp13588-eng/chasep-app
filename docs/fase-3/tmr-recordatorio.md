@@ -21,7 +21,7 @@ Esta tarea ya no usa WhatsApp. Deja el recordatorio como una tarjeta en la app C
   - Sin `link`: la app ya pone el botón "Abrir dashboard" del Centro de control.
 - **Paso 5:** registra el "mark" igual, con detail "En la app; Alejandro lo reenvía".
 - **Paso 6:** ya no hay pestaña que cerrar.
-- **Fallas** (lo que iba con PushNotification): deja la tarjeta de aviso `avisos-tmr-<AAAA-MM-DD-HHMM>`, como dice la skill, con "⚠️ No salió el recordatorio de The Mentor's Room al grupo: <motivo>" y su Recordatorio. PushNotification solo si la Mac mini no responde.
+- **Fallas** (lo que iba con PushNotification): deja la tarjeta de aviso `avisos-tmrrec-<AAAA-MM-DD-HHMM>`, como dice la skill, con "⚠️ No salió el recordatorio de The Mentor's Room al grupo: <motivo>" y su Recordatorio. PushNotification solo si la Mac mini no responde.
 - **Respuesta final:** "Recordatorio en la app para CHASEP GLOBAL · [Nombre]" o el motivo de que no quedara.
 - **Bitácora** (esta tarea no la tenía): registra la tarjeta como evento "envio" con destino "App → CHASEP GLOBAL", como dice la skill.
 ```
@@ -35,7 +35,7 @@ Esta tarea ya no usa WhatsApp. Deja el recordatorio como una tarjeta en la app C
 ## Cómo confirmar la corrida (martes 8-dic)
 
 ```bash
-grep -E "CLASIFICADO tmr_recordatorio-2026-12-08\.meta\.json|ENVIADA tmr_recordatorio-2026-12-08|CLASIFICADO avisos-tmr-2026-12-08" ~/chasep-app/sync.log
+grep -E "CLASIFICADO tmr_recordatorio-2026-12-08\.meta\.json|ENVIADA tmr_recordatorio-2026-12-08|CLASIFICADO avisos-tmrrec-2026-12-08" ~/chasep-app/sync.log
 ```
 
 ```bash

@@ -7,6 +7,7 @@
 ```markdown
 ## 📲 Tarjetas de esta tarea · Fase 3 (6-dic-2026; manda sobre los pasos de WhatsApp de este prompt)
 Esta tarea ya no usa WhatsApp. El aviso de cada corrida con Radiografía nueva queda como una sola tarjeta en la app CHASEP Reportes, según la sección "📲 MODO APP" de la skill whatsapp-chrome (cárgala con la herramienta Skill). Las reglas 🧭 ya no aplican: no abras WhatsApp Web.
+- **Paso 0:** ya no necesitas las herramientas de Chrome: si solo faltan ésas, sigue normal (solo terminas si falta remote-devices).
 - **Lo que no cambia:** la REGLA DE SILENCIO, Pasos 0 a 3 (Gmail, procesar, publicar desde la Mac, Sheet), marcar leídos los correos y la bitácora. En el Paso 2.7 ya no escribes en ~/Claude/WhatsApp/salida: en la Mac escribes en ~/Claude/Radiografia y en ~/Claude/Reportes/salida.
 - **Paso 4 · PDF:** sigue la regla de formato de la skill: `python3 /home/claude/aj/captura.py https://rp13588-eng.github.io/reportes-chasep/p/radiografia/ /mnt/user-data/outputs/Radiografia_CHASEP_corte_<AAAAMM>`, ya con el corte nuevo en pantalla, y usa el .pdf. No uses page.pdf carta ni Chrome headless a ~/Claude/WhatsApp/salida. Revísalo igual (Paso 4.2). Un PDF por AAAAMM, como dice el Paso 4.
 - **Paso 4 · aviso y PDF al grupo:** no abras el grupo. Antes, revisa con `ls` (osascript) /Users/alejandrosepulveda/Claude/Reportes/salida/radiografia-<AAAA-MM-DD de hoy>/. Si ya tiene su meta y sus archivos, responde "Ya se había enviado" y termina. Si no, deja la tarjeta:

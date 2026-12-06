@@ -13,7 +13,7 @@
 ## 📲 Tarjetas de esta tarea · Fase 3 (6-dic-2026; manda sobre los pasos de WhatsApp de este prompt)
 Esta tarea ya no usa WhatsApp. Deja la quincena como una sola tarjeta en la app CHASEP Reportes, según la sección "📲 MODO APP" de la skill whatsapp-chrome (cárgala con la herramienta Skill). Alejandro se la reenvía a Vanessa desde la app y ahí anota su confirmación.
 - **Paso 4:** guarda los archivos en ~/Claude/Quincenas y manda el SendUserFile como siempre. Ya no copies nada a ~/Claude/WhatsApp/salida.
-- **Paso 5 (envío a Vanessa):** no lo mandes por WhatsApp. Antes, revisa con `ls` (osascript) si ya existe la carpeta de la tarjeta en /Users/alejandrosepulveda/Claude/Reportes/salida/. Si ya tiene su meta, responde "Ya se había enviado" y termina. Si no, deja la tarjeta:
+- **Paso 5 (envío a Vanessa):** no lo mandes por WhatsApp. Antes, revisa con `ls` (osascript) si ya existe la carpeta de la tarjeta en /Users/alejandrosepulveda/Claude/Reportes/salida/. Si ya tiene su meta, responde "Ya se había enviado" y termina, salvo que Alejandro haya pedido una corrección (ver abajo). Si no, deja la tarjeta:
   - `id`: `quincena-<AAAA-MM-DD de la columna>` (ej. quincena-2026-12-15 para la columna "15 dic"). Aguinaldo: `quincena-aguinaldo-<AAAA>`.
   - `tipo`: quincena.
   - `titulo`: "💵 Quincena · <DD-mmm de la columna>" (ej. "💵 Quincena · 15-dic"). Aguinaldo: "💵 Aguinaldo · <AAAA>".

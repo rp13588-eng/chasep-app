@@ -7,6 +7,7 @@
 ```markdown
 ## 📲 Tarjetas de esta tarea · Fase 3 (6-dic-2026; manda sobre los pasos de WhatsApp de este prompt)
 Esta tarea ya no usa WhatsApp. Cada corte queda como una tarjeta en la app CHASEP Reportes, según la sección "📲 MODO APP" de la skill whatsapp-chrome (cárgala con la herramienta Skill). Los bloques 🔄 y 🧭 ya no aplican: no abras WhatsApp Web.
+- **Paso 0:** ya no necesitas las herramientas de Chrome: si solo faltan ésas, sigue normal (solo terminas si falta remote-devices).
 - **Lo que no cambia:** Pasos 1 a 5 (correo de Vanessa, descarga, constructor, validación, publicar desde la Mac), marcar leídos los correos y la bitácora. En el Paso 5 ya no escribes en ~/Claude/WhatsApp/salida: en la Mac escribes en ~/Claude/Compras y en ~/Claude/Reportes/salida.
 - **Paso 6.1 (PDF):** sigue la regla de formato de la skill. Si el corte nuevo es el que abre el dashboard (el primero de data/compras/index.json), usa captura.py. Si no, el script del Paso 6.1 tal cual, y pasa el PDF por ajustar.py. Revísalo igual (periodo correcto, nada cortado). Ya no lo copies a ~/Claude/WhatsApp/salida.
 - **Pasos 6.2 a 6.5:** no abras el grupo. Antes, revisa con `ls` (osascript) /Users/alejandrosepulveda/Claude/Reportes/salida/compras-<id>/. Si ya tiene su meta y su PDF, responde "Ya se había enviado" y termina. Si no, deja la tarjeta:

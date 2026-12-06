@@ -7,6 +7,7 @@
 ```markdown
 ## 📲 Tarjetas de esta tarea · Fase 3 (6-dic-2026; manda sobre los pasos de WhatsApp de este prompt)
 Esta tarea ya no usa WhatsApp. Cada corte nuevo queda como una tarjeta en la app CHASEP Reportes, según la sección "📲 MODO APP" de la skill whatsapp-chrome (cárgala con la herramienta Skill). Las reglas 🧭 ya no aplican: no abras WhatsApp Web.
+- **Paso 0:** ya no necesitas las herramientas de Chrome: si solo faltan ésas, sigue normal (solo terminas si falta remote-devices).
 - **Lo que no cambia:** Pasos 1, 2, 4, 5 y 6 (repo, correo de Hycite, construir, validar, publicar desde la Mac), los agentes en paralelo, marcar leídos los IcebreakerCounts y la bitácora. En el Paso 6 ya no escribes en ~/Claude/WhatsApp/salida: en la Mac escribes en ~/Claude/Icebreakers y en ~/Claude/Reportes/salida.
 - **Paso 3 (PDF de Ivan en "Premiers México 🇲🇽 2026"):** es una lectura de WhatsApp: sáltalo. NUEVO_IVAN = no; el "con venta" se queda con el último PDF de Ivan guardado en state.json. Dilo en la respuesta final: "PDF de Ivan no revisado (MODO APP)".
 - **Paso 7 · PDF:** sigue la regla de formato de la skill: `python3 /home/claude/aj/captura.py https://rp13588-eng.github.io/reportes-chasep/p/icebreakers/ /mnt/user-data/outputs/Icebreakers_CHASEP_MEJAB_corte_<AAAA-MM-DD>`, ya con el corte nuevo en pantalla, y usa el .pdf. No uses page.pdf carta ni Chrome headless a ~/Claude/WhatsApp/salida. Revísalo igual (Paso 7.2).
@@ -20,7 +21,7 @@ Esta tarea ya no usa WhatsApp. Cada corte nuevo queda como una tarjeta en la app
   - `link`: "https://rp13588-eng.github.io/reportes-chasep/p/icebreakers/" (el dashboard no acepta filtros en la URL).
   - `kpi`: "CHASEP <n> · MEJAB <n> · año <n>", lo mismo de la respuesta final.
 - **Paso 8 · IDs sin clasificar:** en vez de Claude Report, deja la tarjeta de aviso `avisos-icebreakers-<AAAA-MM-DD-HHMM>`, como dice la skill, con el mismo texto sin el "🤖 " y con Recordatorio. Para no repetirlo, revisa con `ls` las carpetas avisos-icebreakers-* de los últimos 7 días: si el meta de alguna ya trae el mismo texto, no lo dejes otra vez.
-- **Paso 8 · fallas:** en vez de Claude Report y Gmail, deja la tarjeta de aviso `avisos-icebreakers-<AAAA-MM-DD-HHMM>` con el texto "⚠️ *Icebreakers no salió completo*: <motivo>". El PushNotification del QR ya no aplica.
+- **Paso 8 · fallas:** en vez de Claude Report y Gmail, deja la tarjeta de aviso `avisos-icebreakers-<AAAA-MM-DD-HHMM>` con el texto "⚠️ *Icebreakers no salió completo*: <motivo>". Si en la misma corrida hay varios avisos, van juntos en una sola tarjeta de aviso, separados por una línea en blanco. El PushNotification del QR ya no aplica.
 - **Bitácora:** el evento "envio" va con destino "App → Icebreakers".
 ```
 

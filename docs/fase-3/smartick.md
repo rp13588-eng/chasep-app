@@ -7,7 +7,8 @@
 ```markdown
 ## 📲 Tarjetas de esta tarea · Fase 3 (6-dic-2026; manda sobre los pasos de WhatsApp de este prompt)
 Esta tarea ya no usa WhatsApp. Deja el reporte del día como una sola tarjeta en la app CHASEP Reportes, según la sección "📲 MODO APP" de la skill whatsapp-chrome (cárgala con la herramienta Skill).
-- **Pasos 0 a 4:** igual que siempre (Gmail, build, PDF, publicar el dashboard desde la Mac). Del Paso 0 ya no necesitas las herramientas de Chrome.
+- **Pasos 0 a 4:** igual que siempre (Gmail, build, PDF, publicar el dashboard desde la Mac). Del Paso 0 ya no necesitas las herramientas de Chrome: si solo faltan ésas, sigue normal.
+- **Carpetas en la Mac:** además de las que dice el prompt, escribes en /Users/alejandrosepulveda/Claude/Reportes/salida (solo las carpetas de tus tarjetas). Ya no en ~/Claude/WhatsApp/salida.
 - **Reglas de WhatsApp (🧭) y Paso 5:** no abras WhatsApp ni copies nada a ~/Claude/WhatsApp/salida. En su lugar, antes revisa con `ls` (osascript) la carpeta /Users/alejandrosepulveda/Claude/Reportes/salida/smartick-<AAAA-MM-DD>/, con la fecha CDMX de hoy. Si ya tiene su meta y sus archivos, responde "Ya se había enviado" y termina. Si no, deja la tarjeta:
   - `id`: `smartick-<AAAA-MM-DD>` (ej. smartick-2026-12-06).
   - `tipo`: smartick.
