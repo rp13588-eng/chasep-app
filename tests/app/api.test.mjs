@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 // Sin sesión ni eventos de verdad: solo lo que usa `pedir`.
-globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 const et = new EventTarget();
 globalThis.addEventListener = et.addEventListener.bind(et);
 globalThis.dispatchEvent = et.dispatchEvent.bind(et);

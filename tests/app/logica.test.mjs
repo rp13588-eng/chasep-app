@@ -67,7 +67,7 @@ test("mensajeFiltro", () => {
 
 test("api: 401 dispara chasep:bloquear y conserva la caché", async () => {
   const almacen = new Map([["chasep.sesion", JSON.stringify({ token: "t", expira: "2099-01-01T00:00:00Z" })]]);
-  globalThis.sessionStorage = {
+  globalThis.localStorage = {
     getItem: (k) => (almacen.has(k) ? almacen.get(k) : null),
     setItem: (k, v) => almacen.set(k, String(v)),
     removeItem: (k) => almacen.delete(k),
@@ -99,7 +99,7 @@ test("api: sin red lanza SinConexion", async () => {
   await assert.rejects(pedir("/config"), SinConexion);
 });
 
-import { formatearCodigo, codigoCompleto, nombreEquipo, debeBloquear, mensajeErrorPasskey } from "../../app/js/logica.js";
+import { formatearCodigo, codigoCompleto, nombreEquipo, mensajeErrorPasskey } from "../../app/js/logica.js";
 
 test("formatearCodigo: mayúsculas, sin espacios ni guiones, con guion al medio", () => {
   assert.equal(formatearCodigo("ab12cd34"), "AB12-CD34");
@@ -120,13 +120,6 @@ test("nombreEquipo", () => {
   assert.equal(nombreEquipo("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"), "Mac");
   assert.equal(nombreEquipo("Mozilla/5.0 (X11; Linux x86_64)"), "Equipo");
   assert.equal(nombreEquipo(""), "Equipo");
-});
-
-test("debeBloquear: a los 5 min o más", () => {
-  const min = 60000;
-  assert.equal(debeBloquear(null, 10 * min, 5 * min), false);
-  assert.equal(debeBloquear(0, 5 * min - 1, 5 * min), false);
-  assert.equal(debeBloquear(0, 5 * min, 5 * min), true);
 });
 
 test("mensajeErrorPasskey", () => {

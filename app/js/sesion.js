@@ -1,19 +1,67 @@
-// La sesión vive en sessionStorage: la app se bloquea con Face ID / Touch ID en cada apertura
-// y otra pestaña del mismo origen (chasep-app.pages.dev) no la ve.
-import { CLAVE_SESION } from "./config.js";
+// La sesión vive en localStorage (misma clave y mismo origen, chasep-app.pages.dev, para todas las pestañas):
+// así los 15 min desbloqueada sobreviven si iOS cierra la app en segundo plano. Junto a ella se guardan
+// la hora en que se ocultó la app, la marca de solo lectura y la de "este equipo ya entró".
+import { CLAVE_SESION, CLAVE_OCULTA, CLAVE_SOLO_LECTURA, CLAVE_YA_ENTRO, BLOQUEO_MS } from "./config.js";
+import { sigueDesbloqueada } from "./logica.js";
+
+const leer = (clave) => { try { return globalThis.localStorage.getItem(clave); } catch { return null; } };
+const escribir = (clave, valor) => { try { globalThis.localStorage.setItem(clave, valor); } catch { /* sin almacenamiento */ } };
+const borrar = (clave) => { try { globalThis.localStorage.removeItem(clave); } catch { /* sin almacenamiento */ } };
 
 export function obtener() {
   try {
-    const s = JSON.parse(globalThis.sessionStorage.getItem(CLAVE_SESION));
+    const s = JSON.parse(leer(CLAVE_SESION));
     if (s && typeof s.token === "string" && s.token) return s;
-  } catch { /* JSON dañado o sin almacenamiento */ }
+  } catch { /* JSON dañado */ }
   return null;
 }
 
+// Sesión nueva: la cuenta de los 15 min empieza al volver a ocultarse la app.
 export function guardar(s) {
-  globalThis.sessionStorage.setItem(CLAVE_SESION, JSON.stringify({ token: s.token, expira: s.expira }));
+  globalThis.localStorage.setItem(CLAVE_SESION, JSON.stringify({ token: s.token, expira: s.expira }));
+  borrar(CLAVE_OCULTA);
+  escribir(CLAVE_YA_ENTRO, "1");
 }
 
+/** Cierra la sesión local: sesión, hora de ocultarse y solo lectura. "Este equipo ya entró" se conserva. */
 export function cerrar() {
-  try { globalThis.sessionStorage.removeItem(CLAVE_SESION); } catch { /* sin almacenamiento */ }
+  borrar(CLAVE_SESION);
+  borrar(CLAVE_OCULTA);
+  borrar(CLAVE_SOLO_LECTURA);
+}
+
+/** Hora (ms) en que se ocultó la app; sobrevive si iOS la cierra. */
+export function marcarOculta(ahora = Date.now()) {
+  escribir(CLAVE_OCULTA, String(ahora));
+}
+
+export function leerOculta() {
+  const valor = leer(CLAVE_OCULTA);
+  const n = valor === null ? Number.NaN : Number(valor);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Entró sin red con la passkey local: cuenta como equipo que ya entró. */
+export function ponerSoloLectura() {
+  escribir(CLAVE_SOLO_LECTURA, "1");
+  escribir(CLAVE_YA_ENTRO, "1");
+}
+
+export const enSoloLectura = () => leer(CLAVE_SOLO_LECTURA) === "1";
+
+/** Al abrir la app o al volver a ella: "sesion" | "solo-lectura" si sigue desbloqueada (menos de 15 min fuera), o null. */
+export function estadoAlVolver(ahora = Date.now()) {
+  return sigueDesbloqueada({ sesion: obtener(), soloLectura: enSoloLectura(), ocultoDesde: leerOculta(), ahora, limiteMs: BLOQUEO_MS });
+}
+
+/** ¿Este equipo ya desbloqueó alguna vez? Sin eso no se pide Face ID / Touch ID sola. */
+export const yaEntro = () => leer(CLAVE_YA_ENTRO) === "1";
+
+// "Salir" lleva al bloqueo, pero ahí no debe volver a entrar solo: se avisa a la vista una sola vez.
+let salidaManual = false;
+export function marcarSalidaManual() { salidaManual = true; }
+export function tomarSalidaManual() {
+  const v = salidaManual;
+  salidaManual = false;
+  return v;
 }

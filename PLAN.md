@@ -49,7 +49,7 @@
   - R2: PDF, PNG y HTML. Se guarda todo y nunca se borra.
 - **Confidencialidad:** nada es confidencial; también entran nómina, gastos y aguinaldo.
 - **Una tarjeta por envío:** junta todos los archivos y textos del mismo envío.
-- **Bloqueo con Face ID / Touch ID al abrir:** passkey WebAuthn verificada por el Worker; si la Mac no tiene Touch ID, pide su contraseña.
+- **Bloqueo con Face ID / Touch ID al abrir:** passkey WebAuthn verificada por el Worker; si la Mac no tiene Touch ID, pide su contraseña. La app lo pide sola al abrir y al volver, con el botón como respaldo, y queda desbloqueada 15 min después de salir (decisión del 5-dic-2026).
   - Sin sesión válida nadie escribe en la API.
   - Los archivos se sirven por una URL larga imposible de adivinar.
 - **Silencio de 22:00 a 7:00 CDMX:** lo que llegue se junta en un solo aviso a las 7:00. Es el cron de las 13:00 UTC (México no cambia de horario).
@@ -97,7 +97,7 @@
     - antes del 3-dic a las 9:09 CDMX = "ya enviado";
     - después = "por reenviar".
 - **Alta de cada equipo:** un código de un solo uso, guardado en el Llavero, para registrar su passkey.
-- **Sesión:** token bearer, porque Safari bloquea las cookies de terceros.
+- **Sesión:** token bearer, porque Safari bloquea las cookies de terceros; se guarda en `localStorage` para que los 15 min sobrevivan si iOS cierra la app.
 - **Sin conexión:** desbloqueo local y solo lectura.
 - **Llavero:** el token de ingesta va en el servicio `chasep-reportes`, cuenta `ingest`.
 

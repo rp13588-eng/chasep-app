@@ -8,7 +8,6 @@ globalThis.addEventListener = et.addEventListener.bind(et);
 globalThis.removeEventListener = et.removeEventListener.bind(et);
 globalThis.dispatchEvent = et.dispatchEvent.bind(et);
 const almacen = new Map([["chasep.sesion", JSON.stringify({ token: "t", expira: "2099-01-01T00:00:00Z" })]]);
-globalThis.sessionStorage = { getItem: (k) => almacen.get(k) ?? null, setItem: (k, v) => almacen.set(k, v), removeItem: (k) => almacen.delete(k) };
 globalThis.Node = class {};
 let clics = []; // enlaces de descarga tocados
 const nodo = (etiqueta) => Object.assign(new globalThis.Node(), {
@@ -27,7 +26,7 @@ globalThis.document = {
   removeEventListener: eventosDocumento.removeEventListener.bind(eventosDocumento),
   dispatchEvent: eventosDocumento.dispatchEvent.bind(eventosDocumento),
 };
-const almacenLocal = new Map();
+const almacenLocal = almacen; // la sesión también vive en localStorage
 globalThis.localStorage = { getItem: (k) => almacenLocal.get(k) ?? null, setItem: (k, v) => almacenLocal.set(k, String(v)), removeItem: (k) => almacenLocal.delete(k) };
 // El aviso de "✓ Marcado" también va a body: se cuentan solo las hojas de respaldo.
 const hojas = () => document.body.hijos.filter((n) => n.className === "hoja-respaldo");
@@ -384,12 +383,12 @@ test("marca pendiente: si el PATCH falla tras compartir queda guardada; «Guarda
 
   // En solo lectura (sin sesión) no se reintenta.
   conSenal = true;
-  const sesion = sessionStorage.getItem("chasep.sesion");
-  sessionStorage.removeItem("chasep.sesion");
+  const sesion = localStorage.getItem("chasep.sesion");
+  localStorage.removeItem("chasep.sesion");
   globalThis.dispatchEvent(new Event("online"));
   await reintentarMarcas();
   assert.equal(marcasPedidas(), 2);
-  sessionStorage.setItem("chasep.sesion", sesion);
+  localStorage.setItem("chasep.sesion", sesion);
 
   // Vuelve la red: se guarda sola, se borra y las vistas reciben la tarjeta nueva.
   let evento = null;

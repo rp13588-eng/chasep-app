@@ -35,12 +35,11 @@ globalThis.addEventListener = et.addEventListener.bind(et);
 globalThis.removeEventListener = et.removeEventListener.bind(et);
 globalThis.dispatchEvent = et.dispatchEvent.bind(et);
 globalThis.location = { hash: "#/bandeja" };
-globalThis.sessionStorage = {
-  getItem: (k) => (k === "chasep.sesion" ? JSON.stringify({ token: "t", expira: "2099-01-01T00:00:00Z" }) : null),
-  setItem() {}, removeItem() {},
-};
 const CLAVE_PENDIENTES = "chasep.marcas-pendientes";
-const almacenLocal = new Map([[CLAVE_PENDIENTES, JSON.stringify([{ id: "c1", destino: "Grupo Norte" }, { id: "c2", destino: "Grupo Sur" }])]]);
+const almacenLocal = new Map([
+  ["chasep.sesion", JSON.stringify({ token: "t", expira: "2099-01-01T00:00:00Z" })],
+  [CLAVE_PENDIENTES, JSON.stringify([{ id: "c1", destino: "Grupo Norte" }, { id: "c2", destino: "Grupo Sur" }])],
+]);
 globalThis.localStorage = { getItem: (k) => almacenLocal.get(k) ?? null, setItem: (k, v) => almacenLocal.set(k, String(v)), removeItem: (k) => almacenLocal.delete(k) };
 let compartidas = 0;
 Object.defineProperty(globalThis, "navigator", {

@@ -110,9 +110,17 @@ export function nombreEquipo(userAgent) {
   return "Equipo";
 }
 
-/** ¿Pasó el tiempo en segundo plano que obliga a pedir Face ID / Touch ID otra vez? */
-export function debeBloquear(ocultoDesde, ahora, limiteMs) {
-  return ocultoDesde !== null && ahora - ocultoDesde >= limiteMs;
+/**
+ * Al abrir la app o al volver a ella: ¿sigue desbloqueada sin pedir Face ID / Touch ID?
+ * Sí solo si hay sesión sin vencer (o entró en solo lectura) y pasaron menos de `limiteMs` desde que se ocultó.
+ * → "sesion" | "solo-lectura" | null (bloquear)
+ */
+export function sigueDesbloqueada({ sesion, soloLectura, ocultoDesde, ahora, limiteMs }) {
+  if (!Number.isFinite(ocultoDesde)) return null;
+  const fuera = ahora - ocultoDesde;
+  if (fuera < 0 || fuera >= limiteMs) return null;
+  if (sesion && typeof sesion.token === "string" && sesion.token && Date.parse(sesion.expira) > ahora) return "sesion";
+  return soloLectura ? "solo-lectura" : null;
 }
 
 /** Texto en español para un error de la ceremonia de passkey o de la API. */

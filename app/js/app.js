@@ -1,8 +1,7 @@
-import { obtener, cerrar } from "./sesion.js";
+import { obtener, cerrar, marcarOculta, estadoAlVolver } from "./sesion.js";
 import { h, icono, aviso } from "./ui.js";
 import { iniciar, ir } from "./rutas.js";
-import { enLocal, BLOQUEO_MS } from "./config.js";
-import { debeBloquear } from "./logica.js";
+import { enLocal } from "./config.js";
 import { pedir } from "./api.js";
 import { vistaBloqueo } from "./bloqueo.js";
 import { vistaAlta } from "./alta.js";
@@ -129,16 +128,22 @@ function bloquear() {
 
 globalThis.addEventListener("chasep:bloquear", bloquear);
 
-let ocultoDesde = null;
+// La hora en que se ocultó la app vive en localStorage: sobrevive si iOS la cierra en segundo plano.
+// Al volver, o al abrirla en frío, sigue desbloqueada solo si pasaron menos de 15 min (BLOQUEO_MS).
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    ocultoDesde = Date.now();
-    return;
-  }
-  const bloquea = debeBloquear(ocultoDesde, Date.now(), BLOQUEO_MS);
-  ocultoDesde = null;
-  if (bloquea && ["bloqueo", "alta"].every((n) => n !== location.hash.replace(/^#\//, ""))) bloquear();
+  if (document.hidden) return marcarOculta();
+  const estado = estadoAlVolver();
+  if (estado === "solo-lectura") fijarSoloLectura(true);
+  if (estado === null && ["bloqueo", "alta"].every((n) => n !== location.hash.replace(/^#\//, ""))) bloquear();
 });
+globalThis.addEventListener("pagehide", () => marcarOculta());
+
+// Apertura en frío: sin sesión vigente, o con 15 min o más fuera, se borra lo guardado y `mostrar` lleva al bloqueo.
+if (!enLocal) {
+  const estado = estadoAlVolver();
+  if (estado === "solo-lectura") fijarSoloLectura(true);
+  else if (estado === null) cerrar();
+}
 
 iniciar(mostrar);
 

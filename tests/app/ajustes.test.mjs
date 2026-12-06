@@ -19,7 +19,7 @@ globalThis.document = { createElement: (e) => new Nodo(e), createElementNS: (_, 
 const texto = (n) => n.t ?? (n.hijos ?? []).map(texto).join("");
 const buscar = (n, f) => (f(n) ? [n] : []).concat((n.hijos ?? []).flatMap((x) => buscar(x, f)));
 
-globalThis.sessionStorage = { getItem: () => JSON.stringify({ token: "t", expira: "2099-01-01T00:00:00Z" }), setItem() {}, removeItem() {} };
+globalThis.localStorage = { getItem: () => JSON.stringify({ token: "t", expira: "2099-01-01T00:00:00Z" }), setItem() {}, removeItem() {} };
 const et = new EventTarget();
 globalThis.addEventListener = et.addEventListener.bind(et);
 globalThis.dispatchEvent = et.dispatchEvent.bind(et);

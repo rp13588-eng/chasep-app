@@ -2,7 +2,7 @@
 // Lee `GET /config` y guarda con `PUT /config`; el servidor valida y, si algo no cuadra, responde 400 con el `campo`.
 // Los tipos no se agregan ni se quitan. Sin conexión (solo lectura) se ven los valores y nada se puede cambiar.
 import { pedir, SinConexion, ErrorApi } from "./api.js";
-import { cerrar } from "./sesion.js";
+import { cerrar, marcarSalidaManual } from "./sesion.js";
 import { ir } from "./rutas.js";
 import {
   agregarDestino, quitarDestino, cuerpoConfig, hayCambiosConfig, ubicarErrorConfig, textoErrorCarga, textoErrorConfig, salirDeSesion, VARIABLES_PIE, MAX_DESTINO,
@@ -135,7 +135,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
     return salirDeSesion({
       llamarApi: soloLectura ? null : () => pedir("/auth/salir", { metodo: "POST", sinBloqueo: true }),
       cerrarLocal: cerrar,
-      irABloqueo: () => ir("#/bloqueo"),
+      irABloqueo: () => { marcarSalidaManual(); ir("#/bloqueo"); }, // tras "Salir" el bloqueo no intenta entrar solo
     });
   }
 

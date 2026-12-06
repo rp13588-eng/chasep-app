@@ -19,7 +19,7 @@ Mac mini (watcher con launchd) → Worker `POST /ingest` → R2 (archivos) + D1 
 
 - **iPhone:** abre https://chasep-app.pages.dev en Safari → Compartir → **Agregar a inicio**.
 - **Mac:** abre la misma dirección en Safari → Archivo → **Agregar al Dock**.
-- La app abre con Face ID o Touch ID (passkey). Si la Mac no tiene Touch ID, pide su contraseña.
+- La app pide Face ID o Touch ID (passkey) sola al abrir y al volver, con el botón como respaldo, y queda desbloqueada 15 min después de salir. Si la Mac no tiene Touch ID, pide su contraseña.
 
 ## Alta de un equipo nuevo
 
