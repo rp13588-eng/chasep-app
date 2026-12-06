@@ -75,6 +75,9 @@ cd ~/chasep-app && node --test tests/app/
 cd ~/chasep-app && python3 -W error -X dev -m unittest discover -s watcher/tests
 scripts/publicar-app.sh          # publica app/ (HEAD, ya en origin/main) en Cloudflare Pages
 scripts/publicar-app.sh --seco   # arma y verifica, sin desplegar
+scripts/publicar-app.sh --commit <sha>   # publica un commit anterior (ya en origin/main)
+scripts/regresar.sh --anotar     # ANTES de publicar: deja en estado/regreso.txt el comando de regreso
+scripts/regresar.sh --worker <version-id> --app <commit>   # regresa Worker y app en un minuto (D1 no)
 scripts/revisar-secretos.sh      # diff en etapa; con --rango <rev> revisa el historial
 tail -f ~/chasep-app/sync.log
 ```
