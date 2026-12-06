@@ -2,52 +2,103 @@
 
 Cada paso se pega tal cual en el chat 🖥 Workflow, de uno en uno. Espera su confirmación antes de pegar el siguiente. Workflow lee cada archivo de este repo (es público) y aplica solo lo que dice.
 
-## Hoy, antes de las 17:05
+## Hoy, en este orden
 
-**1. La skill** (vale para todas las tareas):
+**1. La skill (vale para todas las tareas)**
 
 ```text
 Cambia la skill whatsapp-chrome (Fase 3 de CHASEP Reportes, aprobada por mí). Reemplaza la sección completa «🚫 MODO PENDIENTES», desde su título hasta la línea «Alejandro reenvía cada carpeta desde su iPhone con el atajo…» incluida, por el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/skill-whatsapp-chrome.md, tal cual. No cambies nada más de la skill. Regístralo en la bitácora y confírmame en una línea.
 ```
 
-**2. Corte budget** (corre hoy a las 17:05):
+**2. Corte budget (hoy 17:05)**
 
 ```text
 En la tarea Corte budget domingo y miércoles (trig_01PbrVHebAQVbd7mGMuv2QKN), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/budget.md, tal cual. No quites ni cambies nada más del prompt. Regístralo en la bitácora y confírmame en una línea.
 ```
 
-## Antes del 14-dic (mejor hoy)
+**3. The Mentor's Room (cada 3 h desde las 9:40)**
 
-**3. Quincena** (hoy no correría: está sin la Mac y sin conectores):
+```text
+En la tarea The Mentor's Room · tarea única (trig_01B5uDsgZ9g2nDRNwPNEkb4D), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/tmr.md, tal cual. No quites ni cambies nada más del prompt. Regístralo en la bitácora y confírmame en una línea.
+```
+
+**4. Smartick (hoy 21:39)**
+
+```text
+En la tarea Smartick (trig_01VCchGrXT7w78gjGwKiaY52), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/smartick.md, tal cual. No quites ni cambies nada más del prompt. Regístralo en la bitácora y confírmame en una línea.
+```
+
+**5. Quincena (antes del 14-dic; hoy no correría: está sin la Mac y sin conectores)**
 
 ```text
 Lee https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/quincena.md. La Quincena que corre el 14-dic (trig_01KTJt779iohtMvnRgpiKPZV) se movió a un canal el 1-dic y quedó sin la Mac mini, sin conectores y sin modelo; tú no la ves. Haz esto: 1) reactiva la vieja (trig_01Dsf5jcqLySSYEhqpd52so5) con el mismo horario, ligada a la Mac mini y con sus conectores (si no se deja, crea una igual a la vieja); 2) pega al inicio de su prompt el bloque de código markdown de ese archivo, tal cual; 3) confírmame que quedó activa, en la Mac mini, a las 16:56 de los días 14, 18 y fin de mes. Regístralo en la bitácora.
 ```
 
-Después, la del canal (`trig_01KTJt779iohtMvnRgpiKPZV`) se pausa para que no corran dos. Si Workflow no la ve, la pausas en la app de Claude, o me lo pides y lo hago desde aquí.
+Después, la del canal (`trig_01KTJt779iohtMvnRgpiKPZV`) se pausa para que no corran dos. Si Workflow no la ve, la pausas en la app de Claude.
 
-## Las demás tareas
+## Antes del lunes 7-dic
 
-Van en el orden de su siguiente corrida. Cada una se pega igual que el paso 2, con su archivo:
+**6. CHASEP interno (lunes 9:28)**
 
-| Orden | Tarea | Archivo | Siguiente corrida |
-|---|---|---|---|
-| 4 | The Mentor's Room · tarea única | `tmr.md` | hoy, cada 3 h (9:40 a 21:40) |
-| 5 | Smartick | `smartick.md` | hoy 21:39 |
-| 6 | CHASEP interno | `chasep-interno.md` | lunes 9:28 |
-| 7 | Radiografía | `radiografia.md` | lunes 10:40 |
-| 8 | Icebreakers | `icebreakers.md` | lunes 11:25 |
-| 9 | Compras CHASEP | `compras.md` | lunes 17:52 |
-| 10 | I-TEAM Bootcamp | `bootcamp.md` | lunes 18:40 |
-| 11 | TMR recordatorio del martes | `tmr-recordatorio.md` | martes 8-dic, 9:00 (hoy dice 9:45: se adelanta al pegarlo) |
-| 12 | Reporte HyCite | `hycite.md` | jueves 10-dic, 10:49 |
-| 13 | Proyecto KOF | `kof.md` | 1-ene, 8:49 |
+```text
+En la tarea CHASEP interno (trig_015894voRXKt5YPDJqeK9o2T), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/chasep-interno.md, tal cual. No quites ni cambies nada más del prompt. Regístralo en la bitácora y confírmame en una línea.
+```
 
-Ya están todos.
+**7. Radiografía (diario 10:40)**
+
+```text
+En la tarea Radiografía Hycite (trig_019C97kfvreh4pSCeetwsXkz), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/radiografia.md, tal cual. No quites ni cambies nada más del prompt. Regístralo en la bitácora y confírmame en una línea.
+```
+
+**8. Icebreakers (lunes a sábado 11:25 y 19:25)**
+
+```text
+En la tarea Icebreakers CHASEP + MEJAB (trig_013qfyjtt4vjqdSthQHGSYuA), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/icebreakers.md, tal cual. No quites ni cambies nada más del prompt. Regístralo en la bitácora y confírmame en una línea.
+```
+
+**9. Compras CHASEP (lunes 17:52)**
+
+```text
+En la tarea Reporte Compras CHASEP (trig_012CE4PTG9xzCkJgbVsEGtP9), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/compras.md, tal cual. No quites ni cambies nada más del prompt. Regístralo en la bitácora y confírmame en una línea.
+```
+
+**10. I-TEAM Bootcamp (lunes 18:40)**
+
+```text
+En la tarea I-TEAM Bootcamp · corte semanal (trig_017sXpGAambPJG8zWCut41QH), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/bootcamp.md, tal cual. No quites ni cambies nada más del prompt. Regístralo en la bitácora y confírmame en una línea.
+```
+
+## Antes del martes 8-dic
+
+**11. TMR recordatorio del martes (pasa de 9:45 a 9:00)**
+
+```text
+En la tarea The Mentor's Room · recordatorio martes al grupo (trig_011nbrEnBSubCwvJWTinskm4), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/tmr-recordatorio.md, tal cual. No quites ni cambies nada más del prompt. Cambia su horario a los martes a las 9:00 CDMX (CRON_TZ=America/Mexico_City 0 9 * * 2) y su nombre a "… recordatorio martes 9:00 al grupo"; confírmame que quedó ligada a la Mac mini. Regístralo en la bitácora y confírmame en una línea.
+```
+
+## Después
+
+**12. Reporte HyCite (jueves 10-dic, 10:49)**
+
+```text
+En la tarea Reporte HyCite (trig_01D3z4UH5P5QwgdVNyqFM4ec), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/hycite.md, tal cual. No quites ni cambies nada más del prompt. Regístralo en la bitácora y confírmame en una línea.
+```
+
+**13. Proyecto KOF (1-ene, 8:49)**
+
+```text
+En la tarea Reunión mensual Proyecto KOF (trig_012J11NyCHU3zVKhmTAKkiFX), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/kof.md, tal cual. No quites ni cambies nada más del prompt. Regístralo en la bitácora y confírmame en una línea.
+```
+
+**14. Tareas que se quedan pausadas, sin bloque**
+
+```text
+Confírmame que estas tareas siguen pausadas y no les pegues nada: Buenos días/agenda, Correos importantes (8:30 y 13/19), Tablero de pendientes de WhatsApp, Acciones Plaud (ejecutor), Respuestas de correo G# y Brindis (invitaciones). Si alguna está activa, dime cuál antes de pausarla. Regístralo en la bitácora.
+```
 
 ## Sin bloque: se quedan pausadas
 
-Buenos días/agenda, Correos importantes, Tablero de pendientes, Acciones Plaud (ejecutor), Respuestas de correo G# y Brindis (invitaciones). Ninguna vuelve a usar WhatsApp. Si alguna corre, la skill la deja sin enviar nada y lo suyo va a Avisos.
+Buenos días/agenda, Correos importantes, Tablero de pendientes, Acciones Plaud (ejecutor), Respuestas de correo G# y Brindis (invitaciones). Ninguna vuelve a usar WhatsApp. Si alguna corre, la skill la deja sin enviar nada y lo suyo va a Avisos. Las notas de Plaud, si vuelven, van a Avisos.
 
 Mientras una tarea activa no tenga su bloque, la skill igual la deja en la app, con un tipo y un pie genéricos.
 
