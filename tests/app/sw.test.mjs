@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
 const fuente = await readFile(new URL("../../app/sw.js", import.meta.url), "utf8");
-// Igual que el workflow de Pages: `sed "s/__VERSION__/<sha>/"`, sin g (la primera de cada línea).
+// Igual que scripts/publicar-app.sh: `sed "s/__VERSION__/<sha>/"`, sin g (la primera de cada línea).
 const publicada = fuente.split("\n").map((l) => l.replace("__VERSION__", "abc1234")).join("\n");
 
 const APP = "http://localhost:8788";
@@ -25,13 +25,17 @@ function crearCaches({ fallaPut = false } = {}) {
         const u = href(req);
         const k = op.ignoreSearch ? [...m.keys()].find((x) => sinBusqueda(x) === sinBusqueda(u)) : u;
         const g = k && m.get(k);
-        return g ? new Response(g.cuerpo, { status: g.status, headers: g.headers }) : undefined;
+        if (!g) return undefined;
+        const r = new Response(g.cuerpo, { status: g.status, headers: g.headers });
+        // La real devuelve la respuesta tal como se guardó: una redirigida sigue marcada así.
+        if (g.redirigida) Object.defineProperty(r, "redirected", { value: true });
+        return r;
       },
       async put(req, res) {
         puts.push({ cache: nombre, url: href(req) });
         const cuerpo = await res.arrayBuffer();
         if (fallaPut) throw new DOMException("cuota llena", "QuotaExceededError");
-        m.set(href(req), { cuerpo, status: res.status, headers: [...res.headers] });
+        m.set(href(req), { cuerpo, status: res.status, headers: [...res.headers], redirigida: res.redirected });
       },
       async delete(req) { return m.delete(href(req)); },
       async keys() { return [...m.keys()].map((u) => new Request(u)); },
@@ -128,6 +132,40 @@ test("sw: en local sin red, el shell sale de la caché", async () => {
   // una navegación sin red cae en index.html
   const nav = pedirAlSw(oyentes, { url: `${APP}/`, method: "GET", mode: "navigate", destination: "document", headers: new Headers() });
   assert.equal(await (await nav.respuesta).text(), "guardada");
+});
+
+/** Una respuesta como la que da fetch tras seguir un redirect (Response no deja construir `redirected`). */
+function redirigida(cuerpo) {
+  return Object.defineProperty(new Response(cuerpo, { status: 200 }), "redirected", { value: true });
+}
+
+test("sw: Cloudflare redirige /index.html a /: la copia del shell no sale redirigida en una navegación sin red", async () => {
+  for (const [nombre, codigo] of [["local", fuente], ["publicada", publicada]]) {
+    const { caches, usarRed } = crearCaches();
+    const red = {
+      f: async (req) => (new URL(req.url).pathname === "/index.html" ? redirigida("<html>shell</html>") : new Response("otro", { status: 200 })),
+    };
+    usarRed((r) => red.f(r));
+    const oyentes = cargarSw(codigo, { caches, red });
+    await instalar(oyentes);
+    red.f = async () => { throw new TypeError("Failed to fetch"); };
+    // Una ruta que el shell no guardó cae en el respaldo (index.html); /index.html sale directo de la caché.
+    for (const ruta of ["/ruta-sin-copia", "/index.html"]) {
+      const nav = pedirAlSw(oyentes, { url: `${APP}${ruta}`, method: "GET", mode: "navigate", destination: "document", headers: new Headers() });
+      const r = await nav.respuesta;
+      assert.equal(r.redirected, false, `${nombre} ${ruta}`);
+      assert.equal(r.status, 200, `${nombre} ${ruta}`);
+      assert.equal(await r.text(), "<html>shell</html>", `${nombre} ${ruta}`);
+    }
+  }
+});
+
+test("sw: la precarga falla entera si un archivo del shell no responde 2xx", async () => {
+  const { caches, usarRed } = crearCaches();
+  const red = { f: async (req) => new Response("x", { status: new URL(req.url).pathname === "/js/app.js" ? 404 : 200 }) };
+  usarRed((r) => red.f(r));
+  const oyentes = cargarSw(publicada, { caches, red });
+  await assert.rejects(instalar(oyentes), /js\/app\.js/);
 });
 
 test("sw: si guardar en la caché falla (cuota llena del iPhone), la respuesta de red llega igual", async () => {

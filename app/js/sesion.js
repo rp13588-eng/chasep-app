@@ -1,5 +1,5 @@
 // La sesión vive en sessionStorage: la app se bloquea con Face ID / Touch ID en cada apertura
-// y otra pestaña del mismo origen (github.io) no la ve.
+// y otra pestaña del mismo origen (chasep-app.pages.dev) no la ve.
 import { CLAVE_SESION } from "./config.js";
 
 export function obtener() {

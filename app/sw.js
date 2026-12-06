@@ -1,7 +1,7 @@
-// Service worker de CHASEP Reportes. El workflow de Pages reemplaza __VERSION__ por el SHA del commit.
+// Service worker de CHASEP Reportes. scripts/publicar-app.sh reemplaza __VERSION__ por el SHA del commit.
 const VERSION = "__VERSION__";
-// Sin versión es la vista previa local (el workflow no corre): ahí el shell va primero a la red, para ver
-// cada cambio sin limpiar la caché a mano. El sed del workflow cambia la primera aparición del marcador en
+// Sin versión es la vista previa local (el script de publicación no corre): ahí el shell va primero a la red, para ver
+// cada cambio sin limpiar la caché a mano. El sed del script cambia la primera aparición del marcador en
 // cada línea, así que esta comparación no puede escribirlo literal (en Pages también daría verdadero).
 const SIN_VERSION = VERSION.startsWith("__");
 const SHELL = `shell-${VERSION}`;
@@ -69,8 +69,28 @@ const ARCHIVOS_SHELL = [
 // así que un deploy a menos de 10 min del anterior guardaría archivos viejos (o una mezcla) en el shell nuevo.
 self.addEventListener("install", (e) => {
   const pedidos = ARCHIVOS_SHELL.map((u) => new Request(u, { cache: "reload" }));
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(pedidos)).then(() => self.skipWaiting()));
+  e.waitUntil(precargar(pedidos).then(() => self.skipWaiting()));
 });
+
+// Como addAll (todo o nada, y un estado que no sea 2xx falla), pero cada respuesta redirigida se guarda como una
+// copia limpia. Cloudflare Pages manda `/index.html` a `/` con un 308: guardada tal cual (`redirected: true`), el
+// navegador rechaza esa copia como respuesta a una navegación y la app no abriría sin conexión.
+async function precargar(pedidos) {
+  const cache = await caches.open(SHELL);
+  const respuestas = await Promise.all(
+    pedidos.map(async (p) => {
+      const r = await fetch(p);
+      if (!r.ok) throw new TypeError(`no se pudo precargar ${p.url} (${r.status})`);
+      return r.redirected ? copiaLimpia(r) : r;
+    }),
+  );
+  await Promise.all(pedidos.map((p, i) => cache.put(p, respuestas[i])));
+}
+
+/** Una `Response` nueva con el mismo cuerpo, estado y cabeceras, pero sin la marca de redirigida. */
+async function copiaLimpia(r) {
+  return new Response(await r.arrayBuffer(), { status: r.status, statusText: r.statusText, headers: r.headers });
+}
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(
