@@ -84,6 +84,7 @@
    - `~/Claude` queda 100 % de solo lectura.
    - Esto reemplaza el "salvo ~/Claude/chasep-app" del encargo.
 9. **Origen propio para la app (5-dic-2026):** la app pasa de GitHub Pages a Cloudflare Pages (`https://chasep-app.pages.dev`), porque `rp13588-eng.github.io` lo comparten otras páginas, que podrían pedir la passkey o tocar las copias de la app. GitHub Pages solo sirve una página de mudanza (`mudanza/`).
+10. **Archivos nuevos en una tarjeta ya reenviada (5-dic-2026):** si una tarjeta con algún ✓ recibe un archivo nuevo (un par nombre y SHA-256 que no tenía), vuelve a "por reenviar" con la marca "cambió después de reenviar" (`cambio_tras_reenvio`), y la app lo avisa en la bandeja. Se quitan todos sus ✓; volver a marcar todos los destinos la deja "reenviada" y borra la marca. Para que pase menos, el watcher espera 30 s tras cada archivo o texto nuevo antes de publicar la tarjeta (la importación no espera). La app manda la `version_archivos` que vio al marcar ✓: si la tarjeta cambió en medio, el Worker responde 409 y no guarda la marca.
 
 ### Técnicas (mías; Alejandro puede corregirlas)
 - **PWA:** sin paso de build (HTML, CSS y módulos JS). `scripts/publicar-app.sh` publica `app/` en Cloudflare Pages.
@@ -174,7 +175,7 @@ Cuando una tarjeta va a varios grupos (Bootcamp), lleva un Reenviar y un ✓ por
 ## Datos (D1) y rutas del Worker
 
 **Tablas:**
-- `cards`: id, tipo, titulo, fecha, pie, texto_extra, link, kpi, confirmacion, estado, creado, actualizado, importado.
+- `cards`: id, tipo, titulo, fecha, pie, texto_extra, link, kpi, confirmacion, estado, creado, actualizado, importado, version_archivos, cambio_tras_reenvio.
 - `card_archivos`: card_id, sha256, nombre, mime, bytes, r2_key, token_url, orden.
 - `card_destinos`: card_id, destino, marcado_en, marcado_por. Guarda el ✓ de cada destino; una tarjeta queda "reenviada" cuando todos sus destinos tienen ✓.
 - `config`: tipos, destinos, pies, interruptores y silencio. Una fila JSON por clave.
@@ -186,7 +187,7 @@ Cuando una tarjeta va a varios grupos (Bootcamp), lleva un Reenviar y un ✓ por
 |---|---|---|
 | `POST /ingest` | Watcher (token del Llavero) | 1 |
 | `GET /cards` (filtro, texto, tipo, fechas, cursor) · `GET /cards/:id` | App con sesión | 1 |
-| `PATCH /cards/:id` (pie editado, ✓ por destino) | App con sesión | 1 |
+| `PATCH /cards/:id` (pie editado, ✓ por destino; con `version_archivos`, 409 si la tarjeta cambió) | App con sesión | 1 |
 | `GET` / `PUT /config` | App con sesión | 1 |
 | `/auth/*` (alta y entrada con passkey) | App | 1 |
 | `GET /f/:token` (archivo por URL larga) | App | 1 |
@@ -315,6 +316,7 @@ Para cada tipo, doy el bloque exacto que Alejandro agrega al prompt de su tarea 
   - abre la tarjeta al tocarlo;
   - respeta los interruptores por tipo;
   - actualiza el badge.
+- [ ] Una tarjeta que cambia después de reenviarse también avisa con push.
 - [ ] Silencio de 22:00 a 7:00: los avisos se acumulan. El cron de las 13:00 UTC manda un solo aviso que también incluye las tarjetas con más de 24 h sin reenviar.
 - [ ] Página de Vanessa `/q/<token>`:
   - única por quincena, de un solo uso, vence a los 7 días;

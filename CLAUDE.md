@@ -40,7 +40,7 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 ## Rutas del Worker
 - `POST /ingest`
 - `GET /cards` y `GET /cards/:id`
-- `PATCH /cards/:id`: pie y ✓ por destino.
+- `PATCH /cards/:id`: pie y ✓ por destino. Con `version_archivos` responde 409 si la tarjeta recibió archivos nuevos desde que se vio.
 - `GET` y `PUT /config`
 - `/auth/*`: passkeys.
 - `GET /f/:token`: archivos.
