@@ -25,7 +25,7 @@
 |---|---|
 | Paso 1 · Diagnóstico, plan y diseños | ✅ Aprobado el 3-dic-2026, con los cambios de abajo |
 | Paso 2 · Cuenta de Cloudflare | ✅ Terminado el 3-dic-2026 |
-| Fase 1 · App, watcher e importación | ⏳ En ejecución desde el 3-dic, con subagentes. Plan detallado en `docs/superpowers/plans/2026-12-03-fase-1.md`. Hecho: 1.1 (repo y Pages); Worker completo y desplegado (2.1–4.2: archivos, ingest, passkeys, tarjetas y ajustes); watcher completo (5.1–5.3: clasificar, escanear, agrupar, metas, envío y launchd listo para instalar); importación probada en seco y en ensayo local (6.1: 211 tarjetas, 5 por reenviar); PWA completa en Pages (7.1–7.5: bloqueo con passkey, bandeja, detalle con Reenviar, Historial y Ajustes); revisión final de todo el código hecha el 4-dic, con sus 16 arreglos y 2 residuales ya en producción (f57c56f). Sigue: la parada única (qué excluir de la importación, origen propio o no antes del alta del iPhone, y qué hacer con una tarjeta que cambia después de reenviarse), luego importación real, watcher en launchd, alta del iPhone, pruebas en los equipos y cierre (8.1) |
+| Fase 1 · App, watcher e importación | ⏳ 5-dic-2026: en producción; falta la prueba completa con Alejandro y el informe. Plan detallado en `docs/superpowers/plans/2026-12-03-fase-1.md`. Hecho: Worker, watcher en launchd, app en Cloudflare Pages, importación real (215 tarjetas) y alta del iPhone, README y CLAUDE.md al día |
 | Fase 3 · Texto para las tareas (va antes que la 2) | Pendiente |
 | Fase 2 · Avisos, silencio, 7:00 y Vanessa | Pendiente |
 
@@ -185,7 +185,8 @@ Cuando una tarjeta va a varios grupos (Bootcamp), lleva un Reenviar y un ✓ por
 
 | Ruta | Quién la usa | Fase |
 |---|---|---|
-| `POST /ingest` | Watcher (token del Llavero) | 1 |
+| `POST /ingest` · `GET`/`PUT /ingest/archivos/:sha` | Watcher (token del Llavero) | 1 |
+| `GET /salud` · `GET /salud-sesion` (esta con sesión) | App y pruebas | 1 |
 | `GET /cards` (filtro, texto, tipo, fechas, cursor) · `GET /cards/:id` | App con sesión | 1 |
 | `PATCH /cards/:id` (pie editado, ✓ por destino; con `version_archivos`, 409 si la tarjeta cambió) | App con sesión | 1 |
 | `GET` / `PUT /config` | App con sesión | 1 |
@@ -201,9 +202,12 @@ Cuando una tarjeta va a varios grupos (Bootcamp), lleva un Reenviar y un ✓ por
 CLAUDE.md · PLAN.md · README.md (contrato meta.json + ejemplo por tipo)
 docs/      ENCARGO.md · CHASEP-Reportes-Paso-1.md · superpowers/plans/
 app/       PWA: index.html, manifest.webmanifest, sw.js, js/, css/, icons/
+mudanza/   página de mudanza que sirve GitHub Pages (la app vive en Cloudflare Pages)
+scripts/   publicar-app.sh · alta-equipo.sh · revisar-secretos.sh · sesion-local.sh · iconos.sh
 worker/    wrangler.toml, src/, migrations/, test/
-watcher/   chasep_watcher.py, tipos.py, tests/, com.chasep.reportes.watcher.plist
-.github/workflows/pages.yml
+watcher/   chasep_watcher.py, tipos.py, agrupar.py, importar.py, tests/, com.chasep.reportes.watcher.plist
+tests/app/ pruebas de la PWA (node --test)
+.github/workflows/pages.yml (solo mudanza/)
 Fuera de git: sync.log, estado/, .wrangler/, node_modules/, .dev.vars
 ```
 
@@ -246,23 +250,23 @@ Fuera de git: sync.log, estado/, .wrangler/, node_modules/, .dev.vars
 
 ### Fase 1 · App, watcher e importación
 Antes de empezar: plan detallado en `docs/superpowers/plans/` y OK de Alejandro.
-- [ ] **1. Repo y publicación:**
+- [x] **1. Repo y publicación:**
   - repo `rp13588-eng/chasep-app` con la estructura de arriba y `.gitignore`;
-  - `app/` publicada en GitHub Pages.
-- [ ] **2. Worker base** (con pruebas):
+  - `app/` publicada en Cloudflare Pages (`chasep-app.pages.dev`) con `scripts/publicar-app.sh`; GitHub Pages solo sirve `mudanza/`.
+- [x] **2. Worker base** (con pruebas):
   - migraciones de D1;
   - `POST /ingest`, idempotente por SHA-256;
   - archivos a R2 y `GET /f/:token`.
-- [ ] **3. Passkeys** (con pruebas):
+- [x] **3. Passkeys** (con pruebas):
   - alta con código de un solo uso;
   - entrada con Face ID / Touch ID y sesión;
   - sin sesión no se escribe.
-- [ ] **4. API de tarjetas** (con pruebas):
+- [x] **4. API de tarjetas** (con pruebas):
   - `GET /cards`: filtros, búsqueda por texto, tipo y fechas, y contador "por reenviar";
   - `GET /cards/:id`;
   - `PATCH /cards/:id`: pie editado y ✓ por destino;
   - `GET` / `PUT /config`.
-- [ ] **5. Watcher** (con pruebas):
+- [x] **5. Watcher** (con pruebas):
   - carpetas y exclusiones;
   - reglas por tipo (Budget con cualquier letra);
   - espera de tamaño estable (10 s);
@@ -270,10 +274,10 @@ Antes de empezar: plan detallado en `docs/superpowers/plans/` y OK de Alejandro.
   - agrupación de 10 min;
   - cola con reintentos y `sync.log`;
   - token del Llavero y launchd.
-- [ ] **6. Importación de 30 días:**
+- [x] **6. Importación de 30 días:**
   - primero en seco (conteo por tipo y lista de tarjetas) para que Alejandro lo revise;
   - luego la real: las 172 invitaciones como "ya enviado" (solo en Historial) y el X02 como "por reenviar".
-- [ ] **7. PWA (diseño A + extras de B):**
+- [x] **7. PWA (diseño A + extras de B):**
   - bloqueo con Face ID / Touch ID;
   - **bandeja:**
     - en cada tarjeta: punto de nuevo, tipo, fecha, "Va para", miniatura y KPI;
@@ -289,14 +293,16 @@ Antes de empezar: plan detallado en `docs/superpowers/plans/` y OK de Alejandro.
   - **Ajustes:** tipos, destinos, pies, interruptores y silencio;
   - **sin conexión:** bandeja y últimas 50 tarjetas.
 - [ ] **8. Cierre:**
-  - instalar y probar en iPhone y Mac: Face ID / Touch ID, Reenviar a WhatsApp y Ajustes sincronizados;
-  - README con el contrato y un ejemplo por tipo;
-  - CLAUDE.md al día;
-  - revisión de secretos con git;
-  - informe en ≤10 líneas que incluya el aviso del X02.
+  - [ ] instalar y probar en iPhone y Mac: Face ID / Touch ID, Reenviar a WhatsApp y Ajustes sincronizados (8.1 Paso 3, con Alejandro);
+  - [x] README con el contrato y un ejemplo por tipo (los 18);
+  - [x] CLAUDE.md al día;
+  - [ ] revisión de secretos con git de todo el historial;
+  - [ ] informe en ≤10 líneas que incluya el aviso del X02.
 
 ### Fase 3 · Texto para las tareas (antes de la Fase 2)
 Para cada tipo, doy el bloque exacto que Alejandro agrega al prompt de su tarea desde 🖥 Workflow: dónde guardar, qué `.meta.json` escribir, y que deje de mandar a WhatsApp. Yo no modifico tareas.
+**Regla para todos los bloques:** la tarea escribe el `.meta.json` **antes** que los archivos, con el pie dentro. Así el watcher no agrupa los archivos por reglas antes de ver el meta.
+
 - [ ] 1. Budget D/X: cualquier letra; el pie va en el meta o en `caption.txt` / `whatsapp.txt`.
 - [ ] 2. Quincena: corre el 14-dic; `confirmacion: true`.
 - [ ] 3. Bootcamp corte y registrados.

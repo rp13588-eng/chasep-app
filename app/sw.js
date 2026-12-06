@@ -65,8 +65,8 @@ const ARCHIVOS_SHELL = [
   "icons/icon-512.png",
 ];
 
-// Todo lo que entra al shell se pide sin la caché HTTP: Pages manda `max-age=600` y las rutas no llevan hash,
-// así que un deploy a menos de 10 min del anterior guardaría archivos viejos (o una mezcla) en el shell nuevo.
+// Todo lo que entra al shell se pide sin la caché HTTP: las rutas no llevan hash y el navegador podría
+// reusar una copia vieja, con lo que el shell nuevo guardaría archivos viejos (o una mezcla).
 self.addEventListener("install", (e) => {
   const pedidos = ARCHIVOS_SHELL.map((u) => new Request(u, { cache: "reload" }));
   e.waitUntil(precargar(pedidos).then(() => self.skipWaiting()));

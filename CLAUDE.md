@@ -36,17 +36,21 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
   - Log en `~/chasep-app/sync.log`.
   - Estado en `~/chasep-app/estado/`.
   - Carpetas que vigila: ver PLAN.md.
+  - Espera 30 s tras el último cambio de una tarjeta antes de mandarla (`ESPERA_ENVIO_S`).
+  - Al agrupar, los archivos con fecha en el nombre van antes que los sin fecha, luego los reservados de un meta y al final los sin fecha.
+  - Una tarjeta ya reenviada que recibe un SHA nuevo vuelve a "por reenviar" con "Cambió después de reenviar" (PLAN.md, decisión 10).
 
 ## Rutas del Worker
+- `GET /salud`: sin sesión; responde `{ ok: true }`.
+- `GET /salud-sesion`: exige sesión.
 - `POST /ingest`
+- `GET` y `PUT /ingest/archivos/:sha`: el watcher sube cada archivo a R2 (el `GET`, y `HEAD`, dicen si ya está). Con el token de ingesta.
 - `GET /cards` y `GET /cards/:id`
-- `PATCH /cards/:id`: pie y ✓ por destino. Con `version_archivos` responde 409 si la tarjeta recibió archivos nuevos desde que se vio.
+- `PATCH /cards/:id`: pie y ✓ por destino. Con `version_archivos` responde 409 si la tarjeta ya no está en esa versión (recibió archivos nuevos).
 - `GET` y `PUT /config`
-- `/auth/*`: passkeys.
+- `/auth/*`: passkeys (alta con código, entrada, salir) y `POST /auth/alta-codigo`, que pide el código de un equipo nuevo.
 - `GET /f/:token`: archivos.
-- `POST /subscribe`
-- `GET` y `POST /q/:token`: página de Vanessa.
-- Cron `0 13 * * *`: el aviso de las 7:00 CDMX.
+- Fase 2, aún no existen: `POST /subscribe`, `GET` y `POST /q/:token` (página de Vanessa) y el cron `0 13 * * *` (aviso de las 7:00 CDMX).
 
 ## Contrato `<envío>.meta.json`
 ```json
@@ -60,18 +64,41 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 - **Token de ingesta:** servicio `chasep-reportes`, cuenta `ingest`. Se lee con `security find-generic-password -s chasep-reportes -a ingest -w`.
 - Ningún secreto va en archivos del repo ni en texto plano.
 
-## Comandos (se confirman al cerrar la Fase 1)
+## Comandos
 ```bash
 cd ~/chasep-app/worker && npx wrangler deploy
-npx wrangler d1 migrations apply chasep-reportes --remote
-npx wrangler tail
+cd ~/chasep-app/worker && npx wrangler d1 migrations apply chasep-reportes --remote
+cd ~/chasep-app/worker && npx wrangler tail
 cd ~/chasep-app/worker && npx vitest run
-python3 -m unittest discover -s ~/chasep-app/watcher/tests
-launchctl kickstart -k gui/$(id -u)/com.chasep.reportes.watcher
-tail -f ~/chasep-app/sync.log
+cd ~/chasep-app && node --test tests/app/
+cd ~/chasep-app && python3 -W error -X dev -m unittest discover -s watcher/tests
 scripts/publicar-app.sh          # publica app/ (HEAD, ya en origin/main) en Cloudflare Pages
 scripts/publicar-app.sh --seco   # arma y verifica, sin desplegar
+scripts/revisar-secretos.sh      # diff en etapa; con --rango <rev> revisa el historial
+tail -f ~/chasep-app/sync.log
 ```
+
+## Watcher en launchd
+- **Instalar:** copia el plist y arráncalo.
+  ```bash
+  cp ~/chasep-app/watcher/com.chasep.reportes.watcher.plist ~/Library/LaunchAgents/
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.chasep.reportes.watcher.plist
+  ```
+- **Reiniciar:** `launchctl kickstart -k gui/$(id -u)/com.chasep.reportes.watcher` (también para que lea un token nuevo del Llavero).
+- **Estado:** `launchctl print gui/$(id -u)/com.chasep.reportes.watcher`.
+- **Quitar:** `launchctl bootout gui/$(id -u)/com.chasep.reportes.watcher`.
+- Los errores de arranque van a `~/chasep-app/estado/launchd.log`; lo demás, a `sync.log`.
+- El watcher no manda nada hasta que exista la marca `importacion_hecha`.
+
+## Importación (una sola vez)
+- **Hecha el 5-dic-2026:** 215 tarjetas (10 por reenviar, 205 reenviadas, 172 invitaciones solo en Historial). No se repite.
+- **Para ver qué haría:** `python3 watcher/importar.py --seco [--excluir <id>]` escribe `estado/importacion-seco.txt` y no envía nada.
+- **La real:** `python3 watcher/importar.py --real [--excluir <id>]`. Es idempotente: mismos ids y SHA, sin duplicados.
+
+## Alta de equipos
+- `scripts/alta-equipo.sh` pide al Worker un código de un solo uso (vence en 15 min) y lo guarda en el Llavero (servicio `chasep-reportes`, cuenta `alta`).
+- En el equipo nuevo, la app pide ese código y un nombre para el equipo; confirma con Face ID o Touch ID.
+- `scripts/sesion-local.sh` crea una sesión solo para el D1 local (nunca producción), para revisar la app sin Face ID.
 
 ## Depurar
 - **No llega una tarjeta:** revisa en este orden.
@@ -79,4 +106,6 @@ scripts/publicar-app.sh --seco   # arma y verifica, sin desplegar
   2. `wrangler tail`: ¿llegó a `/ingest`?
   3. D1: `npx wrangler d1 execute chasep-reportes --remote --command "select id, tipo, estado from cards order by creado desc limit 10"`.
 - **Tarjeta duplicada:** revisa el SHA-256 en `estado/` y el `id` del `.meta.json`.
-- **No llega el push:** usa "Enviar aviso de prueba" en Ajustes › Dispositivos y revisa el horario de silencio (22:00–7:00).
+- **Una tarjeta vuelve a "por reenviar":** recibió un archivo con otro SHA-256. Mira `cambio_tras_reenvio` y `version_archivos` en `cards`, y el `sync.log` del watcher (SUBIDO con ese SHA).
+- **El watcher no manda nada:** ¿corre (`launchctl print`)? ¿existe la marca `importacion_hecha`? ¿hay 401 por un token rotado? Reinicia con `kickstart`.
+- **No llega el push (Fase 2):** usa "Enviar aviso de prueba" en Ajustes › Dispositivos y revisa el horario de silencio (22:00–7:00).

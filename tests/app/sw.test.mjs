@@ -295,7 +295,7 @@ const patchTarjeta = (id, cuerpo) => new Request(`${API}/cards/${id}`, {
 });
 const sinRed = async () => { throw new TypeError("Failed to fetch"); };
 
-test("sw: al instalar, el shell se pide sin la caché HTTP (Pages manda max-age=600 y las rutas no llevan hash)", async () => {
+test("sw: al instalar, el shell se pide sin la caché HTTP (las rutas no llevan hash y el navegador podría reusar una copia vieja)", async () => {
   const { caches, usarRed } = crearCaches();
   const pedidos = [];
   const red = { f: async (req) => { pedidos.push(req); return new Response("x", { status: 200 }); } };
