@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Pattern, Tuple
@@ -57,6 +57,11 @@ CARPETAS: List[Carpeta] = [
     _c("budget_chasep", _HOME / "Claude/Budget-CHASEP", None, {"budget"}, False, "pdf png"),
     _c("hycite_corte", _HOME / "Claude/hycite_corte", None, {"hycite"}, False, "pdf png"),
 ]
+
+# Fase 3 (6-dic-2026): el watcher lee solo ~/Claude/Reportes/salida, con todos los tipos. Ahí cada tarea deja su
+# tarjeta en `<id>/` con su `<id>.meta.json`. Las demás carpetas guardan los originales de las tareas y armaban
+# tarjetas repetidas. CARPETAS se queda igual: la usan importar.py y las pruebas.
+VIGILADAS: List[Carpeta] = [replace(c, tipos=TODOS) for c in CARPETAS if c.clave == "reportes_salida"]
 
 _MESES_ABR = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 _MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",

@@ -20,7 +20,7 @@ import ciclo as _ciclo  # noqa: E402
 from cliente import ClienteAPI, leer_token  # noqa: E402
 from constantes import API_BASE, CICLO_S, ESTADO_DB, SYNC_LOG  # noqa: E402
 from estado import Estado  # noqa: E402
-from tipos import CARPETAS  # noqa: E402
+from tipos import VIGILADAS  # noqa: E402
 
 log = logging.getLogger("chasep")
 ESPERA_TOKEN_S = 60
@@ -129,7 +129,7 @@ def main() -> int:
         token = esperar_token(parar)
         estado = abrir_estado(parar, ESTADO_DB) if token is not None else None
         if estado is not None:
-            bucle(estado, ClienteAPI(API_BASE, token), CARPETAS, parar)
+            bucle(estado, ClienteAPI(API_BASE, token), VIGILADAS, parar)
     except KeyboardInterrupt:
         pass
     finally:
