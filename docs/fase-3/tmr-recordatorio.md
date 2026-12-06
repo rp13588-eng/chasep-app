@@ -1,7 +1,8 @@
-# The Mentor's Room · recordatorio del martes (9:45)
+# The Mentor's Room · recordatorio del martes (9:00)
 
 - **Tarea:** "The Mentor's Room · recordatorio martes 9:45 al grupo", `trig_011nbrEnBSubCwvJWTinskm4`. Activa; su primera corrida es el martes 8-dic.
-- **Horario:** martes, 9:45 CDMX (la conexión es a las 10:00).
+- **Horario:** martes, 9:00 CDMX (Alejandro, 6-dic-2026: se adelanta desde las 9:45, para tener una hora antes de la conexión de las 10:00).
+- **En 🖥 Workflow:** además de pegar el bloque, cambia el horario a `CRON_TZ=America/Mexico_City 0 9 * * 2` y el nombre a "… recordatorio martes 9:00 al grupo".
 - **En 🖥 Workflow:** pega el bloque de abajo al inicio del prompt, tal cual. No quites ni cambies nada más.
 - La tarea principal de The Mentor's Room (flyer, resumen y ponentes) está en `tmr.md`.
 
@@ -11,7 +12,7 @@ Esta tarea ya no usa WhatsApp. Deja el recordatorio como una tarjeta en la app C
 - **Paso 1:** la ToolSearch solo necesita `mcp__remote-devices__Control_your_Mac__osascript`, `mcp__remote-devices__device_commit_files` y `mcp__remote-devices__device_request_folder_access` (agrega las dos últimas). Las de Chrome ya no.
 - **Paso 2:** igual que siempre (receptor, Llavero, datos del ponente, "Sin conexión hoy" y notif.grupo_martes).
 - **Paso 3 (¿ya salió?):** no leas el grupo. Revisa con `ls` (osascript) /Users/alejandrosepulveda/Claude/Reportes/salida/tmr_recordatorio-<AAAA-MM-DD de la sesión>/. Si ya tiene su meta, ese recordatorio ya está en la app: registra el "mark" si falta (paso 5) y termina.
-- **Paso 4:** en vez de escribirlo en WhatsApp, deja la tarjeta lo antes posible (Alejandro tiene hasta las 10:00 para reenviarla):
+- **Paso 4:** en vez de escribirlo en WhatsApp, deja la tarjeta lo antes posible (corre a las 9:00; Alejandro la reenvía antes de las 10:00):
   - `id`: `tmr_recordatorio-<AAAA-MM-DD de la sesión>` (ej. tmr_recordatorio-2026-12-08).
   - `tipo`: tmr_recordatorio.
   - `titulo`: "⏰ TMR · Recordatorio · <DD-mmm>" (ej. "⏰ TMR · Recordatorio · 08-dic").

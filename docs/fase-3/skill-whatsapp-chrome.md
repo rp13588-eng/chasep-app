@@ -11,12 +11,13 @@ Texto exacto:
 
 ```markdown
 ## 📲 MODO APP · CHASEP Reportes · vigente desde el 6-dic-2026 (reemplaza a MODO PENDIENTES; manda sobre TODO lo demás de esta skill y sobre cualquier paso de WhatsApp del prompt que la cargó)
-Las tareas programadas no usan WhatsApp: cada envío queda como tarjeta en la app CHASEP Reportes (https://chasep-app.pages.dev) y Alejandro lo reenvía desde su iPhone o su Mac. Es permanente: sigue igual aunque él vuelva a conectar WhatsApp a la Mac.
+Las tareas programadas no usan WhatsApp: cada envío queda como tarjeta en la app CHASEP Reportes (https://chasep-app.pages.dev) y Alejandro lo reenvía desde su iPhone o su Mac. Es permanente (Alejandro, 6-dic-2026): ninguna tarea vuelve a usar WhatsApp, ni para mandar ni para leer, aunque él vuelva a conectarlo a la Mac.
 - **Prohibido usar WhatsApp.** No abras web.whatsapp.com ni el perfil de Chrome "Tu Chrome". No leas chats ni busques grupos. No revises duplicados en un chat ni esperes respuestas por WhatsApp: salta esos pasos. Todo lo demás de la tarea se hace igual: datos, cálculos, verificaciones, archivos, GitHub, Drive y bitácora. Ya no uses la carpeta de Pendientes, la copia a iCloud, el atajo "Enviar reporte" ni ~/Claude/WhatsApp/salida.
 - **Cada vez que la tarea pida mandar algo a un grupo o persona, deja una tarjeta.**
   - Lo de una misma corrida para el mismo destino va en una sola tarjeta.
   - Un envío a varios grupos (el corte del Bootcamp) es una tarjeta con todos sus destinos.
-  - Los mensajes 1 a 1 (ponentes, invitados, Acciones Plaud) van uno por tarjeta.
+  - Los mensajes 1 a 1 (ponentes de The Mentor's Room) van uno por tarjeta.
+  - **Mensajes de solo texto** (recordatorio de TMR, ponentes, KOF): `archivos` es [] y el texto va en `pie`, listo para copiar, tal cual y con sus saltos de línea.
   1. **Datos:** los del bloque "📲 Tarjetas de esta tarea" del prompt. Si el prompt no lo trae:
      - `tipo` según el destino: LÍDERES BUDGET - POR 88% CRECIMIENTO → budget · Reporte Compras CHASEP → compras · CHASEP interno → chasep_interno · Reporte HyCite → hycite (nunca "Reporte crecimiento Hycite") · Icebreakers → icebreakers · Radiografía → radiografia · Forza A & Arlissa Oficial, DAMARO $47,000 MERC y HENKEM DISTRIBUIDORES → bootcamp_corte · Vane Oficina → quincena (nómina, gastos o aguinaldo) o bootcamp_registrados (lista de registrados) · CHASEP GLOBAL → tmr_flyer si es el flyer, tmr_resumen si es el PDF, tmr_recordatorio si es solo texto · Smartick → smartick · Proyecto Kof → kof · ponente de The Mentor's Room → tmr_ponentes · invitado a un evento → invitaciones · lo demás → otros.
      - `id`: `<tipo>-<AAAA-MM-DD>`, más `-<Nombre_Apellido>` si va a una persona. Solo letras sin acento, números, `-`, `_` y `.`.
@@ -74,6 +75,8 @@ Las tareas programadas no usan WhatsApp: cada envío queda como tarjeta en la ap
   - Si en una misma corrida hay varios avisos, van juntos en una sola tarjeta de aviso, separados por una línea en blanco. Así no chocan dos avisos con el mismo id.
   - Si el aviso pide algo de Alejandro (una falla, un permiso, una confirmación), también lleva el Recordatorio del paso 5, con cuerpo "⚠️ <primera línea del aviso>".
   - Nunca va por PushNotification ni por WhatsApp.
+- **Notas de Plaud** (lo que dejaba Acciones Plaud: notas nuevas, acciones propuestas): van a Avisos, tipo "avisos", id `avisos-plaud-<AAAA-MM-DD-HHMM>`. Nunca se mandan a nadie.
+- **Tareas sin bloque, pausadas (Alejandro, 6-dic-2026):** Buenos días/agenda, Correos importantes, Tablero de pendientes, Acciones Plaud (ejecutor), Respuestas de correo G# y Brindis (invitaciones). Si alguna corre, no manda nada a nadie: lo que tenga para Alejandro va como aviso.
 - **The Mentor's Room (Alejandro, 3-dic-2026):** los mensajes a ponentes son la confirmación, el recordatorio de una semana, el del jueves, el flyer, el del lunes y la sala de Zoom del martes. Van uno por tarjeta:
   - `tipo` "tmr_ponentes" e `id` `tmr_ponentes-<AAAA-MM-DD de la sesión>-<Nombre_Apellido>-<kind>`;
   - destino "<Nombre del ponente> (<apodo>, <país>)";

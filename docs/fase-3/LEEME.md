@@ -39,13 +39,17 @@ Van en el orden de su siguiente corrida. Cada una se pega igual que el paso 2, c
 | 8 | Icebreakers | `icebreakers.md` | lunes 11:25 |
 | 9 | Compras CHASEP | `compras.md` | lunes 17:52 |
 | 10 | I-TEAM Bootcamp | `bootcamp.md` | lunes 18:40 |
-| 11 | TMR recordatorio del martes | `tmr-recordatorio.md` | martes 9:45 |
+| 11 | TMR recordatorio del martes | `tmr-recordatorio.md` | martes 8-dic, 9:00 (hoy dice 9:45: se adelanta al pegarlo) |
 | 12 | Reporte HyCite | `hycite.md` | jueves 10-dic, 10:49 |
 | 13 | Proyecto KOF | `kof.md` | 1-ene, 8:49 |
 
 Ya están todos.
 
-Mientras una tarea no tenga su bloque, la skill igual la deja en la app, con un tipo y un pie genéricos.
+## Sin bloque: se quedan pausadas
+
+Buenos días/agenda, Correos importantes, Tablero de pendientes, Acciones Plaud (ejecutor), Respuestas de correo G# y Brindis (invitaciones). Ninguna vuelve a usar WhatsApp. Si alguna corre, la skill la deja sin enviar nada y lo suyo va a Avisos.
+
+Mientras una tarea activa no tenga su bloque, la skill igual la deja en la app, con un tipo y un pie genéricos.
 
 ## Ids de las tarjetas
 
@@ -57,9 +61,9 @@ Mientras una tarea no tenga su bloque, la skill igual la deja en la app, con un 
 | tmr_ponentes | `tmr_ponentes-<AAAA-MM-DD de la sesión>-<Nombre_Apellido>-<kind>` | `tmr_ponentes-2026-12-15-Ana_Torres-jueves` |
 | kof | `kof-<AAAA-MM-DD>` | `kof-2027-01-01` |
 | avisos | `avisos-<tarea>-<AAAA-MM-DD-HHMM>` | `avisos-budget-2026-12-06-1712` |
-| otros | `otros-<tarea>-<AAAA-MM-DD-HHMM>` | `otros-plaud-2026-12-07-1043` |
+| otros | `otros-<tarea>-<AAAA-MM-DD-HHMM>` | `otros-hycite-2026-12-07-1043` |
 
-`<tarea>` es una palabra: budget, bootcamp, tmr, tmrrec (recordatorio del martes), smartick, compras, interno, hycite, icebreakers, radiografia, quincena, kof, brindis, plaud, correos o buenosdias.
+`<tarea>` es una palabra: budget, bootcamp, tmr, tmrrec (recordatorio del martes), smartick, compras, interno, hycite, icebreakers, radiografia, quincena, kof o plaud (notas de Plaud, siempre como aviso).
 
 ## Cómo se confirma cada corrida
 

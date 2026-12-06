@@ -3,7 +3,7 @@
 - **Tarea:** "The Mentor's Room · tarea única", `trig_01B5uDsgZ9g2nDRNwPNEkb4D`, ligada a la Mac mini.
 - **Horario:** 9:40, 12:40, 15:40, 18:40 y 21:40 CDMX.
 - **En 🖥 Workflow:** pega el bloque de abajo al inicio del prompt, tal cual. No quites ni cambies nada más.
-- El recordatorio del martes 9:45 es otra tarea: `tmr-recordatorio.md`.
+- El recordatorio del martes (9:00) es otra tarea: `tmr-recordatorio.md`.
 
 ```markdown
 ## 📲 Tarjetas de esta tarea · Fase 3 (6-dic-2026; manda sobre los pasos de WhatsApp de este prompt)

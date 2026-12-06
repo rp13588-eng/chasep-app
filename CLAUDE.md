@@ -35,7 +35,7 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 - **Watcher:** carpeta `watcher/`, servicio launchd `com.chasep.reportes.watcher`.
   - Log en `~/chasep-app/sync.log`.
   - Estado en `~/chasep-app/estado/`.
-  - Carpetas que vigila: ver PLAN.md.
+  - Desde la Fase 3 solo vigila `~/Claude/Reportes/salida/`: cada tarjeta en su carpeta `<id>/`, primero el `<id>.meta.json` y luego sus archivos. Si falta uno, a los 10 min sale con lo que hay y el log dice `FALTA`. Lo que se pega en cada tarea está en `docs/fase-3/` (empieza por `LEEME.md`).
   - Espera 30 s tras el último cambio de una tarjeta antes de mandarla (`ESPERA_ENVIO_S`).
   - Al agrupar, van primero los sueltos con fecha en el nombre, luego los reservados por un meta y al final los sueltos sin fecha.
   - Una tarjeta ya reenviada que recibe un SHA nuevo vuelve a "por reenviar" con "Cambió después de reenviar" (PLAN.md, decisión 10).
@@ -57,6 +57,7 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 { "id": "budget-X-2026-12-09", "tipo": "budget", "titulo": "Corte budget miércoles", "fecha": "2026-12-09T17:05:00-06:00", "destinos": ["LÍDERES BUDGET - POR 88% CRECIMIENTO"], "archivos": ["V3_Global_Subterritorios_X09.png", "Corte_Budget_CHASEP_X09_2026-12-09.pdf"], "pie": "…", "texto_extra": "…", "link": "https://…", "kpi": "Budget X: 92% · +4 pts vs D", "confirmacion": false }
 ```
 - Si existe, manda sobre las reglas por tipo.
+- `link` y HTML: si falta `link`, el Worker usa el del tipo (`worker/src/dashboards.ts`) y el detalle agrega "🔎 Dashboard interactivo: <link>" al final del pie sugerido (TMR solo lleva el botón; un pie editado no se toca). Un `.html` va en `archivos` de la misma tarjeta, con "Incluir al reenviar" apagado; la bandeja nunca lo manda.
 - Mismo `id` = misma tarjeta: se actualiza.
 - Los ejemplos por tipo están en `README.md`.
 

@@ -76,7 +76,7 @@
 4. **Invitaciones y Plaud:**
    - Las 172 invitaciones ya enviadas entran como "ya enviado" y solo se ven en Historial.
    - Las futuras usan el tipo nuevo "Invitaciones".
-   - Las Acciones Plaud van al tipo "Otros".
+   - Las notas de Plaud van a Avisos (6-dic-2026; antes: Acciones Plaud en "Otros").
 5. **Orden de fases:** Paso 2 → Fase 1 → Fase 3 → Fase 2. La Fase 3 empieza por Budget D/X y Quincena (corre el 14-dic), y luego sigue con el resto.
 6. **Tarjeta en R2:** sí, la pone Alejandro.
 7. **X02** (corte del 2-dic, nunca enviado): al importarlo queda "por reenviar" (no "ya enviado") y hay que avisarle.
@@ -114,15 +114,15 @@
 | I-TEAM Bootcamp corte | Forza A & Arlissa Oficial · DAMARO $47,000 MERC · HENKEM DISTRIBUIDORES | `Bootcamp_corte_*.png`, `Bootcamp_reporte_*.pdf` | Socios, envío corte al día de hoy para nuestro Bootcamp!! Un abrazo y excelente semana / Página con el detalle: <link> |
 | Bootcamp registrados | Vane Oficina | `Bootcamp_registrados_*.pdf` | (editable) |
 | TMR flyer del lunes | CHASEP GLOBAL | `Flyer_*.png`, `tmr-*.png`, `<fecha>.png` (tmr-flyers, Mentors-Room/flyers) | Texto del flyer que genera la tarea |
-| TMR recordatorio martes 9:45 | CHASEP GLOBAL | Solo texto | Texto aprobado que genera la tarea |
+| TMR recordatorio martes 9:00 | CHASEP GLOBAL | Solo texto | Texto aprobado que genera la tarea |
 | TMR resumen del martes | CHASEP GLOBAL | `The_Mentors_Room_*.pdf` | 🎙️ *THE MENTOR'S ROOM* · Resumen… |
 | TMR mensajes a ponentes | Cada ponente (una tarjeta por persona) | Texto (a veces con flyer) | Plantilla que genera la tarea |
 | Smartick | Smartick | `Smartick_*.pdf` (+ `Smartick_*.html`, `resumen.txt`) | Resumen del día / 📊 Dashboard: <link> |
 | Proyecto KOF (día 1) | Proyecto Kof | Solo texto | Buenos días, ¿cómo están? Únicamente para que agendemos la reunión de este mes en estos días. ¿Cuándo les queda? |
 | Quincena (nómina, gastos, aguinaldo) | Vane Oficina | `Nomina_*`, `Gastos_*`, `Aguinaldo_*` (png/pdf) | Vane, te comparto nómina y gastos de la <etiqueta>. ¿Me confirmas si está correcto? Gracias 🙏 + link de confirmación |
 | **Invitaciones** (nuevo) | La persona del nombre del archivo (una tarjeta por persona) | `Invitacion_Brindis_*.png`, `Invitacion_Cena_VIP_*.png` | (editable) |
-| Avisos para mí | — (solo lectura, sin Reenviar) | Solo texto | Buenos días, correos importantes, notas Plaud, pendientes |
-| Otros (incluye Acciones Plaud) | (editable) | Archivo nuevo que no encaje (solo en carpetas de salida) | Nombre del archivo |
+| Avisos para mí | — (solo lectura, sin Reenviar) | Solo texto | Fallas y lo que iba a Claude Report; notas de Plaud |
+| Otros | (editable) | Archivo nuevo que no encaje (solo en carpetas de salida) | Nombre del archivo |
 
 Cuando una tarjeta va a varios grupos (Bootcamp), lleva un Reenviar y un ✓ por grupo, y muestra "1 de 3" hasta completar.
 
@@ -340,17 +340,24 @@ Para cada tipo, doy el bloque exacto que Alejandro agrega al prompt de su tarea 
 - [ ] 3. Bootcamp corte y registrados.
 - [ ] 4. TMR: flyer, recordatorio, resumen y mensajes a ponentes.
 - [ ] 5. Compras CHASEP (hoy no deja su PDF en disco), CHASEP interno, HyCite, Icebreakers, Radiografía y Smartick.
-- [ ] 6. Proyecto KOF, Avisos para mí, Invitaciones y Acciones Plaud.
+- [ ] 6. Proyecto KOF y Avisos para mí (fallas y notas de Plaud).
 - [ ] 7. Confirmar cada uno con su siguiente corrida (que llegue a la app) e informe en ≤10 líneas.
 - [x] 8. Watcher: lee solo `~/Claude/Reportes/salida`, con todos los tipos (commit 83d9d75, 6-dic-2026).
 - [x] 9. Dashboards en la app: botón, link al final del pie, HTML que se elige al reenviar y link por tipo para las tarjetas que no traen el suyo (commit 69236de, publicado el 6-dic-2026).
 - [ ] 10. Quincena ligada a la Mac mini, con sus conectores, antes del 14-dic.
 
-Textos de las casillas 1 a 6: listos en `docs/fase-3/` (6-dic-2026, commits 00a6fda, aadf0c4 y 9c2570b). Cada casilla se marca cuando Workflow lo pegó y su siguiente corrida llegó a la app. Invitaciones y Acciones Plaud no tienen bloque propio: usan las reglas generales de la skill.
+Textos de las casillas 1 a 6: listos en `docs/fase-3/` (6-dic-2026, commits 00a6fda, aadf0c4 y 9c2570b). Cada casilla se marca cuando Workflow lo pegó y su siguiente corrida llegó a la app. Sin bloque y pausadas: Buenos días/agenda, Correos importantes, Tablero de pendientes, Acciones Plaud (ejecutor), Respuestas de correo G# y Brindis.
 
-Pendiente de decidir con Alejandro:
-- **Icebreakers:** el Paso 3 leía el PDF de Ivan en el grupo "Premiers México 🇲🇽 2026". Sin WhatsApp se salta, y "con venta" se queda con el último PDF guardado hasta definir otra fuente.
-- **TMR recordatorio del martes:** corre a las 9:45 y la sesión es a las 10:00, así que quedan 15 min para reenviarlo. Conviene adelantarlo.
+Decisiones de Alejandro (6-dic-2026, antes de pegar nada en Workflow):
+- **Ninguna tarea vuelve a usar WhatsApp**, ni para leer: solo dejan tarjetas en la app.
+- **Mensajes de solo texto** (TMR recordatorio, TMR ponentes, KOF): tarjeta con el texto listo para copiar.
+- **Notas de Plaud:** a Avisos.
+- **Sin bloque, pausadas:** Buenos días/agenda, Correos importantes, Tablero de pendientes, Acciones Plaud (ejecutor), Respuestas de correo G# y Brindis (invitaciones).
+- **TMR recordatorio:** se adelanta a las 9:00 los martes.
+- **Icebreakers "con venta":** congelado por ahora. El Paso 3 leía el PDF de Ivan en WhatsApp y se salta; queda el último PDF guardado.
+- **Repo público:** se reescribió el historial para quitar los nombres de sus hijas y de los ponentes.
+
+Pendiente:
 - **HyCite, Parte B:** la skill pide captura.py para "Crecimiento HyCite", pero el prompt arma el PDF con un script. Se revisa con la primera corrida.
 
 ### Fase 2 · Avisos, silencio, 7:00 y Vanessa
