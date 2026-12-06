@@ -95,3 +95,12 @@ test("mudanza.js: si los service workers fallan, igual limpia las cachés y redi
   assert.deepEqual([...r.cachesAbiertas].sort(), ["otra-app-v1", "shell-nuevo"]);
   assert.equal(r.destino, "https://chasep-app.pages.dev/");
 });
+
+test("mudanza/index.html: sin <style> ni style=, enlaza mudanza.css, y el CSS trae los colores de la app", async () => {
+  const html = await readFile(new URL("../../mudanza/index.html", import.meta.url), "utf8");
+  const css = await readFile(new URL("../../mudanza/mudanza.css", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /<style|\sstyle=/i);
+  assert.match(html, /<link rel="stylesheet" href="mudanza\.css">/);
+  for (const color of ["#E9EDF3", "#1E5EFF", "#0F1B33"]) assert.ok(css.includes(color), color);
+  assert.doesNotMatch(css, /#(d4af37|ffd700|c9a227)/i, "nada dorado");
+});
