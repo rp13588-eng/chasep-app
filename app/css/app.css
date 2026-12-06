@@ -470,3 +470,9 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
   border: 1px solid var(--linea); border-radius: 16px; padding: 10px 12px; }
 .fila-equipo.este { border-color: var(--azul-claro); }
 .equipo-nombre { font-size: 14px; color: var(--texto); min-width: 0; overflow-wrap: anywhere; }
+
+/* Detalle › Pie: "Nuevo link para Vanessa" */
+.pie-vanessa:empty { display: none; }
+.pie-vanessa { margin-top: 12px; display: grid; gap: 8px; }
+.pie-vanessa p { margin: 0; }
+.pie-vanessa-botones { display: flex; flex-wrap: wrap; gap: 8px; }

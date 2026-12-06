@@ -6,6 +6,7 @@ import { recalcularEstado } from "./estado";
 import type { Cambiada, DetalleCard, Destino, ResumenCard } from "./tipos";
 import { aBase64Url, ahoraISO, deBase64Url, nfc, plegar } from "./util";
 import { esObjeto } from "./validar-ingest";
+import { renovarToken } from "./vanessa";
 
 type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
 
@@ -257,6 +258,16 @@ tarjetas.get("/cards", async (c) => {
 
 tarjetas.get("/cards/:id", async (c) => {
   const d = await leerDetalle(c.env.DB, c.req.param("id"), new URL(c.req.url).origin);
+  return d ? c.json(d) : c.json({ error: "no encontrada" }, 404);
+});
+
+// "Nuevo link para Vanessa": invalida el anterior y devuelve el detalle con el pie ya cambiado.
+tarjetas.post("/cards/:id/vanessa", async (c) => {
+  const id = c.req.param("id");
+  const r = await renovarToken(c.env.DB, id);
+  if (r === "no_existe") return c.json({ error: "no encontrada" }, 404);
+  if (r === "sin_confirmacion") return c.json({ error: "esta tarjeta no pide confirmación" }, 400);
+  const d = await leerDetalle(c.env.DB, id, new URL(c.req.url).origin);
   return d ? c.json(d) : c.json({ error: "no encontrada" }, 404);
 });
 

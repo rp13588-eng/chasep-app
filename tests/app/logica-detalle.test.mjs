@@ -196,3 +196,15 @@ test("conLimite: devuelve lo de la promesa si llega a tiempo", async () => {
 test("conLimite: una promesa que nunca termina falla al vencer el límite", async () => {
   await assert.rejects(conLimite(new Promise(() => {}), 20), /Tardó demasiado/);
 });
+
+import { pieConLinkVanessa } from "../../app/js/logica.js";
+
+test("pieConLinkVanessa: cambia la línea del link viejo por el nuevo", () => {
+  const pie = "Vane, te comparto…\n\nConfírmame aquí: https://w.dev/q/viejo123\nGracias";
+  assert.equal(pieConLinkVanessa(pie, "https://w.dev/q/nuevo456"), "Vane, te comparto…\n\nConfírmame aquí: https://w.dev/q/nuevo456\nGracias");
+});
+
+test("pieConLinkVanessa: si el pie no trae link, lo agrega al final", () => {
+  assert.equal(pieConLinkVanessa("Vane, te comparto…\n", "https://w.dev/q/n"), "Vane, te comparto…\n\nConfírmame aquí: https://w.dev/q/n");
+  assert.equal(pieConLinkVanessa("", "https://w.dev/q/n"), "Confírmame aquí: https://w.dev/q/n");
+});

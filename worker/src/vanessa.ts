@@ -35,6 +35,33 @@ export async function asegurarToken(db: D1Database, cardId: string, ahoraMs = Da
   ]);
 }
 
+/**
+ * "Nuevo link para Vanessa": borra el token de la versión actual (el link viejo pasa a "ya no es válido"),
+ * crea otro de un solo uso y 7 días, y reinicia la respuesta. Todo en un lote.
+ */
+export async function renovarToken(
+  db: D1Database,
+  cardId: string,
+  ahoraMs = Date.now(),
+): Promise<"ok" | "no_existe" | "sin_confirmacion"> {
+  const card = await db
+    .prepare("SELECT version_archivos AS v, confirmacion FROM cards WHERE id = ?")
+    .bind(cardId)
+    .first<{ v: number; confirmacion: number }>();
+  if (!card) return "no_existe";
+  if (card.confirmacion !== 1) return "sin_confirmacion";
+  await db.batch([
+    db.prepare("DELETE FROM confirmaciones WHERE card_id = ? AND version_archivos = ?").bind(cardId, card.v),
+    db
+      .prepare("INSERT INTO confirmaciones (token, card_id, version_archivos, creado, vence) VALUES (?, ?, ?, ?, ?)")
+      .bind(tokenAleatorio(16), cardId, card.v, new Date(ahoraMs).toISOString(), new Date(ahoraMs + VIGENCIA_MS).toISOString()),
+    db
+      .prepare("UPDATE cards SET confirmado_en = NULL, confirmacion_resultado = NULL, confirmacion_comentario = NULL WHERE id = ?")
+      .bind(cardId),
+  ]);
+  return "ok";
+}
+
 type Fila = {
   token: string;
   card_id: string;

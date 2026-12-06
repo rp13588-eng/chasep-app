@@ -44,6 +44,24 @@ export function copiarTexto(texto) {
   }
 }
 
+/**
+ * Copia un texto que todavía no existe (llega de una petición). En iPhone el portapapeles solo se puede
+ * escribir dentro del toque: `ClipboardItem` con una promesa lo aparta en el toque y lo llena al llegar.
+ * Sin `ClipboardItem`, o si lo rechaza, intenta copiar al llegar. Resuelve true o false.
+ */
+export function copiarTextoDiferido(promesa) {
+  const alLlegar = () => promesa.then(copiarTexto, () => false);
+  try {
+    if (globalThis.ClipboardItem && navigator.clipboard?.write) {
+      const item = new ClipboardItem({ "text/plain": promesa.then((t) => new Blob([t], { type: "text/plain" })) });
+      return navigator.clipboard.write([item]).then(() => true, alLlegar);
+    }
+  } catch {
+    // cae al intento al llegar
+  }
+  return alLlegar();
+}
+
 /** "Copiar pie": copia y lo avisa. Sin pie no copia nada (diría "Pie copiado" sin haber nada). */
 export function copiarPie(card) {
   if (!String(card.pie ?? "").trim()) {

@@ -5,12 +5,12 @@ import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { obtener } from "./sesion.js";
 import {
   SIN_DESTINO, TEXTO_FALTA_MARCA, accionReenviar, enlaceSeguro, mismoPie, nombreTipo, partirKpi, precargaTras,
-  cambioTrasReenvio, progresoDetalle, resumenArchivos, textoConfirmacion, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
+  cambioTrasReenvio, pieConLinkVanessa, progresoDetalle, resumenArchivos, textoConfirmacion, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { etiquetaCambio } from "./lista.js";
 import {
-  precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto, envioEnCurso, guardarMarcaPendiente, marcaPendiente,
+  precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto, copiarTextoDiferido, envioEnCurso, guardarMarcaPendiente, marcaPendiente,
 } from "./reenviar.js";
 
 const ESPERA_PIE_MS = 1000;
@@ -161,11 +161,13 @@ export function vistaDetalle({ id, soloLectura = false }) {
   const marcando = new Set(); // destinos con un PATCH en curso
   const incluir = new Set(); // los .html elegidos con "Incluir al reenviar" (apagados al abrir la tarjeta)
   let vivo = true;
+  let vanessa = null; // "Nuevo link para Vanessa": null | "preguntar" | "generando"
 
   const cabecera = h("header", { class: "detalle-cabecera" });
   const visor = h("section", { class: "panel detalle-seccion", "aria-label": "Archivos" });
   const areaPie = h("textarea", { class: "pie-area", rows: 6, maxlength: 4000, "aria-label": "Pie", readonly: soloLectura });
   const estadoPie = h("span", { class: "pie-estado", role: "status" });
+  const zonaVanessa = h("div", { class: "pie-vanessa" });
   const extra = h("div", { class: "detalle-extra" });
   const destinos = h("section", { class: "panel detalle-seccion", "aria-label": "Destinos" });
   const contenido = h("div", { class: "detalle-contenido" }, mensaje("Cargando…"));
@@ -210,6 +212,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
 
   function pintar() {
     pintarCabecera();
+    pintarVanessa();
     pintarVisor();
     pintarExtra();
     pintarDestinos();
@@ -306,7 +309,53 @@ export function vistaDetalle({ id, soloLectura = false }) {
       h("div", { class: "detalle-seccion-arriba" }, h("h2", { class: "detalle-seccion-titulo" }, "Pie"), estadoPie),
       areaPie,
       h("button", { class: "boton boton-claro boton-icono", type: "button", onclick: () => copiarPie({ pie: areaPie.value }) },
-        icono(TRAZOS.copiar, 18), "Copiar pie"));
+        icono(TRAZOS.copiar, 18), "Copiar pie"),
+      zonaVanessa);
+  }
+
+  // "Nuevo link para Vanessa" (solo tarjetas que piden confirmación). El segundo toque genera el link y copia
+  // el pie: copiar tiene que salir de un toque, por eso la pregunta va en la vista y no en un `confirm`.
+  function pintarVanessa() {
+    const mostrar = Boolean(card.confirmacion) && !soloLectura;
+    repintar(zonaVanessa, JSON.stringify([mostrar, vanessa]), () => {
+      if (!mostrar) return poner(zonaVanessa);
+      if (vanessa === null) {
+        return poner(zonaVanessa,
+          h("button", { class: "boton boton-claro", type: "button", onclick: () => { vanessa = "preguntar"; pintarVanessa(); } },
+            "Nuevo link para Vanessa"));
+      }
+      const ocupado = vanessa === "generando";
+      poner(zonaVanessa,
+        h("p", { class: "texto-suave" }, "El link anterior dejará de servir. Se copia el pie con el link nuevo."),
+        h("div", { class: "pie-vanessa-botones" },
+          h("button", { class: "boton", type: "button", disabled: ocupado, onclick: nuevoLinkVanessa },
+            ocupado ? "Generando…" : "Generar y copiar pie"),
+          h("button", { class: "boton boton-claro", type: "button", disabled: ocupado, onclick: () => { vanessa = null; pintarVanessa(); } },
+            "Cancelar")));
+    });
+  }
+
+  function nuevoLinkVanessa() {
+    vanessa = "generando";
+    pintarVanessa();
+    const texto = (async () => {
+      if (pie) await pie.ahora(); // lo escrito llega antes al servidor: él cambia la línea del link en el pie guardado
+      const d = await pedir(`${ruta}/vanessa`, { metodo: "POST" });
+      emitir(d); // la vista la aplica (fuente.cambio) sin pisar lo que se está escribiendo
+      // Si algo quedó sin guardar en el cuadro, el link se cambia aquí y se guarda.
+      if (d.link_confirmacion && !areaPie.value.includes(d.link_confirmacion)) {
+        areaPie.value = pieConLinkVanessa(areaPie.value, d.link_confirmacion);
+        pie?.escribir(areaPie.value);
+      }
+      return areaPie.value;
+    })();
+    Promise.all([texto, copiarTextoDiferido(texto)]).then(
+      ([, copiado]) => aviso(copiado ? "Link nuevo listo: pie copiado" : "Link nuevo listo: toca Copiar pie"),
+      (err) => aviso(err instanceof SinConexion ? "Sin conexión: el link no cambió" : "No se pudo generar el link nuevo"),
+    ).finally(() => {
+      vanessa = null;
+      if (vivo && card) pintarVanessa();
+    });
   }
 
   function enviarPie(texto) {

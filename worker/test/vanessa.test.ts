@@ -231,3 +231,49 @@ describe("POST /q/:token", () => {
   });
 });
 
+describe("POST /cards/:id/vanessa (nuevo link)", () => {
+  const nuevoLink = (id: string, t: string | null = sesion) =>
+    pedir(`/cards/${encodeURIComponent(id)}/vanessa`, { method: "POST", headers: t ? { Authorization: `Bearer ${t}` } : {} });
+
+  it("sin sesión responde 401", async () => {
+    const id = await quincena();
+    expect((await nuevoLink(id, null)).status).toBe(401);
+  });
+
+  it("una tarjeta que no pide confirmación responde 400 y una que no existe 404", async () => {
+    const otra = `budget-${crypto.randomUUID()}`;
+    await ingestar({ id: otra, tipo: "budget" });
+    expect((await nuevoLink(otra)).status).toBe(400);
+    expect((await nuevoLink("no-existe")).status).toBe(404);
+  });
+
+  it("invalida el link anterior, crea uno nuevo de 7 días y el pie trae el nuevo", async () => {
+    const id = await quincena();
+    const [viejo] = await tokens(id);
+    const r = await nuevoLink(id);
+    expect(r.status).toBe(200);
+    const d = (await r.json()) as DetalleCard;
+    const lista = await tokens(id);
+    expect(lista).toHaveLength(1);
+    expect(lista[0]).not.toBe(viejo);
+    expect(d.link_confirmacion).toBe(`http://localhost/q/${lista[0]}`);
+    expect(d.pie).toContain(`/q/${lista[0]}`);
+    expect(d.pie).not.toContain(`/q/${viejo}`);
+    expect((await pedir(`/q/${viejo}`)).status).toBe(404);
+    expect((await pedir(`/q/${lista[0]}`)).status).toBe(200);
+    const f = await env.DB.prepare("SELECT creado, vence FROM confirmaciones WHERE token = ?").bind(lista[0]).first<{ creado: string; vence: string }>();
+    expect(Date.parse(f!.vence) - Date.parse(f!.creado)).toBe(7 * 86_400_000);
+  });
+
+  it("sirve con un link vencido o ya usado, y reinicia la respuesta de Vanessa", async () => {
+    const id = await quincena();
+    const [viejo] = await tokens(id);
+    await responder(viejo, { accion: "corregir", comentario: "Falta algo" });
+    await env.DB.prepare("UPDATE confirmaciones SET vence = ? WHERE token = ?").bind(new Date(Date.now() - 1000).toISOString(), viejo).run();
+    const d = (await (await nuevoLink(id)).json()) as DetalleCard;
+    expect(d.confirmacion_estado).toBeNull();
+    const [nuevo] = await tokens(id);
+    expect((await responder(nuevo, { accion: "ok" })).status).toBe(200);
+  });
+});
+

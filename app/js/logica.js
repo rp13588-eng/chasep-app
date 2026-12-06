@@ -499,6 +499,18 @@ export function textoConfirmacion(card, ahora = new Date()) {
   return `✏️ Vanessa pide corrección: ${e.comentario ?? ""}`.trim();
 }
 
+const LINEA_VANESSA = "Confírmame aquí: ";
+const LINEA_VANESSA_RE = /^Confírmame aquí: https?:\/\/\S+\/q\/[A-Za-z0-9_-]+[ \t]*$/m;
+
+/** El pie con el link nuevo de Vanessa: cambia la línea del link viejo o, si no hay, la agrega al final. */
+export function pieConLinkVanessa(pie, link) {
+  const linea = LINEA_VANESSA + link;
+  const texto = String(pie ?? "");
+  if (LINEA_VANESSA_RE.test(texto)) return texto.replace(LINEA_VANESSA_RE, linea);
+  const base = texto.trimEnd();
+  return base ? `${base}\n\n${linea}` : linea;
+}
+
 /**
  * Qué puede hacer este equipo con los avisos: "instalar" (iPhone fuera de la pantalla de inicio),
  * "sin_soporte", "bloqueado" (permiso negado), "activo" o "activar".
