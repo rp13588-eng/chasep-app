@@ -25,7 +25,7 @@
 |---|---|
 | Paso 1 · Diagnóstico, plan y diseños | ✅ Aprobado el 3-dic-2026, con los cambios de abajo |
 | Paso 2 · Cuenta de Cloudflare | ✅ Terminado el 3-dic-2026 |
-| Fase 1 · App, watcher e importación | ⏳ 5-dic-2026: en producción; falta la prueba completa con Alejandro y el informe. Plan detallado en `docs/superpowers/plans/2026-12-03-fase-1.md`. Hecho: Worker, watcher en launchd, app en Cloudflare Pages, importación real (215 tarjetas) y alta del iPhone, README y CLAUDE.md al día |
+| Fase 1 · App, watcher e importación | ✅ Terminada el 6-dic-2026 (plan en `docs/superpowers/plans/2026-12-03-fase-1.md`). En producción: Worker, watcher en launchd en la Mac mini, app en Cloudflare Pages e importación real (215 tarjetas). Prueba en iPhone y Mac el 5-dic: un PDF nuevo llegó en 102 s. Revisión de secretos de todo el historial: limpia. Falta que Alejandro pruebe en el iPhone el desbloqueo automático y los 15 min |
 | Fase 3 · Texto para las tareas (va antes que la 2) | Pendiente |
 | Fase 2 · Avisos, silencio, 7:00 y Vanessa | Pendiente |
 
@@ -292,12 +292,12 @@ Antes de empezar: plan detallado en `docs/superpowers/plans/` y OK de Alejandro.
   - **Historial** con búsqueda por texto, tipo y fechas;
   - **Ajustes:** tipos, destinos, pies, interruptores y silencio;
   - **sin conexión:** bandeja y últimas 50 tarjetas.
-- [ ] **8. Cierre:**
-  - [ ] instalar y probar en iPhone y Mac: Face ID / Touch ID, Reenviar a WhatsApp y Ajustes sincronizados (8.1 Paso 3, con Alejandro);
+- [x] **8. Cierre:**
+  - [x] instalar y probar en iPhone y Mac: Face ID / Touch ID, Reenviar a WhatsApp y Ajustes sincronizados (8.1 Paso 3, con Alejandro, 5-dic-2026);
   - [x] README con el contrato y un ejemplo por tipo (los 18);
   - [x] CLAUDE.md al día;
-  - [ ] revisión de secretos con git de todo el historial;
-  - [ ] informe en ≤10 líneas que incluya el aviso del X02.
+  - [x] revisión de secretos con git de todo el historial (6-dic-2026, limpia);
+  - [x] informe en ≤10 líneas que incluya el aviso del X02.
 
 ### Fase 3 · Texto para las tareas (antes de la Fase 2)
 Para cada tipo, doy el bloque exacto que Alejandro agrega al prompt de su tarea desde 🖥 Workflow: dónde guardar, qué `.meta.json` escribir, y que deje de mandar a WhatsApp. Yo no modifico tareas.
@@ -333,15 +333,15 @@ Para cada tipo, doy el bloque exacto que Alejandro agrega al prompt de su tarea 
 ## Terminado cuando
 
 Del encargo:
-- [ ] La app se instala en iPhone (pantalla de inicio) y en Mac (Dock), y abre con Face ID / Touch ID.
-- [ ] Aparecen los envíos de los últimos 30 días, agrupados por envío y sin duplicados.
+- [x] La app se instala en iPhone (pantalla de inicio) y en Mac (Dock), y abre con Face ID / Touch ID.
+- [x] Aparecen los envíos de los últimos 30 días, agrupados por envío y sin duplicados.
 - [ ] Un PDF nuevo en `~/Claude/WhatsApp/salida` aparece en la app y avisa en menos de 2 minutos.
 - [ ] Un aviso entre 10 pm y 7 am no suena y llega agrupado a las 7:00 am.
-- [ ] Reenviar abre WhatsApp con el archivo y el pie queda copiado, en iPhone y en Mac.
-- [ ] Un cambio en Ajustes en el iPhone se ve en la Mac.
+- [x] Reenviar abre WhatsApp con el archivo y el pie queda copiado, en iPhone y en Mac.
+- [x] Un cambio en Ajustes en el iPhone se ve en la Mac.
 - [ ] La página de Vanessa funciona una sola vez y avisa.
-- [ ] Funciona sin conexión con lo último guardado.
-- [ ] README y CLAUDE.md completos; ningún secreto en el repo.
+- [x] Funciona sin conexión con lo último guardado.
+- [x] README y CLAUDE.md completos; ningún secreto en el repo.
 
 Agregados en el Paso 1:
 - [ ] El contador y el badge "N por reenviar" son iguales en iPhone y Mac.
@@ -349,7 +349,7 @@ Agregados en el Paso 1:
 - [ ] La vista alterna entre mosaico y lista por día.
 - [ ] Una tarjeta con más de 24 h sin reenviar se ve en rojo y entra en el aviso de las 7:00.
 - [ ] Budget reconoce cualquier letra de corte y los nombres de `~/Claude/Reportes/salida`.
-- [ ] El X02 aparece como "por reenviar" y las 172 invitaciones solo en Historial.
+- [x] El X02 aparece como "por reenviar" y las 172 invitaciones solo en Historial.
 
 ## Revisión: lo que más puede fallar
 Cada punto lleva su prueba en la fase que lo toca.
