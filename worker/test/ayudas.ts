@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import app from "../src/index";
+import { app } from "../src/index";
 import type { EntradaIngest } from "../src/tipos";
 import { aBase64Url, sha256Hex, tokenAleatorio } from "../src/util";
 

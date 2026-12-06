@@ -1,9 +1,8 @@
-// Fase 2: equipos que reciben avisos (Web Push) y el envío a todos ellos.
+// Fase 2: rutas de los equipos que reciben avisos (Web Push). El envío vive en notificar.ts.
 import { Hono } from "hono";
 import { exigirSesion } from "./auth";
+import { contarPorReenviar, enviarATodos } from "./notificar";
 import { ahoraISO, deBase64Url, sha256Hex } from "./util";
-import { enviarPush } from "./webpush";
-import type { DatosAviso, Suscripcion } from "./webpush";
 
 type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
 
@@ -13,47 +12,6 @@ avisos.get("/vapid", (c) => c.json({ publica: c.env.VAPID_PUBLICA }));
 
 avisos.use("/subscribe", exigirSesion);
 avisos.use("/subscribe/*", exigirSesion);
-
-/** Tarjetas por reenviar en la bandeja: el número del ícono. */
-export async function contarPorReenviar(db: D1Database): Promise<number> {
-  const f = await db.prepare("SELECT count(*) AS n FROM cards WHERE estado = 'por_reenviar' AND en_bandeja = 1").first<{ n: number }>();
-  return f?.n ?? 0;
-}
-
-/**
- * Manda el aviso a todos los equipos, en paralelo. Un 404 o 410 quiere decir que el equipo ya no
- * existe para el servicio de push: se borra. Una falla de un equipo no detiene a los demás.
- */
-export async function enviarATodos(env: Cloudflare.Env, datos: DatosAviso): Promise<{ enviados: number; fallidos: number }> {
-  const { results } = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM suscripciones").all<Suscripcion>();
-  const resultados = await Promise.all(
-    results.map(async (s) => {
-      let status: number;
-      try {
-        status = await enviarPush(s, datos, env);
-      } catch (e) {
-        await env.DB.prepare("UPDATE suscripciones SET ultimo_error = ? WHERE endpoint = ?")
-          .bind(`${ahoraISO()} ${String(e).slice(0, 200)}`, s.endpoint)
-          .run();
-        return false;
-      }
-      if (status >= 200 && status < 300) {
-        await env.DB.prepare("UPDATE suscripciones SET ultimo_ok = ? WHERE endpoint = ?").bind(ahoraISO(), s.endpoint).run();
-        return true;
-      }
-      if (status === 404 || status === 410) {
-        await env.DB.prepare("DELETE FROM suscripciones WHERE endpoint = ?").bind(s.endpoint).run();
-      } else {
-        await env.DB.prepare("UPDATE suscripciones SET ultimo_error = ? WHERE endpoint = ?")
-          .bind(`${ahoraISO()} HTTP ${status}`, s.endpoint)
-          .run();
-      }
-      return false;
-    }),
-  );
-  const enviados = resultados.filter(Boolean).length;
-  return { enviados, fallidos: resultados.length - enviados };
-}
 
 function llaveValida(s: unknown, bytes: number, primero?: number): s is string {
   if (typeof s !== "string" || !/^[A-Za-z0-9_-]+={0,2}$/.test(s)) return false;

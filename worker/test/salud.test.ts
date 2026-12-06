@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { env } from "cloudflare:workers";
-import app from "../src/index";
+import { app } from "../src/index";
 
 describe("Worker base", () => {
   it("GET /salud responde ok", async () => {

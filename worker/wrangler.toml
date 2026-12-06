@@ -19,3 +19,6 @@ APP_ORIGIN = "https://chasep-app.pages.dev"
 RP_ID = "chasep-app.pages.dev"
 RP_NAME = "CHASEP Reportes"
 VAPID_SUJETO = "https://chasep-app.pages.dev"
+
+[triggers]
+crons = ["0 * * * *"]

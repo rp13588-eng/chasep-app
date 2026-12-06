@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { textoBusqueda } from "./busqueda";
 import { leerConfig } from "./config";
+import { avisar } from "./notificar";
+import type { Motivo } from "./notificar";
 import { recalcularEstado } from "./estado";
 import { renderizarPie } from "./pie";
 import type { EntradaIngest, Tipo } from "./tipos";
@@ -79,6 +81,7 @@ type Previa = {
   pie: string;
   pie_editado: number;
   texto_extra: string | null;
+  cambio_tras_reenvio: string | null;
   shas: string[];
   destinos: string[];
 };
@@ -122,7 +125,7 @@ async function faltantes(db: D1Database, shas: string[]): Promise<string[]> {
 async function leerPrevia(db: D1Database, id: string): Promise<Previa | null> {
   const fila = await db
     .prepare(
-      `SELECT tipo, pie, pie_editado, texto_extra,
+      `SELECT tipo, pie, pie_editado, texto_extra, cambio_tras_reenvio,
          (SELECT json_group_array(sha256) FROM card_archivos WHERE card_id = cards.id) AS shas,
          (SELECT json_group_array(destino) FROM card_destinos WHERE card_id = cards.id) AS destinos
        FROM cards WHERE id = ?`,
@@ -295,5 +298,23 @@ ingest.post("/ingest", async (c) => {
 
   // Escritura: una sola llamada.
   await db.batch(escrituras(db, e, config.tipos, previa, ahoraISO()));
+
+  // Aviso: solo al crearse (si no viene ya reenviada ni importada) o cuando cambió tras reenviarse.
+  const despues = await db
+    .prepare("SELECT tipo, titulo, kpi, cambio_tras_reenvio FROM cards WHERE id = ?")
+    .bind(e.id)
+    .first<{ tipo: string; titulo: string; kpi: string | null; cambio_tras_reenvio: string | null }>();
+  let motivo: Motivo | null = null;
+  if (despues && !previa && !e.importado && !e.reenviada && e.en_bandeja) motivo = "nueva";
+  if (despues && previa && despues.cambio_tras_reenvio && despues.cambio_tras_reenvio !== previa.cambio_tras_reenvio) motivo = "cambio";
+  if (despues && motivo) {
+    // Una falla del push nunca tumba la ingesta: el watcher no debe reintentar por eso.
+    const envio = avisar(c.env, config, { id: e.id, ...despues }, motivo).catch((err) => console.error("aviso", e.id, err));
+    try {
+      c.executionCtx.waitUntil(envio);
+    } catch {
+      await envio; // En pruebas no hay ExecutionContext.
+    }
+  }
   return previa ? c.json({ id: e.id, creada: false }, 200) : c.json({ id: e.id, creada: true }, 201);
 });
