@@ -27,7 +27,8 @@
 | Paso 2 · Cuenta de Cloudflare | ✅ Terminado el 3-dic-2026 |
 | Fase 1 · App, watcher e importación | ✅ Terminada el 6-dic-2026 (plan en `docs/superpowers/plans/2026-12-03-fase-1.md`). En producción: Worker, watcher en launchd en la Mac mini, app en Cloudflare Pages e importación real (215 tarjetas). Prueba en iPhone y Mac el 5-dic: un PDF nuevo llegó en 102 s. Revisión de secretos de todo el historial: limpia. El desbloqueo automático y los 15 min funcionan en el iPhone (6-dic) |
 | Fase 3 · Texto para las tareas (va antes que la 2) | En curso desde el 6-dic-2026 (plan en `docs/superpowers/plans/2026-12-06-fase-3.md`). El watcher ya lee solo `~/Claude/Reportes/salida`. Los textos para 🖥 Workflow están en `docs/fase-3/` |
-| Fase 2 · Avisos, silencio, 7:00 y Vanessa | Pendiente: sigue al terminar la Fase 3 (Alejandro, 6-dic-2026) |
+| Fase 2 · Avisos, silencio, 7:00 y Vanessa | Publicada el 6-dic-2026 (ver su sección) |
+| Fase 4 · Mejoras (Estado, Logo, Búsqueda en PDF, Comparar, KPIs) | En curso desde el 6-dic-2026 (plan de hoy en `docs/superpowers/plans/2026-12-06-fase-4-estado-logo.md`). Hoy: Estado y Logo. Martes 8-dic: Búsqueda, Comparar y KPIs |
 
 **Fechas clave:**
 - Dom 6-dic, 17:05: corte Budget D.
@@ -379,6 +380,17 @@ Pendiente:
   - muestra los dashboards y los botones "Está correcto" / "Hay que corregir" (con comentario);
   - avisa "✅ Vanessa confirmó la quincena del <fecha>" o "✏️ Vanessa pide corrección: <comentario>", y queda marcado en la tarjeta.
 - [x] Informe en ≤10 líneas.
+
+### Fase 4 · Mejoras (encargo del 6-dic-2026)
+Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con el OK de Alejandro. Reglas para no interrumpir las corridas: ver la memoria "Publicar sin interrumpir" (ventanas sin publicar, `regresar.sh --anotar` antes y tarjeta de prueba después).
+
+- [ ] **5. Logo e ícono CHASEP** (hoy): ícono de la app, pantalla de carga y encabezado con el logo de `reportes-chasep`. Alejandro elige entre dos opciones de ícono antes de publicar.
+- [ ] **1. Pantalla "Estado"** (hoy, se publica después de las 17:50): una fila por tipo con su última tarjeta, la próxima corrida y el semáforo; horarios editables en Ajustes; aviso "⚠️ No llegó <reporte>" a los 30 min, que respeta el silencio.
+  - Decisiones: una llegada es cada `POST /ingest` (tabla `llegadas`); un horario por tipo en la fila `horarios` de `config`; tolerancia fija de 30 min; cron cada 10 min; no se vigila nada anterior al 6-dic a las 17:05. "Vigilar" encendido en los 10 tipos con horario.
+  - Sin horario: Radiografía (solo deja tarjeta si hay una nueva), TMR flyer, resumen y ponentes, Bootcamp registrados, Invitaciones, Avisos y Otros.
+- [ ] **4. Buscar dentro de los PDF** (martes 8-dic, toca el watcher).
+- [ ] **3. Comparar cortes** (martes 8-dic).
+- [ ] **2. Portada con KPIs del día** (martes 8-dic, al final: requiere cambiar las tareas en Workflow).
 
 ## Terminado cuando
 

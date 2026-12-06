@@ -50,6 +50,9 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 - `GET` y `PUT /config`
 - `/auth/*`: passkeys (alta con código, entrada, salir) y `POST /auth/alta-codigo`, que pide el código de un equipo nuevo.
 - `GET /f/:token`: archivos.
+- `GET /estado`: una fila por tipo con su última tarjeta, la corrida esperada, la próxima y el semáforo (Fase 4).
+- `PUT /horarios`: el horario esperado de cada tipo (`{ tipos: [{ tipo, vigilar, cada, dias, horas }] }`); un tipo que no venga queda sin horario.
+- Cron `*/10 * * * *`: cada disparo revisa los reportes que no llegaron ("⚠️ No llegó <reporte>", una vez por corrida); el del minuto 0 corre además el resumen de las 7:00.
 - Fase 2, aún no existen: `POST /subscribe`, `GET` y `POST /q/:token` (página de Vanessa) y el cron `0 13 * * *` (aviso de las 7:00 CDMX).
 
 ## Contrato `<envío>.meta.json`
@@ -112,4 +115,5 @@ tail -f ~/chasep-app/sync.log
 - **Tarjeta duplicada:** revisa el SHA-256 en `estado/` y el `id` del `.meta.json`.
 - **Una tarjeta vuelve a "por reenviar":** recibió un archivo con otro SHA-256. Mira `cambio_tras_reenvio` y `version_archivos` en `cards`, y el `sync.log` del watcher: `CLASIFICADO <nombre> tipo=… card=<id>` y luego `ENVIADA <id>`. SUBIDO solo sale si R2 no tenía ese SHA, así que no sirve de traza.
 - **El watcher no manda nada:** ¿corre (`launchctl print`)? ¿existe la marca `importacion_hecha`? ¿hay 401 por un token rotado? Reinicia con `kickstart`.
+- **Sale "⚠️ No llegó" y sí llegó (o al revés):** mira `llegadas` (una fila por cada `/ingest`) y `faltas` en D1, y el horario del tipo en Ajustes › Horarios. Una llegada cuenta para una corrida desde 60 min antes de su hora; a los 30 min sin llegada se anota la falta. `select * from faltas order by esperada desc limit 10`.
 - **No llega el push (Fase 2):** usa "Enviar aviso de prueba" en Ajustes › Dispositivos y revisa el horario de silencio (22:00–7:00).
