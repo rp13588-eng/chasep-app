@@ -149,17 +149,25 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     }
     if (t !== turno || panelActual()?.id !== id) return;
     detallePanel = d;
-    if (!soloLectura && d.destinos.length === 1) {
-      const clave = d.lista_archivos.map((a) => a.url).join("\n");
-      if (archivosPanel?.id !== id || archivosPanel.clave !== clave) archivosPanel = { id, clave, archivos: null, fallo: false };
-      precargar(d).then((archivos) => archivos, () => null).then((archivos) => {
-        // Solo si sigue siendo la misma tarjeta con los mismos archivos.
-        if (archivosPanel?.id !== id || archivosPanel.clave !== clave) return;
-        archivosPanel = { id, clave, ...precargaTras(archivosPanel, archivos) };
-        actualizarBotones();
-      });
-    }
+    iniciarPrecarga(d);
     actualizarBotones();
+  }
+
+  // La clave de los archivos de un detalle: si cambia (llegó un archivo nuevo), lo precargado ya no vale.
+  const claveArchivos = (d) => (d?.lista_archivos ?? []).map((a) => a.url).join("\n");
+
+  /** Precarga los archivos del detalle si el panel comparte directo a un solo destino. No llama a `actualizarBotones`. */
+  function iniciarPrecarga(d) {
+    if (soloLectura || d.destinos.length !== 1) return;
+    const id = d.id;
+    const clave = claveArchivos(d);
+    if (archivosPanel?.id !== id || archivosPanel.clave !== clave) archivosPanel = { id, clave, archivos: null, fallo: false };
+    precargar(d).then((archivos) => archivos, () => null).then((archivos) => {
+      // Solo si sigue siendo la misma tarjeta con los mismos archivos.
+      if (archivosPanel?.id !== id || archivosPanel.clave !== clave) return;
+      archivosPanel = { id, clave, ...precargaTras(archivosPanel, archivos) };
+      actualizarBotones();
+    });
   }
 
   /** Lo que hace hoy el Reenviar del panel (la máquina de estados está en `accionReenviar`). */
@@ -168,7 +176,8 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     return accionReenviar({
       destinos: c.destinos.length,
       detalle: !mismo ? "cargando" : detallePanel.fallo ? "fallo" : "listo",
-      precarga: archivosPanel?.id === c.id ? archivosPanel : null,
+      // Solo si son los archivos del detalle que se ve (tras un 409 el detalle es otro y la precarga aún es la vieja).
+      precarga: mismo && archivosPanel?.id === c.id && archivosPanel.clave === claveArchivos(detallePanel) ? archivosPanel : null,
     });
   }
 
@@ -364,7 +373,11 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   }
   function alCambiarTarjeta(e) {
     if (!vista.isConnected) return limpiar();
-    if (e.detail?.id && e.detail.id === detallePanel?.id) detallePanel = e.detail;
+    if (e.detail?.id && e.detail.id === detallePanel?.id) {
+      detallePanel = e.detail;
+      iniciarPrecarga(detallePanel); // si cambiaron los archivos, la precarga de antes ya no sirve
+      actualizarBotones();
+    }
     cargar();
   }
   function alCambiarEnvio() {

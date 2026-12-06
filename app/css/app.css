@@ -417,9 +417,10 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
 }
 .aviso-cambiadas { padding: 12px 16px; border-radius: var(--radio); background: var(--azul-etiqueta); color: var(--texto); }
 .aviso-cambiadas-titulo { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--azul-etiqueta-texto); }
-.aviso-cambiadas-lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.aviso-cambiadas-lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .aviso-cambiadas-lista li { font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
-.aviso-cambiadas-lista a { color: var(--azul-etiqueta-texto); font-weight: 700; }
+.aviso-cambiadas-lista a { display: inline-block; padding: 13px 0; color: var(--azul-etiqueta-texto); font-weight: 700; } /* 19 + 26 = 45 px de alto: se toca bien en iPhone */
+.detalle-cambio { color: var(--azul-etiqueta-texto); }
 .aviso-cambiadas-hora { color: var(--plata); font-size: 13px; }
 .chip-texto { min-width: 0; overflow-wrap: anywhere; }
 .chip-quitar {

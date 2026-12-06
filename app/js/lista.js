@@ -17,7 +17,8 @@ export const etiquetaCambio = () => h("span", { class: "etiqueta-cambio" }, "Cam
 /** Bloque de la bandeja con las tarjetas por reenviar que cambiaron. Sin `cambiadas` (o vacío) no hay bloque. */
 export function avisoCambiadas(cambiadas, ahora = new Date()) {
   if (!Array.isArray(cambiadas) || !cambiadas.length) return null;
-  return h("section", { class: "aviso-cambiadas", "aria-label": "Cambiaron después de reenviarse" },
+  // El h2 ya da el nombre a la sección: sin aria-label repetido.
+  return h("section", { class: "aviso-cambiadas" },
     h("h2", { class: "aviso-cambiadas-titulo" }, "Cambiaron después de reenviarse"),
     h("ul", { class: "aviso-cambiadas-lista" }, cambiadas.map((c) =>
       h("li", {},

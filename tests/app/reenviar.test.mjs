@@ -634,3 +634,31 @@ test("409 de versión en la hoja de respaldo: la hoja se cierra y no queda un se
   assert.equal(hojasRespaldo(), 1);
   cerrarHojas();
 });
+
+test("B1: «Guardar marca» sin pendiente no manda nada", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { guardarMarcaPendiente } = await import("../../app/js/reenviar.js");
+  assert.equal(await guardarMarcaPendiente("sin-pendiente", "Grupo Norte"), null);
+  assert.equal(marcasPedidas(), 0, "ningún PATCH: un ✓ sin versión valdría para archivos que nadie compartió");
+});
+
+test("F2: el respaldo no usa archivos precargados de otra versión de la tarjeta", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { precargar, respaldo } = await import("../../app/js/reenviar.js");
+  const vieja = { id: "f2", pie: "Pie", destinos: [{ destino: "Grupo Norte", marcado_en: null }],
+    lista_archivos: [{ nombre: "viejo.pdf", mime: "application/pdf", bytes: 5, url: "http://localhost:8787/f/tok-viejo" }] };
+  await precargar(vieja);
+  cerrarHojas();
+  // Llegó un archivo nuevo que queda ordenado antes que el viejo: la lista cambia y la precarga ya no vale.
+  const nueva = { ...vieja, lista_archivos: [
+    { nombre: "nuevo.pdf", mime: "application/pdf", bytes: 5, url: "http://localhost:8787/f/tok-nuevo" }, vieja.lista_archivos[0]] };
+  peticiones.length = 0;
+  clics = [];
+  await respaldo(nueva, "Grupo Norte");
+  const bajadas = peticiones.filter((p) => p.url.includes("descargar=1")).map((p) => new URL(p.url).pathname);
+  assert.ok(bajadas.includes("/f/tok-nuevo"), "el archivo nuevo se baja de la red");
+  assert.deepEqual(descargados().sort(), ["nuevo.pdf", "viejo.pdf"]);
+  cerrarHojas();
+});

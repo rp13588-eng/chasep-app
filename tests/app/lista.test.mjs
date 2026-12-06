@@ -95,3 +95,9 @@ test("avisoCambiadas: un enlace por tarjeta con su hora; vacío o ausente no da 
   assert.equal(avisoCambiadas([], ahora), null);
   assert.equal(avisoCambiadas(undefined, ahora), null);
 });
+
+test("avisoCambiadas: la sección se nombra por su h2, sin aria-label repetido", () => {
+  const bloque = avisoCambiadas([{ id: "c1", titulo: "Corte", cambio_tras_reenvio: "2026-12-04T17:00:00Z" }], ahora);
+  assert.equal(bloque.attrs["aria-label"], undefined);
+  assert.equal(texto(buscar(bloque, (n) => n.etiqueta === "h2")[0]), "Cambiaron después de reenviarse");
+});

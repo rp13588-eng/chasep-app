@@ -252,7 +252,8 @@ function marcarEnviado(id, destino, version) {
 /** "Guardar marca" de un envío ya compartido: solo el PATCH, sin abrir otra hoja. */
 export function guardarMarcaPendiente(id, destino) {
   const envio = claveEnvio(id, destino);
-  if (marcandoEnvio.has(envio)) return Promise.resolve(null);
+  // Sin pendiente no hay nada que guardar: un ✓ sin versión valdría para archivos que nadie compartió.
+  if (marcandoEnvio.has(envio) || !marcaPendiente(id, destino)) return Promise.resolve(null);
   cambiarEnvio(envio, true);
   return marcar(id, destino, true, versionPendiente(id, destino)).finally(() => cambiarEnvio(envio, false));
 }
@@ -308,7 +309,9 @@ export function respaldo(card, destino, copia = null) {
   if (hojaAbierta?.id === card.id && hojaAbierta.destino === destino) return null;
   const lista = card.lista_archivos ?? [];
   const copiado = copia ? copia.then((ok) => ok || copiarTexto(card.pie)) : copiarTexto(card.pie);
-  const listos = memoria.get(card.id)?.archivos;
+  // Solo los archivos precargados de estos mismos archivos (misma clave); si no, se bajan de nuevo.
+  const previa = memoria.get(card.id);
+  const listos = previa?.clave === lista.map((a) => a.url).join("\n") ? previa.archivos : undefined;
   const descargas = lista.map((a, i) => descargar(a, listos?.[i]));
   const texto = mostrarHoja(card, destino, lista.length);
   const avisado = copiado.then((ok) => { texto.textContent = textoRespaldo(lista.length, ok); });
