@@ -4,8 +4,8 @@
 interface __BaseEnv_Env {
 	ARCHIVOS: R2Bucket;
 	DB: D1Database;
-	APP_ORIGIN: "https://rp13588-eng.github.io";
-	RP_ID: "rp13588-eng.github.io";
+	APP_ORIGIN: "https://chasep-app.pages.dev";
+	RP_ID: "chasep-app.pages.dev";
 	RP_NAME: "CHASEP Reportes";
 }
 declare namespace Cloudflare {

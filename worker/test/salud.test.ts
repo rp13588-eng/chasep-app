@@ -15,13 +15,28 @@ describe("Worker base", () => {
       {
         method: "OPTIONS",
         headers: {
+          Origin: "https://chasep-app.pages.dev",
+          "Access-Control-Request-Method": "GET",
+        },
+      },
+      env,
+    );
+    expect(r.headers.get("Access-Control-Allow-Origin")).toBe("https://chasep-app.pages.dev");
+  });
+
+  it("CORS ya no responde al origen viejo de GitHub Pages", async () => {
+    const r = await app.request(
+      "/cards",
+      {
+        method: "OPTIONS",
+        headers: {
           Origin: "https://rp13588-eng.github.io",
           "Access-Control-Request-Method": "GET",
         },
       },
       env,
     );
-    expect(r.headers.get("Access-Control-Allow-Origin")).toBe("https://rp13588-eng.github.io");
+    expect(r.headers.get("Access-Control-Allow-Origin")).not.toBe("https://rp13588-eng.github.io");
   });
 
   it("la config sembrada trae 18 tipos y budget va primero", async () => {

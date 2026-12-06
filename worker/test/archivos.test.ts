@@ -133,7 +133,7 @@ describe("archivos", () => {
   it("GET /f/:token sirve el archivo con su Content-Type (el texto en UTF-8) y CORS", async () => {
     const sha = await subirArchivo("contenido de prueba", "text/plain");
     const token = await tarjetaConArchivo("c-sirve", "nota.txt", sha, "text/plain", 19);
-    const r = await pedir(`/f/${token}`, { headers: { Origin: "https://rp13588-eng.github.io" } });
+    const r = await pedir(`/f/${token}`, { headers: { Origin: "https://chasep-app.pages.dev" } });
     expect(r.status).toBe(200);
     expect(await r.text()).toBe("contenido de prueba");
     // Sin charset, un .txt con acentos saldría roto; lo guardado no cambia.
@@ -142,7 +142,7 @@ describe("archivos", () => {
       mime: string;
     }>();
     expect(guardado!.mime).toBe("text/plain");
-    expect(r.headers.get("Access-Control-Allow-Origin")).toBe("https://rp13588-eng.github.io");
+    expect(r.headers.get("Access-Control-Allow-Origin")).toBe("https://chasep-app.pages.dev");
     expect(r.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
     expect(r.headers.get("X-Content-Type-Options")).toBe("nosniff");
   });

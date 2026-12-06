@@ -11,8 +11,8 @@ export default defineConfig(async () => {
           bindings: {
             INGEST_TOKEN: "token-de-prueba",
             TEST_MIGRATIONS: migraciones,
-            APP_ORIGIN: "https://rp13588-eng.github.io",
-            RP_ID: "rp13588-eng.github.io",
+            APP_ORIGIN: "https://chasep-app.pages.dev",
+            RP_ID: "chasep-app.pages.dev",
           },
         },
       }),

@@ -15,6 +15,6 @@ binding = "ARCHIVOS"
 bucket_name = "chasep-reportes-archivos"
 
 [vars]
-APP_ORIGIN = "https://rp13588-eng.github.io"
-RP_ID = "rp13588-eng.github.io"
+APP_ORIGIN = "https://chasep-app.pages.dev"
+RP_ID = "chasep-app.pages.dev"
 RP_NAME = "CHASEP Reportes"
