@@ -384,7 +384,8 @@ Pendiente:
 ### Fase 4 · Mejoras (encargo del 6-dic-2026)
 Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con el OK de Alejandro. Reglas para no interrumpir las corridas: ver la memoria "Publicar sin interrumpir" (ventanas sin publicar, `regresar.sh --anotar` antes y tarjeta de prueba después).
 
-- [ ] **5. Logo e ícono CHASEP** (hoy): ícono de la app, pantalla de carga y encabezado con el logo de `reportes-chasep`. Alejandro elige entre dos opciones de ícono antes de publicar.
+- [x] **5. Logo e ícono CHASEP** (publicado el 6-dic-2026, commit `59d91c7`): ícono de la app, pantalla de carga y encabezado con el logo de `reportes-chasep`. Alejandro eligió la opción A (emblema a color sobre blanco); se regenera con `scripts/iconos.sh`.
+  - En el iPhone, el ícono y la pantalla de carga nuevos salen al quitar la app de la pantalla de inicio y volver a agregarla.
 - [ ] **1. Pantalla "Estado"** (hoy, se publica después de las 17:50): una fila por tipo con su última tarjeta, la próxima corrida y el semáforo; horarios editables en Ajustes; aviso "⚠️ No llegó <reporte>" a los 30 min, que respeta el silencio.
   - Decisiones: una llegada es cada `POST /ingest` (tabla `llegadas`); un horario por tipo en la fila `horarios` de `config`; tolerancia fija de 30 min; cron cada 10 min; no se vigila nada anterior al 6-dic a las 17:05. "Vigilar" encendido en los 10 tipos con horario.
   - Sin horario: Radiografía (solo deja tarjeta si hay una nueva), TMR flyer, resumen y ponentes, Bootcamp registrados, Invitaciones, Avisos y Otros.
