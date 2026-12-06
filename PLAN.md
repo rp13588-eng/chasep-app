@@ -26,14 +26,14 @@
 | Paso 1 · Diagnóstico, plan y diseños | ✅ Aprobado el 3-dic-2026, con los cambios de abajo |
 | Paso 2 · Cuenta de Cloudflare | ✅ Terminado el 3-dic-2026 |
 | Fase 1 · App, watcher e importación | ✅ Terminada el 6-dic-2026 (plan en `docs/superpowers/plans/2026-12-03-fase-1.md`). En producción: Worker, watcher en launchd en la Mac mini, app en Cloudflare Pages e importación real (215 tarjetas). Prueba en iPhone y Mac el 5-dic: un PDF nuevo llegó en 102 s. Revisión de secretos de todo el historial: limpia. El desbloqueo automático y los 15 min funcionan en el iPhone (6-dic) |
-| Fase 3 · Texto para las tareas (va antes que la 2) | Pendiente |
-| Fase 2 · Avisos, silencio, 7:00 y Vanessa | Pendiente |
+| Fase 3 · Texto para las tareas (va antes que la 2) | En curso desde el 6-dic-2026 (plan en `docs/superpowers/plans/2026-12-06-fase-3.md`). El watcher ya lee solo `~/Claude/Reportes/salida`. Los textos para 🖥 Workflow están en `docs/fase-3/` |
+| Fase 2 · Avisos, silencio, 7:00 y Vanessa | Pendiente: sigue al terminar la Fase 3 (Alejandro, 6-dic-2026) |
 
 **Fechas clave:**
 - Dom 6-dic, 17:05: corte Budget D.
-- Lun 7-dic, 18:05: corte Bootcamp.
+- Lun 7-dic, 18:40: corte Bootcamp.
 - Mié 9-dic, 17:05: corte Budget X.
-- Lun 14-dic: Quincena.
+- Lun 14-dic, 16:56: Quincena. Antes hay que ligarla a la Mac mini, con sus conectores.
 
 ## Decisiones
 
@@ -128,16 +128,14 @@ Cuando una tarjeta va a varios grupos (Bootcamp), lleva un Reenviar y un ✓ por
 
 ## Carpetas vigiladas
 
+Desde la Fase 3 (6-dic-2026), el watcher lee solo una carpeta:
+
 | Carpeta | Qué entra |
 |---|---|
-| `~/Claude/WhatsApp/salida` | Todos los tipos, más "Otros" |
-| `~/Claude/Reportes/salida` (con subcarpetas) | Budget, más "Otros" |
-| `~/Claude/WhatsApp/Reportes-Budget` | Budget |
-| `~/Claude/Quincenas`, `~/Claude/Compras` (hoy no existen) | Su tipo, más "Otros" |
-| `~/whatsapp-mcp/tmr-flyers` | TMR flyer |
-| `~/Claude/Mentors-Room` (+ `flyers/`) | TMR |
-| `~/Claude/Bootcamp`, `~/Claude/Icebreakers`, `~/Claude/Smartick` | Solo el primer nivel y solo su tipo. Nunca `reportes-chasep/` ni carpetas ocultas |
-| `~/Claude/Budget-CHASEP`, `~/Claude/hycite_corte` | Solo PDF/PNG de su tipo. Nunca scripts, estado ni JSON |
+| `~/Claude/Reportes/salida` (con subcarpetas) | Todos los tipos, más "Otros". Cada tarea deja ahí su tarjeta en `<id>/`, primero `<id>.meta.json` y luego sus archivos |
+
+- Hasta el 6-dic también leía `~/Claude/WhatsApp/salida`, `~/Claude/WhatsApp/Reportes-Budget`, `~/Claude/Quincenas`, `~/Claude/Compras`, `~/whatsapp-mcp/tmr-flyers`, `~/Claude/Mentors-Room`, `~/Claude/Bootcamp`, `~/Claude/Icebreakers`, `~/Claude/Smartick`, `~/Claude/Budget-CHASEP` y `~/Claude/hycite_corte`.
+- Ahí se quedan los originales de las tareas, que armaban tarjetas repetidas. `CARPETAS` (en `watcher/tipos.py`) las sigue listando para `importar.py`.
 
 **Siempre se ignoran:**
 - `.DS_Store` y archivos temporales;
@@ -303,6 +301,40 @@ Antes de empezar: plan detallado en `docs/superpowers/plans/` y OK de Alejandro.
 Para cada tipo, doy el bloque exacto que Alejandro agrega al prompt de su tarea desde 🖥 Workflow: dónde guardar, qué `.meta.json` escribir, y que deje de mandar a WhatsApp. Yo no modifico tareas.
 **Regla para todos los bloques:** la tarea escribe el `.meta.json` **antes** que los archivos, con el pie dentro. Así el watcher no agrupa los archivos por reglas antes de ver el meta.
 
+**Decisiones (aprobadas por Alejandro el 6-dic-2026, con cambios):**
+1. **Un solo cambio en la skill `whatsapp-chrome`:** "🚫 MODO PENDIENTES" pasa a "📲 MODO APP" (`docs/fase-3/skill-whatsapp-chrome.md`). Desde el 3-dic, MODO PENDIENTES manda sobre el prompt de cada tarea.
+2. **Un bloque corto por tarea,** "📲 Tarjetas de esta tarea", al inicio del prompt. No se quita nada más: los bloques 🔄 y 🧭 se quedan, porque MODO APP manda sobre ellos y traen el perfil de Chrome que usan HyCite y Compras.
+3. **El watcher lee solo `~/Claude/Reportes/salida`,** con todos los tipos (ver Carpetas vigiladas).
+4. **Smartick:** su copia diaria pasa a ser su tarjeta, `smartick-<fecha>`; se acaba el "Otros" diario.
+5. **Aviso de cada tarjeta mientras llega la Fase 2:**
+   - un Recordatorio urgente, "Abre CHASEP Reportes", en la lista "📤 Reportes por enviar", con el título y el destino en el cuerpo;
+   - sin PushNotification por tarjeta y sin copia a iCloud;
+   - con la Fase 2 se quita también el Recordatorio.
+6. **Avisos para Alejandro** (lo que iba a "Claude Report"): tarjeta "Avisos"; si piden algo de él, también el Recordatorio.
+7. **Dashboards (requisito nuevo):**
+   - La tarjeta con dashboard muestra el botón "Abrir dashboard" y el pie sugerido termina con "🔎 Dashboard interactivo: <link>", para reenviarlo junto con el PDF.
+   - Si la tarea genera un .html, va en la misma tarjeta y se elige al reenviar si se manda.
+   - Cada tarea pone en el `link` de su meta el link exacto del corte, con filtros si aplica.
+   - Mientras tanto, y para las 215 tarjetas que ya existen, cada tipo usa este link (verificados el 6-dic, los 8 responden):
+
+     | Tipo | Link |
+     |---|---|
+     | Compras CHASEP | https://rp13588-eng.github.io/reportes-chasep/ |
+     | CHASEP interno | https://rp13588-eng.github.io/hycite-reportes/ |
+     | Reporte HyCite | https://rp13588-eng.github.io/reportes-chasep/p/crecimiento-hycite/ |
+     | Icebreakers | https://rp13588-eng.github.io/reportes-chasep/p/icebreakers/ |
+     | Radiografía | https://rp13588-eng.github.io/reportes-chasep/p/radiografia/ |
+     | I-TEAM Bootcamp (corte y registrados) | https://rp13588-eng.github.io/reportes-chasep/p/iteam-bootcamp/ |
+     | Smartick | https://rp13588-eng.github.io/reportes-chasep/p/smartick/ |
+     | The Mentor's Room | https://rp13588-eng.github.io/reportes-chasep/p/mentors-room/ |
+
+   - Budget, Quincena y KOF van sin link.
+   - **The Mentor's Room:** su link es el "Centro de control" de Alejandro, no un dashboard para el grupo. Queda solo como botón para él y no va en el pie que se reenvía a CHASEP GLOBAL, hasta que Alejandro diga otra cosa.
+8. **Prioridades:**
+   - primero el Budget D del 6-dic (antes de las 17:05) y la Quincena (ligarla a la Mac mini antes del 14-dic);
+   - después el resto de las tareas;
+   - al terminar la Fase 3 sigue la Fase 2.
+
 - [ ] 1. Budget D/X: cualquier letra; el pie va en el meta o en `caption.txt` / `whatsapp.txt`.
 - [ ] 2. Quincena: corre el 14-dic; `confirmacion: true`.
 - [ ] 3. Bootcamp corte y registrados.
@@ -310,6 +342,9 @@ Para cada tipo, doy el bloque exacto que Alejandro agrega al prompt de su tarea 
 - [ ] 5. Compras CHASEP (hoy no deja su PDF en disco), CHASEP interno, HyCite, Icebreakers, Radiografía y Smartick.
 - [ ] 6. Proyecto KOF, Avisos para mí, Invitaciones y Acciones Plaud.
 - [ ] 7. Confirmar cada uno con su siguiente corrida (que llegue a la app) e informe en ≤10 líneas.
+- [x] 8. Watcher: lee solo `~/Claude/Reportes/salida`, con todos los tipos (commit 83d9d75, 6-dic-2026).
+- [ ] 9. Dashboards en la app: botón, link al final del pie, HTML que se elige al reenviar y link por tipo para las tarjetas que no traen el suyo.
+- [ ] 10. Quincena ligada a la Mac mini, con sus conectores, antes del 14-dic.
 
 ### Fase 2 · Avisos, silencio, 7:00 y Vanessa
 - [ ] Web Push en iPhone y Mac:
@@ -335,7 +370,7 @@ Para cada tipo, doy el bloque exacto que Alejandro agrega al prompt de su tarea 
 Del encargo:
 - [x] La app se instala en iPhone (pantalla de inicio) y en Mac (Dock), y abre con Face ID / Touch ID.
 - [x] Aparecen los envíos de los últimos 30 días, agrupados por envío y sin duplicados.
-- [ ] Un PDF nuevo en `~/Claude/WhatsApp/salida` aparece en la app y avisa en menos de 2 minutos.
+- [ ] Un PDF nuevo en `~/Claude/Reportes/salida` aparece en la app y avisa en menos de 2 minutos. (Hasta la Fase 3 era `~/Claude/WhatsApp/salida`.)
 - [ ] Un aviso entre 10 pm y 7 am no suena y llega agrupado a las 7:00 am.
 - [x] Reenviar abre WhatsApp con el archivo y el pie queda copiado, en iPhone y en Mac.
 - [x] Un cambio en Ajustes en el iPhone se ve en la Mac.
@@ -364,5 +399,6 @@ Cada punto lleva su prueba en la fase que lo toca.
 - **Badge:** el badge del ícono necesita permiso de notificaciones, así que queda completo con la Fase 2.
 - **iPhone:** Safari solo comparte archivos que ya estén descargados al momento del toque. Por eso se precargan al abrir la tarjeta.
 - **Mac:** falta probar que WhatsApp aparezca en el menú Compartir. Si no aparece, queda la descarga con el pie copiado.
-- **Hasta aplicar la Fase 3:** las tareas se frenan con el QR y pueden no dejar archivos.
+- **Hasta aplicar la Fase 3:** las tareas siguen en MODO PENDIENTES. Sus carpetas en `Reportes/salida` llegan con el tipo del nombre del archivo y sin pie.
+- **Lo que se deje a mano en `~/Claude/WhatsApp/salida` ya no llega** (desde el 6-dic). Para que llegue, va en `~/Claude/Reportes/salida`.
 - **Fuera de alcance:** lo que dependía de leer WhatsApp: Tablero Pendientes, comandos G# y Salud · WhatsApp en línea.
