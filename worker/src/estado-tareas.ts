@@ -3,7 +3,7 @@
 import { Hono } from "hono";
 import { exigirSesion } from "./auth";
 import { ErrorValidacion, leerConfig } from "./config";
-import { consultaLlegada, leerHorarios, proximaCorrida, semaforo, SIN_VIGILANCIA, ultimaCorrida, validarHorarios } from "./horarios";
+import { conDesde, consultaLlegada, desdeDe, leerHorarios, proximaCorrida, semaforo, SIN_VIGILANCIA, ultimaCorrida, validarHorarios } from "./horarios";
 import type { Horario, Horarios, Semaforo } from "./horarios";
 import { ahoraISO } from "./util";
 
@@ -32,7 +32,6 @@ export async function leerEstado(db: D1Database, ahoraMs: number): Promise<FilaE
       .prepare("SELECT l.tipo, l.card_id AS id, c.titulo, max(l.en) AS en FROM llegadas l JOIN cards c ON c.id = l.card_id GROUP BY l.tipo")
       .all<{ tipo: string; id: string; titulo: string; en: string }>(),
   ]);
-  const desdeMs = Date.parse(horarios.desde);
   const corridas = horarios.tipos.map((h) => ({ h, esperada: ultimaCorrida(h, ahoraMs), proxima: proximaCorrida(h, ahoraMs) }));
   const conCorrida = corridas.filter((c) => c.esperada !== null);
   const llegadas = new Map<string, string | null>();
@@ -52,7 +51,7 @@ export async function leerEstado(db: D1Database, ahoraMs: number): Promise<FilaE
       esperada: iso(c?.esperada ?? null),
       llegada,
       proxima: iso(c?.proxima ?? null),
-      semaforo: c && c.h.vigilar ? semaforo(c.esperada, llegada === null ? null : Date.parse(llegada), ahoraMs, desdeMs) : "gris",
+      semaforo: c && c.h.vigilar ? semaforo(c.esperada, llegada === null ? null : Date.parse(llegada), ahoraMs, desdeDe(c.h, horarios.desde)) : "gris",
     };
   });
 }
@@ -66,7 +65,8 @@ estadoTareas.get("/estado", async (c) => {
   return c.json({ ahora: new Date(ahora).toISOString(), filas: await leerEstado(c.env.DB, ahora) });
 });
 
-// Un tipo que no venga en la lista queda sin horario. `desde` no se toca.
+// Un tipo que no venga en la lista queda sin horario. El `desde` general no se toca; el de cada horario
+// se mueve a ahora si cambió (conDesde), para que el cambio no dispare un "No llegó" de una corrida pasada.
 estadoTareas.put("/horarios", async (c) => {
   let cuerpo: unknown;
   try {
@@ -84,13 +84,14 @@ estadoTareas.put("/horarios", async (c) => {
     throw e;
   }
   // Sin la fila de la migración, la vigilancia empieza al guardar por primera vez.
-  const desde = guardados.desde === SIN_VIGILANCIA ? ahoraISO() : guardados.desde;
-  const nuevos: Horarios = { desde, tipos };
+  const ahora = ahoraISO();
+  const desde = guardados.desde === SIN_VIGILANCIA ? ahora : guardados.desde;
+  const nuevos: Horarios = { desde, tipos: conDesde(tipos, guardados.tipos, ahora) };
   await db
     .prepare(
       "INSERT INTO config (clave, valor, actualizado) VALUES ('horarios', ?1, ?2) ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado",
     )
-    .bind(JSON.stringify(nuevos), ahoraISO())
+    .bind(JSON.stringify(nuevos), ahora)
     .run();
   return c.json({ tipos });
 });

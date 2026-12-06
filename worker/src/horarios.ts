@@ -7,8 +7,19 @@ import { esObjeto } from "./validar-ingest";
  * Horario de un tipo. `semana`: `dias` de 0 (domingo) a 6 (sábado). `mes`: del 1 al 31, y −1 = último
  * día, −2 = penúltimo. `horas` en "HH:MM". Cada combinación de día y hora es una corrida esperada.
  */
-export type Horario = { tipo: string; vigilar: boolean; cada: "semana" | "mes"; dias: number[]; horas: string[] };
-/** Fila `horarios` de config. Lo anterior a `desde` no se vigila (ni se pinta en rojo ni avisa). */
+export type Horario = {
+  tipo: string;
+  vigilar: boolean;
+  cada: "semana" | "mes";
+  dias: number[];
+  horas: string[];
+  /** Desde cuándo vale este horario. Lo pone el Worker al cambiarlo o al encender "Vigilar" (`conDesde`). */
+  desde?: string;
+};
+/**
+ * Fila `horarios` de config. Lo anterior a `desde` no se vigila (ni se pinta en rojo ni avisa); tampoco lo
+ * anterior al `desde` de cada horario.
+ */
 export type Horarios = { desde: string; tipos: Horario[] };
 export type Semaforo = "verde" | "amarillo" | "rojo" | "gris";
 
@@ -81,12 +92,42 @@ export function semaforo(esperadaMs: number | null, llegadaMs: number | null, ah
   return ahoraMs - esperadaMs >= TOLERANCIA_MS ? "rojo" : "amarillo";
 }
 
+/** Desde cuándo se vigila un tipo: lo más tarde entre el inicio general y el último cambio de su horario. */
+export function desdeDe(h: Horario, general: string): number {
+  return Math.max(Date.parse(general), h.desde ? Date.parse(h.desde) : 0);
+}
+
+const mismoHorario = (a: Horario, b: Horario) =>
+  a.cada === b.cada && a.dias.join() === b.dias.join() && a.horas.join() === b.horas.join();
+
+/**
+ * Los horarios que se van a guardar, cada uno con su `desde`. Uno nuevo, uno al que le cambiaron días u
+ * horas y uno al que le encendieron "Vigilar" empiezan a contar `ahora`: con el horario viejo no se puede
+ * saber si su última corrida "llegó", y saldría un "No llegó" de algo que nadie esperaba. Los demás
+ * conservan el suyo.
+ */
+export function conDesde(nuevos: Horario[], guardados: Horario[], ahora: string): Horario[] {
+  return nuevos.map((n) => {
+    const previo = guardados.find((g) => g.tipo === n.tipo);
+    const sigue = previo !== undefined && mismoHorario(previo, n) && !(n.vigilar && !previo.vigilar);
+    const desde = sigue ? previo.desde : ahora;
+    return desde === undefined ? n : { ...n, desde };
+  });
+}
+
+/** Minutos entre dos corridas del mismo día: con menos, sus ventanas se enciman y una falta se pierde. */
+const MIN_ENTRE_HORAS = 60;
+const minutos = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+
 const mal = (campo: string, que: string): never => {
   throw new ErrorValidacion(campo, `${campo} inválido: ${que}`);
 };
 const enteros = (v: unknown): v is number[] => Array.isArray(v) && v.every((n) => Number.isInteger(n));
 
-/** Revisa el cuerpo de `PUT /horarios` (`{ tipos: Horario[] }`). Devuelve la lista ordenada y sin repetidos. */
+/**
+ * Revisa el cuerpo de `PUT /horarios` (`{ tipos: Horario[] }`). Devuelve la lista ordenada y sin repetidos.
+ * El `desde` de cada horario no se toma del cuerpo: lo pone `conDesde`.
+ */
 export function validarHorarios(valor: unknown, idsDeTipo: string[]): Horario[] {
   if (!esObjeto(valor) || !Array.isArray(valor.tipos)) return mal("horarios", "debe traer la lista `tipos`");
   const vistos = new Set<string>();
@@ -105,13 +146,17 @@ export function validarHorarios(valor: unknown, idsDeTipo: string[]): Horario[] 
     if (!Array.isArray(horas) || horas.length < 1 || horas.length > 4) return mal(campo("horas"), "de 1 a 4 horas");
     if (!horas.every((x): x is string => typeof x === "string" && HORA.test(x))) return mal(campo("horas"), "formato HH:MM");
     if (new Set(horas).size !== horas.length) mal(campo("horas"), "sin repetir");
+    const enOrden = [...horas].sort();
+    if (enOrden.some((x, i) => i > 0 && minutos(x) - minutos(enOrden[i - 1]) < MIN_ENTRE_HORAS)) {
+      mal(campo("horas"), "con al menos una hora entre una y otra");
+    }
     return {
       tipo: v.tipo,
       vigilar: v.vigilar as boolean,
       cada: v.cada as Horario["cada"],
       // Los días del mes: 1…31 y al final penúltimo (−2) y último (−1).
       dias: [...dias].sort((a, b) => (a < 0 ? 100 + a : a) - (b < 0 ? 100 + b : b)),
-      horas: [...horas].sort(),
+      horas: enOrden,
     };
   });
 }

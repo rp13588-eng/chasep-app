@@ -99,6 +99,35 @@ describe("revisarFaltas", () => {
     expect(await revisarFaltas(env, cdmx("2026-12-09", "17:40"))).not.toContain("budget");
   });
 
+  it("un horario cambiado no avisa por la corrida anterior al cambio; la siguiente sí", async () => {
+    // Miércoles 9-dic a las 18:00 se cambia Budget a 17:05 → mismo horario, pero con `desde` de ese momento.
+    const h = JSON.parse(horariosDeFabrica) as { desde: string; tipos: Horario[] };
+    h.tipos = h.tipos.map((x) => (x.tipo === "budget" ? { ...x, desde: isoCdmx("2026-12-09", "18:00") } : x));
+    await env.DB.prepare("UPDATE config SET valor = ? WHERE clave = 'horarios'").bind(JSON.stringify(h)).run();
+
+    await llegoTodoMenos(cdmx("2026-12-09", "18:10"), "budget");
+    expect(await revisarFaltas(env, cdmx("2026-12-09", "18:10"))).toEqual([]);
+    expect(llamadas).toEqual([]);
+
+    // Domingo 13-dic: esa corrida ya es posterior al cambio.
+    await llegoTodoMenos(cdmx("2026-12-13", "17:40"), "budget");
+    expect(await revisarFaltas(env, cdmx("2026-12-13", "17:40"))).toEqual(["budget"]);
+  });
+
+  it("si el aviso falla, la falta queda pendiente para el resumen de las 7:00", async () => {
+    await llegoTodoMenos(cdmx("2026-12-09", "17:40"), "budget");
+    // Sin la tabla de suscripciones, mandar el aviso truena después de anotar la falta.
+    await env.DB.prepare("ALTER TABLE suscripciones RENAME TO suscripciones_x").run();
+    try {
+      await expect(revisarFaltas(env, cdmx("2026-12-09", "17:40"))).rejects.toThrow();
+    } finally {
+      await env.DB.prepare("ALTER TABLE suscripciones_x RENAME TO suscripciones").run();
+    }
+    expect(await faltas()).toEqual([{ tipo: "budget", esperada: isoCdmx("2026-12-09", "17:05"), avisada: null }]);
+    const enviado = await resumenDeLas7(env, cdmx("2026-12-10", "07:00"));
+    expect(enviado).toMatchObject({ titulo: "📬 1 no llegó", cuerpo: "• ⚠️ No llegó Budget" });
+  });
+
   it("dos reportes que faltan a la vez: un aviso por cada uno", async () => {
     // Lunes 7-dic a las 18:30: faltan CHASEP interno (9:28), Icebreakers (11:25) y Compras (17:52).
     await llegoTodoMenos(cdmx("2026-12-07", "18:30"), "chasep_interno", "icebreakers", "compras");
@@ -120,6 +149,21 @@ describe("revisarFaltas", () => {
     expect((await faltas())[0].avisada).toBe(isoCdmx("2026-12-10", "07:00"));
     // Ya avisada: el resumen del día siguiente no la repite.
     expect(await resumenDeLas7(env, cdmx("2026-12-11", "07:00"))).toBeNull();
+  });
+
+  it("sin la tabla de faltas, el resumen de las 7:00 sale igual con lo de siempre", async () => {
+    await ponerSilencio({ activo: true, inicio: "22:00", fin: "07:00" });
+    const r = await ingestar({ id: "budget-nocturna", tipo: "budget", titulo: "Corte de noche" });
+    expect(r.status).toBe(201);
+    await env.DB.prepare("INSERT INTO avisos_pendientes (card_id, motivo, creado) VALUES ('budget-nocturna', 'nueva', ?)")
+      .bind(isoCdmx("2026-12-09", "23:00")).run();
+    await env.DB.prepare("ALTER TABLE faltas RENAME TO faltas_x").run();
+    try {
+      const enviado = await resumenDeLas7(env, cdmx("2026-12-10", "07:00"));
+      expect(enviado).toMatchObject({ titulo: "📬 1 nueva", cuerpo: "• Corte de noche" });
+    } finally {
+      await env.DB.prepare("ALTER TABLE faltas_x RENAME TO faltas").run();
+    }
   });
 
   it("si la tarjeta llegó de madrugada, el resumen no dice que faltó", async () => {

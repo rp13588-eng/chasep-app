@@ -35,6 +35,9 @@
 5. **Aviso de falta:** el cron revisa la última corrida esperada de cada tipo vigilado. Si es posterior a `desde`, pasaron entre 30 min y 24 h, no hay llegada y no está en `faltas`, la anota y manda "⚠️ No llegó <nombre>" con el cuerpo "Se esperaba a las HH:MM", `url: "#/estado"` y `tag: "falta-<tipo>"`. En silencio la anota con `avisada = NULL`; el resumen de las 7:00 agrega "N no llegó / no llegaron" con sus nombres y las marca avisadas (se salta las que ya llegaron).
 6. **Cron:** uno solo, `*/10 * * * *` (en vez del de cada hora). Cada disparo corre `revisarFaltas`; el del minuto 0 corre además `resumenDeLas7`, igual que antes. Con dos crons, a la hora en punto llegarían dos eventos y el resumen podría salir doble.
 7. **`desde`:** `2026-12-06T23:05:00Z` (hoy 17:05 CDMX), fijo en la migración: el Budget D de hoy ya cuenta.
+   Además, cada horario lleva su propio `desde` (opcional), que pone el Worker en `PUT /horarios` cuando el horario es nuevo, cambian sus días u horas o se enciende "Vigilar" (`conDesde`). Se vigila desde lo más tarde de los dos (`desdeDe`). Sin esto, mover una hora dejaba fuera de su ventana una llegada real y avisaba "No llegó" de una corrida que nadie esperaba.
+   Dos horas del mismo tipo van con al menos 60 min entre sí (`validarHorarios`): con menos, la falta de la primera nunca se revisa.
+   `faltas.avisada` se llena después de mandar el aviso; si el envío falla, la falta queda para el resumen de las 7:00.
 8. **Horarios precargados** (de `docs/fase-3/`), todos con `vigilar: true`:
 
    | tipo | cada | dias | horas |
@@ -140,6 +143,7 @@ export async function llegadaDe(db: D1Database, tipo: string, esperadaMs: number
 
 - [ ] Revisión del diff completo de la rama y `scripts/revisar-secretos.sh --rango main`.
 - [ ] CLAUDE.md (rutas nuevas, cron, depurar "No llegó"), PLAN.md (Fase 4, tabla Estado) y README si aplica.
-- [ ] `scripts/regresar.sh --anotar`; migración remota; `wrangler deploy`; `scripts/publicar-app.sh`.
+- [ ] Antes: en D1 de producción, la tarjeta del Budget D de hoy existe y su `creado` es de hoy después de las 16:05 CDMX (la migración llena `llegadas` con `creado`; si la tarjeta se actualizó sobre un id viejo, saldría un "No llegó Budget" falso).
+- [ ] `scripts/regresar.sh --anotar` (anota también el cron); migración remota y, enseguida, `wrangler deploy` (en ese orden y sin pausa: sin la tabla `faltas` el Worker nuevo da 500 en `/estado`, y lo que llegue entre la migración y el deploy no queda en `llegadas`); `scripts/publicar-app.sh`.
 - [ ] Watcher corriendo; tarjeta de prueba por `/ingest` (llega, avisa, sale en Estado) y borrarla, junto con su fila de `llegadas`.
 - [ ] Informe en ≤10 líneas.

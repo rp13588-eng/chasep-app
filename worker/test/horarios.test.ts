@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ErrorValidacion } from "../src/config";
-import { proximaCorrida, semaforo, TOLERANCIA_MS, ultimaCorrida, validarHorarios } from "../src/horarios";
+import { conDesde, desdeDe, proximaCorrida, semaforo, TOLERANCIA_MS, ultimaCorrida, validarHorarios } from "../src/horarios";
 import type { Horario } from "../src/horarios";
 
 /** Milisegundos de una fecha y hora de CDMX (UTC−6). */
@@ -127,5 +127,49 @@ describe("validarHorarios", () => {
     expect(campo({ tipos: [{ ...budget, horas: ["9:28"] }] })).toBe("horarios.budget.horas");
     expect(campo({ tipos: [{ ...budget, horas: ["09:00", "09:00"] }] })).toBe("horarios.budget.horas");
     expect(campo({ tipos: [{ ...budget, horas: ["01:00", "02:00", "03:00", "04:00", "05:00"] }] })).toBe("horarios.budget.horas");
+  });
+
+  it("dos horas del mismo tipo van con al menos una hora entre sí", () => {
+    // Con 10:05 y 10:40, la falta de las 10:05 nunca se revisaría: a las 10:40 la última corrida ya es otra.
+    expect(campo({ tipos: [{ ...budget, horas: ["10:40", "10:05"] }] })).toBe("horarios.budget.horas");
+    expect(campo({ tipos: [{ ...budget, horas: ["10:00", "10:59"] }] })).toBe("horarios.budget.horas");
+    expect(campo({ tipos: [{ ...budget, horas: ["10:00", "11:00", "19:25"] }] })).toBeNull();
+  });
+
+  it("no toma `desde` del cuerpo", () => {
+    expect(validarHorarios({ tipos: [{ ...budget, desde: "2020-01-01T00:00:00.000Z" }] }, IDS)[0]).not.toHaveProperty("desde");
+  });
+});
+
+describe("desde de cada horario (conDesde, desdeDe)", () => {
+  const AHORA = "2026-12-10T16:00:00.000Z";
+  const GENERAL = "2026-12-06T23:05:00.000Z";
+  const viejo = "2026-12-08T15:00:00.000Z";
+  const de = (lista: Horario[], tipo: string) => lista.find((h) => h.tipo === tipo)!;
+
+  it("lo que no cambió conserva su `desde` (o sigue sin él)", () => {
+    const r = conDesde([BUDGET, { ...ICEBREAKERS }], [BUDGET, { ...ICEBREAKERS, desde: viejo }], AHORA);
+    expect(de(r, "budget")).toEqual(BUDGET);
+    expect(de(r, "icebreakers").desde).toBe(viejo);
+  });
+
+  it("un horario nuevo, con otros días u horas, u otro `cada`, cuenta desde ahora", () => {
+    const guardados = [BUDGET, QUINCENA];
+    expect(conDesde([ICEBREAKERS], guardados, AHORA)[0].desde).toBe(AHORA);
+    expect(conDesde([{ ...BUDGET, horas: ["19:00"] }], guardados, AHORA)[0].desde).toBe(AHORA);
+    expect(conDesde([{ ...BUDGET, dias: [0] }], guardados, AHORA)[0].desde).toBe(AHORA);
+    expect(conDesde([{ ...QUINCENA, cada: "semana", dias: [1] }], guardados, AHORA)[0].desde).toBe(AHORA);
+  });
+
+  it("encender Vigilar cuenta desde ahora; apagarlo no mueve nada", () => {
+    const apagado = { ...BUDGET, vigilar: false, desde: viejo };
+    expect(conDesde([BUDGET], [apagado], AHORA)[0].desde).toBe(AHORA);
+    expect(conDesde([{ ...BUDGET, vigilar: false }], [{ ...BUDGET, desde: viejo }], AHORA)[0].desde).toBe(viejo);
+  });
+
+  it("se vigila desde lo más tarde entre el inicio general y el del horario", () => {
+    expect(desdeDe(BUDGET, GENERAL)).toBe(Date.parse(GENERAL));
+    expect(desdeDe({ ...BUDGET, desde: AHORA }, GENERAL)).toBe(Date.parse(AHORA));
+    expect(desdeDe({ ...BUDGET, desde: "2026-12-01T00:00:00.000Z" }, GENERAL)).toBe(Date.parse(GENERAL));
   });
 });

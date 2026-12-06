@@ -51,7 +51,7 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 - `/auth/*`: passkeys (alta con código, entrada, salir) y `POST /auth/alta-codigo`, que pide el código de un equipo nuevo.
 - `GET /f/:token`: archivos.
 - `GET /estado`: una fila por tipo con su última tarjeta, la corrida esperada, la próxima y el semáforo (Fase 4).
-- `PUT /horarios`: el horario esperado de cada tipo (`{ tipos: [{ tipo, vigilar, cada, dias, horas }] }`); un tipo que no venga queda sin horario.
+- `PUT /horarios`: el horario esperado de cada tipo (`{ tipos: [{ tipo, vigilar, cada, dias, horas }] }`); un tipo que no venga queda sin horario. Un horario que cambia (o al que se le enciende "Vigilar") cuenta desde ese momento: su corrida anterior queda en gris y no avisa. Dos horas del mismo tipo van con al menos una hora entre sí.
 - Cron `*/10 * * * *`: cada disparo revisa los reportes que no llegaron ("⚠️ No llegó <reporte>", una vez por corrida); el del minuto 0 corre además el resumen de las 7:00.
 - Fase 2, aún no existen: `POST /subscribe`, `GET` y `POST /q/:token` (página de Vanessa) y el cron `0 13 * * *` (aviso de las 7:00 CDMX).
 
@@ -80,7 +80,7 @@ scripts/publicar-app.sh          # publica app/ (HEAD, ya en origin/main) en Clo
 scripts/publicar-app.sh --seco   # arma y verifica, sin desplegar
 scripts/publicar-app.sh --commit <sha>   # publica un commit anterior (ya en origin/main)
 scripts/regresar.sh --anotar     # ANTES de publicar: deja en estado/regreso.txt el comando de regreso
-scripts/regresar.sh --worker <version-id> --app <commit>   # regresa Worker y app en un minuto (D1 no)
+scripts/regresar.sh --worker <version-id> --cron "<expresión>" --app <commit>   # regresa Worker, su cron y la app en un minuto (D1 no)
 scripts/revisar-secretos.sh      # diff en etapa; con --rango <rev> revisa el historial
 tail -f ~/chasep-app/sync.log
 ```

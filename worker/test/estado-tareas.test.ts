@@ -143,9 +143,28 @@ describe("PUT /horarios", () => {
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ tipos: [{ tipo: "radiografia", vigilar: true, cada: "semana", dias: [0, 6], horas: ["10:40"] }] });
     expect((await guardados()).desde).toBe(JSON.parse(horariosDeFabrica).desde);
-    const filas = await leerEstado(env.DB, cdmx("2026-12-12", "12:00"));
-    expect(fila(filas, "radiografia")).toMatchObject({ esperada: isoCdmx("2026-12-12", "10:40"), semaforo: "rojo" });
+    // Sábado 5-ene-2030: lejos de hoy, porque el horario recién guardado cuenta desde ahora.
+    const filas = await leerEstado(env.DB, cdmx("2030-01-05", "12:00"));
+    expect(fila(filas, "radiografia")).toMatchObject({ esperada: isoCdmx("2030-01-05", "10:40"), semaforo: "rojo" });
     expect(fila(filas, "budget")).toMatchObject({ horario: null, semaforo: "gris" });
+  });
+
+  it("un horario que cambia cuenta desde ahora; los que se guardan igual no se mueven", async () => {
+    const deFabrica = JSON.parse(horariosDeFabrica).tipos as { tipo: string; horas: string[] }[];
+    const antes = Date.now();
+    const r = await poner({ tipos: deFabrica.map((h) => (h.tipo === "budget" ? { ...h, horas: ["19:00"] } : h)) });
+    expect(r.status).toBe(200);
+    const tipos = (await guardados()).tipos as { tipo: string; desde?: string }[];
+    const budget = tipos.find((h) => h.tipo === "budget")!;
+    expect(Date.parse(budget.desde!)).toBeGreaterThanOrEqual(antes);
+    expect(tipos.filter((h) => h.tipo !== "budget").every((h) => h.desde === undefined)).toBe(true);
+
+    // Guardar otra vez lo mismo no vuelve a mover el de budget.
+    await poner({ tipos: deFabrica.map((h) => (h.tipo === "budget" ? { ...h, horas: ["19:00"] } : h)) });
+    expect(((await guardados()).tipos as { tipo: string; desde?: string }[]).find((h) => h.tipo === "budget")!.desde).toBe(budget.desde);
+
+    // La última corrida con el horario nuevo es anterior al cambio: gris, no "No llegó".
+    expect(fila(await leerEstado(env.DB, Date.now()), "budget").semaforo).toBe("gris");
   });
 
   it("con datos malos responde 400 con el campo y no cambia lo guardado", async () => {
