@@ -28,7 +28,7 @@
 | Fase 1 · App, watcher e importación | ✅ Terminada el 6-dic-2026 (plan en `docs/superpowers/plans/2026-12-03-fase-1.md`). En producción: Worker, watcher en launchd en la Mac mini, app en Cloudflare Pages e importación real (215 tarjetas). Prueba en iPhone y Mac el 5-dic: un PDF nuevo llegó en 102 s. Revisión de secretos de todo el historial: limpia. El desbloqueo automático y los 15 min funcionan en el iPhone (6-dic) |
 | Fase 3 · Texto para las tareas (va antes que la 2) | En curso desde el 6-dic-2026 (plan en `docs/superpowers/plans/2026-12-06-fase-3.md`). El watcher ya lee solo `~/Claude/Reportes/salida`. Los textos para 🖥 Workflow están en `docs/fase-3/` |
 | Fase 2 · Avisos, silencio, 7:00 y Vanessa | Publicada el 6-dic-2026 (ver su sección) |
-| Fase 4 · Mejoras (Estado, Logo, Búsqueda en PDF, Comparar, KPIs) | En curso desde el 6-dic-2026 (plan de hoy en `docs/superpowers/plans/2026-12-06-fase-4-estado-logo.md`). Hoy: Estado y Logo. Martes 8-dic: Búsqueda, Comparar y KPIs |
+| Fase 4 · Mejoras (Estado, Logo, Búsqueda en PDF, Comparar, KPIs) | En curso desde el 6-dic-2026 (plan de hoy en `docs/superpowers/plans/2026-12-06-fase-4-estado-logo.md`). Estado y Logo publicados el 6-dic. Martes 8-dic: Búsqueda, Comparar y KPIs |
 
 **Fechas clave:**
 - Dom 6-dic, 17:05: corte Budget D.
@@ -386,7 +386,7 @@ Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con e
 
 - [x] **5. Logo e ícono CHASEP** (publicado el 6-dic-2026, commit `59d91c7`): ícono de la app, pantalla de carga y encabezado con el logo de `reportes-chasep`. Alejandro eligió la opción A (emblema a color sobre blanco); se regenera con `scripts/iconos.sh`.
   - En el iPhone, el ícono y la pantalla de carga nuevos salen al quitar la app de la pantalla de inicio y volver a agregarla.
-- [ ] **1. Pantalla "Estado"** (hoy, se publica después de las 17:50): una fila por tipo con su última tarjeta, la próxima corrida y el semáforo; horarios editables en Ajustes; aviso "⚠️ No llegó <reporte>" a los 30 min, que respeta el silencio.
+- [x] **1. Pantalla "Estado"** (publicada el 6-dic-2026 a las 17:52, commit `cc21bb7`, migración 0006, cron cada 10 min; el Budget D de ese día llegó bien a las 17:08): una fila por tipo con su última tarjeta, la próxima corrida y el semáforo; horarios editables en Ajustes; aviso "⚠️ No llegó <reporte>" a los 30 min, que respeta el silencio.
   - Decisiones: una llegada es cada `POST /ingest` (tabla `llegadas`); un horario por tipo en la fila `horarios` de `config`; tolerancia de 30 min, que cada horario puede cambiar; cron cada 10 min; no se vigila nada anterior al 6-dic a las 17:05, ni lo anterior al último cambio de cada horario.
   - Ajustes de Alejandro (6-dic): "Vigilar" encendido en los tipos con horario menos Icebreakers (solo deja tarjeta si hay corte nuevo); CHASEP interno y HyCite con 2 h de tolerancia (esperan a que él entre al portal); CHASEP interno no se espera el lunes que cae en día 1 (ese día corre el cierre mensual de HyCite).
   - Sin horario: Radiografía (solo deja tarjeta si hay una nueva), TMR flyer, resumen y ponentes, Bootcamp registrados, Invitaciones, Avisos y Otros.

@@ -142,9 +142,9 @@ export async function llegadaDe(db: D1Database, tipo: string, esperadaMs: number
 
 ## Tarea 6 · Cierre y publicación (después de las 17:50)
 
-- [ ] Revisión del diff completo de la rama y `scripts/revisar-secretos.sh --rango main`.
-- [ ] CLAUDE.md (rutas nuevas, cron, depurar "No llegó"), PLAN.md (Fase 4, tabla Estado) y README si aplica.
-- [ ] Antes: en D1 de producción, la tarjeta del Budget D de hoy existe y su `creado` es de hoy después de las 16:05 CDMX (la migración llena `llegadas` con `creado`; si la tarjeta se actualizó sobre un id viejo, saldría un "No llegó Budget" falso).
-- [ ] `scripts/regresar.sh --anotar` (anota también el cron); migración remota y, enseguida, `wrangler deploy` (en ese orden y sin pausa: sin la tabla `faltas` el Worker nuevo da 500 en `/estado`, y lo que llegue entre la migración y el deploy no queda en `llegadas`); `scripts/publicar-app.sh`.
-- [ ] Watcher corriendo; tarjeta de prueba por `/ingest` (llega, avisa, sale en Estado) y borrarla, junto con su fila de `llegadas`.
-- [ ] Informe en ≤10 líneas.
+- [x] Revisión del diff completo de la rama y `scripts/revisar-secretos.sh --rango main`.
+- [x] CLAUDE.md (rutas nuevas, cron, depurar "No llegó"), PLAN.md (Fase 4, tabla Estado) y README si aplica.
+- [x] Antes: en D1 de producción, la tarjeta del Budget D de hoy existe y su `creado` es de hoy después de las 16:05 CDMX (la migración llena `llegadas` con `creado`; si la tarjeta se actualizó sobre un id viejo, saldría un "No llegó Budget" falso).
+- [x] `scripts/regresar.sh --anotar` (anota también el cron); migración remota y, enseguida, `wrangler deploy` (en ese orden y sin pausa: sin la tabla `faltas` el Worker nuevo da 500 en `/estado`, y lo que llegue entre la migración y el deploy no queda en `llegadas`); `scripts/publicar-app.sh`.
+- [x] Watcher corriendo; tarjeta de prueba por `/ingest` (llega, avisa, sale en Estado) y borrarla, junto con su fila de `llegadas`.
+- [x] Informe en ≤10 líneas.
