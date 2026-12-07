@@ -394,7 +394,12 @@ Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con e
   - Ajustes › Reenviar: "Mandar las imágenes como JPEG" (por equipo; apagado). Las reduce a 4096 px de lado mayor.
   - "Guardar imágenes en Fotos": una app web no escribe en Fotos; abre la hoja solo con las imágenes y, si no hay hoja, una galería para guardarlas una por una.
   - Falta que Alejandro confirme en su iPhone que en WhatsApp llegan como foto.
-- [ ] **7. HTML del dashboard junto con el PDF** (encargo del 7-dic-2026): `autocontenido.py`, un cambio en la skill, el HTML marcado por defecto y las tarjetas de la semana. TMR se queda con el botón solo (su página es el Centro de control); Bootcamp lleva una foto fija del avance.
+- [ ] **7. HTML del dashboard junto con el PDF** (encargo del 7-dic-2026). TMR se queda con el botón solo (su página es el Centro de control); Bootcamp lleva una foto fija del avance.
+  - `tools/autocontenido.py <link> <salida.html>`: deja el dashboard en un solo archivo que abre sin internet (librerías, tipografías y datos adentro) y guarda la vista ya dibujada para los visores sin JavaScript. Si no se dibuja sin internet, da `ERROR` y no escribe nada.
+  - App (publicada el 7-dic): el .html va con el PDF; en el detalle, "Incluir al reenviar" sale encendido y se puede apagar.
+  - Skill: `docs/fase-3/LEEME.md`, paso 16. Lo pega Alejandro en Workflow después de las 19:25 del 7-dic.
+  - Tarjetas de la semana: `chasep_interno-2026-12-07` e `icebreakers-2026-12-06` ya traen su HTML (directo a R2 y D1, sin reabrirlas). Faltan Compras y Bootcamp del 7-dic, cuando lleguen.
+  - Límites: en CHASEP interno los bonos siguen pidiendo PIN e internet; Compras lleva el periodo que abre (otro periodo pide internet).
 - [ ] **4. Buscar dentro de los PDF** (martes 8-dic, toca el watcher).
 - [ ] **3. Comparar cortes** (martes 8-dic).
 - [ ] **2. Portada con KPIs del día** (martes 8-dic, al final: requiere cambiar las tareas en Workflow).

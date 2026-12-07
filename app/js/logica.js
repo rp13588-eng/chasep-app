@@ -334,23 +334,21 @@ export function clasificarArchivo({ nombre = "", mime = "" } = {}) {
 }
 
 /**
- * Lo que se reenvía: todo menos los .html, que van solo si se eligieron ("Incluir al reenviar").
+ * Lo que se reenvía: todo, menos lo que se apagó en el detalle. El .html del dashboard va con el PDF y
+ * lleva la casilla "Incluir al reenviar", encendida (7-dic-2026); `excluidos` son los nombres apagados.
  * Sirve con la lista de la tarjeta ({ nombre, mime }) y con los `File` precargados ({ name, type }).
  */
-export function archivosAReenviar(lista, incluidos = new Set()) {
-  return (lista ?? []).filter((a) => {
-    const nombre = a.nombre ?? a.name ?? "";
-    return clasificarArchivo({ nombre, mime: a.mime ?? a.type ?? "" }) !== "html" || incluidos.has(nombre);
-  });
+export function archivosAReenviar(lista, excluidos = new Set()) {
+  return (lista ?? []).filter((a) => !excluidos.has(a.nombre ?? a.name ?? ""));
 }
 
 /**
  * Las dos partes de un reenvío: las imágenes, que solas llegan a WhatsApp como fotos, y lo demás (PDF, HTML…).
  * `separado`: hay de las dos, así que van en dos hojas de compartir (juntas, WhatsApp manda todo como archivo).
  */
-export function partesReenvio(lista, incluidos) {
+export function partesReenvio(lista, excluidos) {
   const esImagen = (a) => clasificarArchivo({ nombre: a.nombre ?? a.name ?? "", mime: a.mime ?? a.type ?? "" }) === "imagen";
-  const elegidos = archivosAReenviar(lista, incluidos);
+  const elegidos = archivosAReenviar(lista, excluidos);
   const imagenes = elegidos.filter(esImagen);
   const documentos = elegidos.filter((a) => !esImagen(a));
   return { imagenes, documentos, separado: imagenes.length > 0 && documentos.length > 0 };

@@ -663,7 +663,7 @@ test("F2: el respaldo no usa archivos precargados de otra versión de la tarjeta
   cerrarHojas();
 });
 
-// Fase 3: un .html va en la tarjeta, pero solo se reenvía si se eligió ("Incluir al reenviar").
+// El .html del dashboard va con el PDF (7-dic-2026); en el detalle se puede apagar ("Incluir al reenviar").
 const conHtml = {
   ...card, id: "c-html",
   lista_archivos: [
@@ -672,28 +672,32 @@ const conHtml = {
   ],
 };
 
-test("dashboards: Reenviar comparte solo el PDF; con el HTML elegido, los dos", async (t) => {
+test("dashboards: Reenviar comparte el PDF y el HTML; con el HTML apagado, solo el PDF", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   preparar();
   const { reenviar } = await import("../../app/js/reenviar.js");
   const pdf = new File(["x"], "a.pdf", { type: "application/pdf" });
   const html = new File(["<p>"], "dash.html", { type: "text/html" });
   await reenviar(conHtml, "Grupo Norte", [pdf, html]);
-  assert.deepEqual(llamadas.find((l) => l[0] === "share")[1], { files: [pdf] });
+  assert.deepEqual(llamadas.find((l) => l[0] === "share")[1], { files: [pdf, html] });
 
   preparar();
-  await reenviar({ ...conHtml, incluir: new Set(["dash.html"]) }, "Grupo Norte", [pdf, html]);
-  assert.deepEqual(llamadas.find((l) => l[0] === "share")[1], { files: [pdf, html] });
+  await reenviar({ ...conHtml, excluir: new Set(["dash.html"]) }, "Grupo Norte", [pdf, html]);
+  assert.deepEqual(llamadas.find((l) => l[0] === "share")[1], { files: [pdf] });
 });
 
 test("dashboards: el respaldo descarga solo lo que se reenvía", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   preparar({ puede: false });
   const { reenviar } = await import("../../app/js/reenviar.js");
-  await reenviar({ ...conHtml, id: "c-html-2" }, "Grupo Norte", []);
+  await reenviar({ ...conHtml, id: "c-html-2", excluir: new Set(["dash.html"]) }, "Grupo Norte", []);
   assert.deepEqual(descargados(), ["a.pdf"]);
   assert.equal(textoDe(buscar(hojas()[0], "hoja-texto")),
     "No se abrió el menú Compartir: se descarga el archivo y el pie queda copiado.");
+  cerrarHojas();
+  preparar({ puede: false });
+  await reenviar({ ...conHtml, id: "c-html-3" }, "Grupo Norte", []);
+  assert.deepEqual(descargados().sort(), ["a.pdf", "dash.html"]);
   cerrarHojas();
 });
 

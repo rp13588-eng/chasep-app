@@ -60,7 +60,7 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 { "id": "budget-X-2026-12-09", "tipo": "budget", "titulo": "Corte budget miércoles", "fecha": "2026-12-09T17:05:00-06:00", "destinos": ["LÍDERES BUDGET - POR 88% CRECIMIENTO"], "archivos": ["V3_Global_Subterritorios_X09.png", "Corte_Budget_CHASEP_X09_2026-12-09.pdf"], "pie": "…", "texto_extra": "…", "link": "https://…", "kpi": "Budget X: 92% · +4 pts vs D", "confirmacion": false }
 ```
 - Si existe, manda sobre las reglas por tipo.
-- `link` y HTML: si falta `link`, el Worker usa el del tipo (`worker/src/dashboards.ts`) y el detalle agrega "🔎 Dashboard interactivo: <link>" al final del pie sugerido (TMR solo lleva el botón; un pie editado no se toca). Un `.html` va en `archivos` de la misma tarjeta, con "Incluir al reenviar" apagado; la bandeja nunca lo manda.
+- `link` y HTML: si falta `link`, el Worker usa el del tipo (`worker/src/dashboards.ts`) y el detalle agrega "🔎 Dashboard interactivo: <link>" al final del pie sugerido (TMR solo lleva el botón; un pie editado no se toca). El `.html` del dashboard va en `archivos` de la misma tarjeta, después del PDF: lo arma `tools/autocontenido.py` (un solo archivo que abre sin internet) y se reenvía con el PDF; en el detalle se puede apagar con "Incluir al reenviar". TMR no lleva HTML.
 - Mismo `id` = misma tarjeta: se actualiza.
 - Los ejemplos por tipo están en `README.md`.
 
@@ -76,6 +76,8 @@ cd ~/chasep-app/worker && npx wrangler tail
 cd ~/chasep-app/worker && npx vitest run
 cd ~/chasep-app && node --test tests/app/
 cd ~/chasep-app && python3 -W error -X dev -m unittest discover -s watcher/tests
+cd ~/chasep-app && python3 -W error -X dev -m unittest discover -s tools/tests
+python3 tools/autocontenido.py <link del dashboard> <salida.html>   # el dashboard en un solo archivo que abre sin internet
 scripts/publicar-app.sh          # publica app/ (HEAD, ya en origin/main) en Cloudflare Pages
 scripts/publicar-app.sh --seco   # arma y verifica, sin desplegar
 scripts/publicar-app.sh --commit <sha>   # publica un commit anterior (ya en origin/main)

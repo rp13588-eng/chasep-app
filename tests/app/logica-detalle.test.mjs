@@ -107,15 +107,16 @@ test("textosMarca: la fila sin grupo ya reenviada dice «Reenviado» y su pregun
   });
 });
 
-test("archivosAReenviar: los HTML solo si se eligieron; lo demás siempre, en su orden", () => {
+test("archivosAReenviar: va todo, el HTML también; lo apagado se queda fuera, en su orden", () => {
   const lista = [{ nombre: "a.png", mime: "image/png" }, { nombre: "d.html", mime: "text/html" }, { nombre: "b.pdf", mime: "application/pdf" }];
-  assert.deepEqual(archivosAReenviar(lista).map((a) => a.nombre), ["a.png", "b.pdf"]);
-  assert.deepEqual(archivosAReenviar(lista, new Set()).map((a) => a.nombre), ["a.png", "b.pdf"]);
-  assert.deepEqual(archivosAReenviar(lista, new Set(["d.html"])).map((a) => a.nombre), ["a.png", "d.html", "b.pdf"]);
+  assert.deepEqual(archivosAReenviar(lista).map((a) => a.nombre), ["a.png", "d.html", "b.pdf"]);
+  assert.deepEqual(archivosAReenviar(lista, new Set()).map((a) => a.nombre), ["a.png", "d.html", "b.pdf"]);
+  assert.deepEqual(archivosAReenviar(lista, new Set(["d.html"])).map((a) => a.nombre), ["a.png", "b.pdf"]);
+  assert.deepEqual(archivosAReenviar(null), []);
   // También con File (name/type), como los precargados.
   const files = [new File(["x"], "d.html", { type: "text/html" }), new File(["x"], "b.pdf", { type: "application/pdf" })];
-  assert.deepEqual(archivosAReenviar(files).map((f) => f.name), ["b.pdf"]);
-  assert.deepEqual(archivosAReenviar(files, new Set(["d.html"])).map((f) => f.name), ["d.html", "b.pdf"]);
+  assert.deepEqual(archivosAReenviar(files).map((f) => f.name), ["d.html", "b.pdf"]);
+  assert.deepEqual(archivosAReenviar(files, new Set(["d.html"])).map((f) => f.name), ["b.pdf"]);
 });
 
 // ---------- Confirmación de Vanessa (Fase 2) ----------

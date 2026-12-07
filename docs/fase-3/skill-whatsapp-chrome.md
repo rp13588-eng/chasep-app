@@ -5,6 +5,7 @@
 **Qué cambia para Alejandro:**
 - Cada envío queda como tarjeta en la app CHASEP Reportes, con su pie, archivos y destinos.
 - La app avisa sola en el iPhone y la Mac al llegar cada tarjeta (Fase 2, 6-dic-2026). Ya no hay Recordatorio en "📤 Reportes por enviar", ni PushNotification por tarjeta, ni copia a iCloud.
+- Desde el 7-dic-2026, cada tarjeta de un reporte con dashboard trae el PDF y el dashboard en un .html que abre sin internet (`tools/autocontenido.py`), los dos listos para reenviarse juntos. The Mentor's Room no lleva HTML.
 
 Texto exacto:
 
@@ -37,7 +38,12 @@ Las tareas programadas no usan WhatsApp: cada envío queda como tarjeta en la ap
      - **`link`:** el link exacto del dashboard de ese corte, con sus filtros en la URL si el bloque lo indica.
        - No lo pongas en el pie ni en `texto_extra`.
        - La app lo agrega al final del pie como "🔎 Dashboard interactivo: <link>" y muestra el botón "Abrir dashboard".
-     - **HTML:** si la tarea genera un .html del reporte, va en la misma tarjeta (en `archivos`, después del PDF). Alejandro elige en la app si lo reenvía.
+     - **HTML del dashboard (Alejandro, 7-dic-2026):** toda tarjeta que lleve `link` de un dashboard (Compras, CHASEP interno, Reporte HyCite, Icebreakers, Radiografía, corte del Bootcamp y Smartick) lleva también ese dashboard en un solo archivo .html que abre sin internet. Las de The Mentor's Room no llevan HTML.
+       - Se arma antes de escribir el meta, cuando el dashboard ya muestra el corte nuevo: `python3 /home/claude/aj/autocontenido.py "<link de la tarjeta>" "/mnt/user-data/outputs/<nombre del PDF, con .html en vez de .pdf>"`. Tarda cerca de 1 min.
+       - Si su última línea es `OK …`, ese archivo va en `archivos` justo después del PDF y se escribe en la carpeta de la tarjeta con los demás.
+       - Si es `ERROR …`, o no termina en 3 min, la tarjeta sale sin el HTML (no lo pongas en `archivos`) y el motivo va en la tarjeta de aviso de la corrida. Nunca frena ni retrasa el reporte.
+       - No pongas en su lugar el index.html del repo ni un HTML armado a mano: sin internet no abren. Esto manda sobre el bloque de la tarea (los de Smartick y Radiografía pedían copiar el index.html).
+       - En la app sale marcado y Alejandro lo reenvía junto con el PDF.
   4. **Luego los archivos:**
      - Van en otra llamada, a esa misma carpeta y con esos nombres.
      - Tenlos listos antes de escribir el meta: la app los espera solo 10 min.
@@ -45,7 +51,7 @@ Las tareas programadas no usan WhatsApp: cada envío queda como tarjeta en la ap
   5. **Aviso:** no hagas nada más. La app CHASEP Reportes avisa sola en el iPhone y la Mac cuando llega la tarjeta (Fase 2, 6-dic-2026). No crees Recordatorios. No uses PushNotification. Si el bloque de una tarea dice "con Recordatorio" o "con su Recordatorio", eso ya no aplica: deja solo la tarjeta.
 - **Formato de PNG y PDF (Alejandro, 3-dic-2026).** Manda sobre el prompt aunque diga "tamaño carta", "A4" o "con margen".
   - **Tamaño:** todos los PDF y PNG van del tamaño de su contenido, sin hoja carta o A4 ni márgenes sobrantes, y con letra legible en el celular. No cambies el diseño (colores, fuentes, orden, contenido): solo tamaños y proporciones.
-  - **Herramientas** (bájalas antes): `mkdir -p /home/claude/aj && cd /home/claude/aj && curl -sLO https://raw.githubusercontent.com/rp13588-eng/reportes-chasep/main/tools/ajustar/ajustar.py && curl -sLO https://raw.githubusercontent.com/rp13588-eng/reportes-chasep/main/tools/ajustar/captura.py`.
+  - **Herramientas** (bájalas antes): `mkdir -p /home/claude/aj && cd /home/claude/aj && curl -sLO https://raw.githubusercontent.com/rp13588-eng/reportes-chasep/main/tools/ajustar/ajustar.py && curl -sLO https://raw.githubusercontent.com/rp13588-eng/reportes-chasep/main/tools/ajustar/captura.py && curl -sLO https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/tools/autocontenido.py`.
     - **PDF hecho por un script o de imágenes** (budget, Bootcamp, CHASEP interno, HyCite, Quincena, Smartick, Mentor's Room…): `python3 /home/claude/aj/ajustar.py <pdf original> <pdf para la tarjeta>`. Si armas el PDF desde PNG, une los PNG uno por página, cada página del tamaño de su imagen, y luego pásalo por ajustar.py.
     - **PNG:** `python3 /home/claude/aj/ajustar.py <png> <png para la tarjeta>`.
     - **PDF de un dashboard HTML** (Icebreakers, Radiografía, Compras, Crecimiento HyCite): no uses page.pdf tamaño carta. Usa `python3 /home/claude/aj/captura.py <url del dashboard> /mnt/user-data/outputs/<nombre sin extensión>` (página completa a 1000 px, una sola página) y el .pdf que genera. Antes, espera a que el dashboard ya muestre el corte nuevo.

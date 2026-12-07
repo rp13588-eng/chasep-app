@@ -170,17 +170,17 @@ const pdfCorte = { nombre: "Corte.pdf", mime: "application/pdf" };
 const htmlDash = { nombre: "dash.html", mime: "text/html" };
 
 test("partesReenvio: imágenes por un lado y lo demás por otro, en el orden de la tarjeta", () => {
-  const p = partesReenvio([png("01.png"), pdfCorte, png("02.png"), htmlDash], new Set(["dash.html"]));
+  const p = partesReenvio([png("01.png"), pdfCorte, png("02.png"), htmlDash]);
   assert.deepEqual(p.imagenes.map((a) => a.nombre), ["01.png", "02.png"]);
   assert.deepEqual(p.documentos.map((a) => a.nombre), ["Corte.pdf", "dash.html"]);
   assert.equal(p.separado, true);
 });
 
-test("partesReenvio: solo se separa si hay de las dos; el HTML sin elegir no cuenta; sirve con File", () => {
+test("partesReenvio: solo se separa si hay de las dos; el HTML apagado no cuenta; sirve con File", () => {
   assert.equal(partesReenvio([png("01.png"), png("02.png")]).separado, false);
   assert.equal(partesReenvio([pdfCorte]).separado, false);
-  assert.equal(partesReenvio([png("01.png"), htmlDash]).separado, false);
-  assert.equal(partesReenvio([png("01.png"), htmlDash], new Set(["dash.html"])).separado, true);
+  assert.equal(partesReenvio([png("01.png"), htmlDash]).separado, true);
+  assert.equal(partesReenvio([png("01.png"), htmlDash], new Set(["dash.html"])).separado, false);
   assert.equal(partesReenvio(undefined).separado, false);
   const f = partesReenvio([new File(["x"], "a.png", { type: "image/png" }), new File(["x"], "b.pdf", { type: "application/pdf" })]);
   assert.deepEqual([f.imagenes.length, f.documentos.length], [1, 1]);

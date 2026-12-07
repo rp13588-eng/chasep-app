@@ -162,7 +162,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
   let precargando = false;
   let confirmando = null; // destino con "¿Quitar la marca?" abierto
   const marcando = new Set(); // destinos con un PATCH en curso
-  const incluir = new Set(); // los .html elegidos con "Incluir al reenviar" (apagados al abrir la tarjeta)
+  const excluir = new Set(); // los .html con "Incluir al reenviar" apagado (al abrir la tarjeta van todos)
   let vivo = true;
   let vanessa = null; // "Nuevo link para Vanessa": null | "preguntar" | "generando"
 
@@ -290,13 +290,13 @@ export function vistaDetalle({ id, soloLectura = false }) {
     return [fila, caja];
   }
 
-  /** El dashboard .html va en la tarjeta, pero solo se reenvía si se marca aquí. */
+  /** El dashboard .html se reenvía con el PDF; aquí se puede apagar para ese envío. */
   function casillaIncluir(nombre) {
     const caja = h("input", {
-      type: "checkbox", checked: incluir.has(nombre),
+      type: "checkbox", checked: !excluir.has(nombre),
       onchange: () => {
-        if (caja.checked) incluir.add(nombre); else incluir.delete(nombre);
-        pintarDestinos(); // con el HTML elegido, una tarjeta de imágenes pasa a dos botones
+        if (caja.checked) excluir.delete(nombre); else excluir.add(nombre);
+        pintarDestinos(); // sin el HTML, una tarjeta de imágenes y HTML vuelve a un solo botón
       },
     });
     return h("label", { class: "incluir-html" }, caja, "Incluir al reenviar");
@@ -416,7 +416,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
     const progreso = progresoDetalle(card);
     const filas = card.destinos.map((d) => [d.destino, d.marcado_en && textoFechaHora(d.marcado_en),
       marcaPendiente(card.id, d.destino), envioEnCurso(card.id, d.destino), [...partesEnviadas(card.id, d.destino, card.version_archivos)]]);
-    const partes = partesReenvio(card.lista_archivos, incluir);
+    const partes = partesReenvio(card.lista_archivos, excluir);
     const clave = JSON.stringify([oculto, progreso, filas, confirmando, [...marcando], accionDestino(),
       partes.separado, partes.imagenes.length, etiquetaDocumentos(partes.documentos)]);
     repintar(destinos, clave, () => {
@@ -451,7 +451,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
       return h("div", { class: "fila-destino hecho" }, h("span", { class: "destino-nombre" }, textos.nombre), boton);
     }
     if (marcaPendiente(card.id, d.destino)) return filaFaltaMarca(d, ocupado);
-    const partes = partesReenvio(card.lista_archivos, incluir);
+    const partes = partesReenvio(card.lista_archivos, excluir);
     if (partes.separado) return filaPartes(d, ocupado, partes);
     const preparando = !soloLectura && accionDestino() === "esperar";
     const boton = h("button", {
@@ -515,7 +515,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
   /** `parte`: "imagenes" | "documentos" en una tarjeta de dos botones; sin ella, todo en una hoja. */
   function tocarReenviar(destino, parte = null) {
     if (soloLectura || !card) return;
-    const conPie = { ...card, pie: areaPie.value, incluir };
+    const conPie = { ...card, pie: areaPie.value, excluir };
     const accion = accionDestino();
     // Dentro del toque y sin esperar nada: Safari solo abre la hoja de compartir así.
     envioOcupado(marcando, destino, () => (accion === "compartir" ? reenviar(conPie, destino, precarga.archivos, parte)

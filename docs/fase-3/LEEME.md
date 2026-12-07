@@ -2,6 +2,18 @@
 
 Cada paso se pega tal cual en el chat 🖥 Workflow, de uno en uno. Espera su confirmación antes de pegar el siguiente. Workflow lee cada archivo de este repo (es público) y aplica solo lo que dice.
 
+## 7-dic-2026: el HTML del dashboard junto con el PDF
+
+Se pega después de las 19:25 del lunes 7-dic, para no tocar las corridas de Compras, Bootcamp e Icebreakers de ese día. Vale para todas las tareas con dashboard: no se cambia ningún bloque.
+
+**16. La skill, otra vez (HTML del dashboard en cada tarjeta)**
+
+```text
+Cambia la skill whatsapp-chrome (aprobado por mí, 7-dic-2026): cada tarjeta de un reporte con dashboard debe traer, además del PDF, el dashboard en un solo archivo .html que abre sin internet. Reemplaza la sección completa «📲 MODO APP», desde su título «## 📲 MODO APP · CHASEP Reportes …» hasta la línea «Alejandro reenvía cada tarjeta desde la app CHASEP Reportes y la palomea ahí.» incluida, por el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/skill-whatsapp-chrome.md, tal cual. No cambies nada más de la skill ni de las tareas: lo que los bloques de Smartick y Radiografía dicen de copiar el index.html ya lo anula la skill. Luego prueba la herramienta una sola vez, sin dejar tarjeta ni escribir nada en la Mac: mkdir -p /home/claude/aj && cd /home/claude/aj && curl -sLO https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/tools/autocontenido.py && python3 autocontenido.py "https://rp13588-eng.github.io/reportes-chasep/p/icebreakers/" /tmp/prueba.html. Regístralo en la bitácora y confírmame en una línea, con la última línea que imprimió la herramienta (OK … o ERROR …).
+```
+
+Cómo se confirma: la siguiente tarjeta con dashboard (Smartick, 21:45) llega con dos archivos, el PDF y el .html, y en el detalle el .html sale con "Incluir al reenviar" encendido.
+
 ## Fase 2 (6-dic-2026): la app ya avisa sola, se quita el Recordatorio
 
 **15. La skill, otra vez (sin Recordatorio)**

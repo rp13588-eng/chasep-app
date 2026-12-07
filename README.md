@@ -47,7 +47,7 @@ Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archi
 | `link` | Opcional. El link exacto del dashboard del corte. No va en el pie: la app agrega "🔎 Dashboard interactivo: <link>" al final del pie sugerido y el botón "Abrir dashboard". Si falta, se usa el del tipo (`worker/src/dashboards.ts`). |
 | `confirmacion` | Opcional. `true` agrega el link `/q/<token>` para Vanessa (Fase 2). |
 
-**HTML:** si la tarea genera un `.html` del reporte, va en `archivos`, después del PDF. En la app sale con "Incluir al reenviar", apagado; la bandeja nunca lo manda.
+**HTML:** si la tarea genera un `.html` del reporte, va en `archivos`, después del PDF. Se arma con `tools/autocontenido.py` (un solo archivo que abre sin internet). En la app va con el PDF ("Reenviar PDF") y lleva la casilla "Incluir al reenviar", encendida.
 
 **Orden de escritura:** la tarea escribe el `.meta.json` **antes** que los archivos, con el pie dentro. Así el watcher no los agrupa por reglas antes de ver el meta.
 

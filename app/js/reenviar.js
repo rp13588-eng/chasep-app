@@ -182,9 +182,9 @@ function cambiarEnvio(envio, enCurso) {
 }
 
 /** Los archivos de una parte ("imagenes" | "documentos"); sin parte, todo lo que se reenvía. */
-function archivosDeParte(lista, incluidos, parte) {
-  if (!parte) return archivosAReenviar(lista, incluidos);
-  const partes = partesReenvio(lista, incluidos);
+function archivosDeParte(lista, excluidos, parte) {
+  if (!parte) return archivosAReenviar(lista, excluidos);
+  const partes = partesReenvio(lista, excluidos);
   return parte === "imagenes" ? partes.imagenes : partes.documentos;
 }
 
@@ -198,7 +198,7 @@ export function reenviar(card, destino, archivos, parte = null) {
   const envio = claveEnvio(card.id, destino);
   if (compartiendo || marcandoEnvio.has(envio) || marcaPendiente(card.id, destino)) return null;
   const copia = parte === "imagenes" ? null : copiarTexto(card.pie); // no se espera
-  const elegidos = paraCompartir(archivosDeParte(archivos, card.incluir, parte));
+  const elegidos = paraCompartir(archivosDeParte(archivos, card.excluir, parte));
   const datos = elegidos.length ? { files: elegidos } : { text: card.pie };
   if (!navigator.canShare?.(datos)) return respaldo(card, destino, copia, parte);
   const guarda = abrirGuarda();
@@ -471,7 +471,7 @@ export function respaldo(card, destino, copia = null, parte = null) {
   // Solo los archivos precargados de estos mismos archivos (misma clave); si no, se bajan de nuevo.
   const previa = memoria.get(card.id);
   const listos = previa?.clave === claveDe(lista) ? previa.archivos : undefined;
-  const elegidos = new Set(archivosDeParte(lista, card.incluir, parte));
+  const elegidos = new Set(archivosDeParte(lista, card.excluir, parte));
   const descargas = lista.flatMap((a, i) => (elegidos.has(a) ? [descargar(a, listos?.[i])] : []));
   const texto = mostrarHoja(card, destino, descargas.length);
   const avisado = copiado.then((ok) => { texto.textContent = textoRespaldo(descargas.length, ok); });
