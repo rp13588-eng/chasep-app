@@ -1,4 +1,4 @@
-// Ajustes: por tipo (nombre, destinos, pie y aviso), horario de silencio, horarios, dispositivos y cerrar sesión.
+// Ajustes: por tipo (nombre, destinos, pie y aviso), horario de silencio, reenvío, horarios, dispositivos y cerrar sesión.
 // Lee `GET /config` y guarda con `PUT /config`; el servidor valida y, si algo no cuadra, responde 400 con el `campo`.
 // Los horarios van aparte: se leen de `GET /estado` y se guardan con `PUT /horarios` (panelHorarios).
 // Los tipos no se agregan ni se quitan. Sin conexión (solo lectura) se ven los valores y nada se puede cambiar.
@@ -12,6 +12,7 @@ import {
 import { h, icono, aviso } from "./ui.js";
 import { mensajePanel } from "./lista.js";
 import { panelDispositivos } from "./dispositivos.js";
+import { imagenesJpeg, ponerImagenesJpeg } from "./reenviar.js";
 
 const SOLO_LECTURA = "Sin conexión: solo lectura";
 const CERRAR = ["M6 6l12 12", "M18 6L6 18"];
@@ -491,6 +492,17 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       errorCampo("silencio"));
   }
 
+  /** Se guarda en este equipo y al instante (no pasa por "Guardar"): por eso también vale sin conexión. */
+  function panelReenvio() {
+    return h("section", { class: "panel panel-reenvio", "aria-label": "Reenviar" },
+      h("h2", { class: "seccion-titulo" }, "Reenviar"),
+      interruptor("Mandar las imágenes como JPEG", imagenesJpeg(), (v) => {
+        ponerImagenesJpeg(v);
+        aviso(v ? "Las imágenes saldrán en JPEG" : "Las imágenes saldrán como llegaron");
+      }, false),
+      h("p", { class: "ayuda-pie" }, "Solo en este equipo. Enciéndelo si WhatsApp recibe las imágenes como archivo y no como foto."));
+  }
+
   function pintar() {
     // Al repintar (p. ej. tras guardar) los tipos que se veían abiertos siguen abiertos.
     const abiertos = new Set([...tarjetas].filter(([, d]) => d.open).map(([id]) => id));
@@ -512,6 +524,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       borrador.tipos.map(panelTipo),
       panelSilencio(borrador.silencio),
       h("div", { class: "barra-guardar" }, errorCampo("general"), botonGuardar),
+      panelReenvio(),
       horarios,
       dispositivos,
       sesion,

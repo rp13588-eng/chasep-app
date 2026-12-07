@@ -284,12 +284,13 @@ export function precargaTras(previa, archivos) {
 
 /**
  * Qué hace el Reenviar del panel navy. `destinos`: cuántos tiene la tarjeta;
- * `detalle`: "cargando" | "listo" | "fallo"; `precarga`: { archivos, fallo } o null.
- * → "detalle" (varios destinos o sin detalle) | "compartir" | "respaldo" | "esperar" (botón desactivado).
+ * `detalle`: "cargando" | "listo" | "fallo"; `precarga`: { archivos, fallo } o null; `separado`: ver `partesReenvio`.
+ * → "detalle" (varios destinos, sin detalle o con imágenes y PDF) | "compartir" | "respaldo" | "esperar" (botón desactivado).
  */
-export function accionReenviar({ destinos, detalle, precarga }) {
+export function accionReenviar({ destinos, detalle, precarga, separado = false }) {
   if (destinos !== 1 || detalle === "fallo") return "detalle";
   if (detalle !== "listo") return "esperar";
+  if (separado) return "detalle"; // imágenes y PDF van en dos hojas: los dos botones están en el detalle
   if (precarga?.archivos) return "compartir";
   return precarga?.fallo ? "respaldo" : "esperar";
 }
@@ -341,6 +342,24 @@ export function archivosAReenviar(lista, incluidos = new Set()) {
     const nombre = a.nombre ?? a.name ?? "";
     return clasificarArchivo({ nombre, mime: a.mime ?? a.type ?? "" }) !== "html" || incluidos.has(nombre);
   });
+}
+
+/**
+ * Las dos partes de un reenvío: las imágenes, que solas llegan a WhatsApp como fotos, y lo demás (PDF, HTML…).
+ * `separado`: hay de las dos, así que van en dos hojas de compartir (juntas, WhatsApp manda todo como archivo).
+ */
+export function partesReenvio(lista, incluidos) {
+  const esImagen = (a) => clasificarArchivo({ nombre: a.nombre ?? a.name ?? "", mime: a.mime ?? a.type ?? "" }) === "imagen";
+  const elegidos = archivosAReenviar(lista, incluidos);
+  const imagenes = elegidos.filter(esImagen);
+  const documentos = elegidos.filter((a) => !esImagen(a));
+  return { imagenes, documentos, separado: imagenes.length > 0 && documentos.length > 0 };
+}
+
+/** El botón de la parte que no son imágenes. */
+export function etiquetaDocumentos(documentos) {
+  const hayPdf = (documentos ?? []).some((a) => clasificarArchivo({ nombre: a.nombre ?? a.name ?? "", mime: a.mime ?? a.type ?? "" }) === "pdf");
+  return hayPdf ? "Reenviar PDF" : "Reenviar archivos";
 }
 
 /**

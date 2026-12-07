@@ -5,12 +5,13 @@ import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { obtener } from "./sesion.js";
 import {
   SIN_DESTINO, TEXTO_FALTA_MARCA, accionReenviar, enlaceSeguro, mismoPie, nombreTipo, partirKpi, precargaTras,
-  cambioTrasReenvio, pieConLinkVanessa, progresoDetalle, resumenArchivos, textoConfirmacion, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
+  cambioTrasReenvio, etiquetaDocumentos, partesReenvio, pieConLinkVanessa, progresoDetalle, resumenArchivos, textoConfirmacion, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { etiquetaCambio } from "./lista.js";
 import {
   precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto, copiarTextoDiferido, envioEnCurso, guardarMarcaPendiente, marcaPendiente,
+  guardarImagenes, marcarReenviado, partesEnviadas,
 } from "./reenviar.js";
 
 const ESPERA_PIE_MS = 1000;
@@ -23,6 +24,8 @@ const TRAZOS = {
   abrir: ["M14 4h6v6", "M20 4l-9 9", "M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"],
   documento: ["M7 3h7l5 5v13H7z", "M14 3v5h5"],
   check: ["M5 12.5l4.5 4.5L19 7.5"],
+  imagen: ["M5 5h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M4 16l4.5-4.5 4 4 2.5-2.5L20 18", "M15.5 9.5h.01"],
+  guardar: ["M12 4v11", "M7 10l5 5 5-5", "M5 20h14"],
 };
 
 /**
@@ -263,6 +266,11 @@ export function vistaDetalle({ id, soloLectura = false }) {
       imagenes.length ? h("div", { class: "tira-imagenes" }, imagenes.map((a) =>
         h("button", { class: "boton-imagen", type: "button", "aria-label": `Abrir ${a.nombre}`, onclick: () => abrir(a.url) },
           h("img", { src: a.url, alt: "", loading: "lazy" })))) : null,
+      // Respaldo para WhatsApp: con las imágenes en Fotos se mandan desde su galería.
+      imagenes.length ? h("button", {
+        class: "boton-chico boton-guardar-fotos", type: "button",
+        onclick: () => guardarImagenes(card, precarga?.archivos ?? null),
+      }, icono(TRAZOS.guardar, 16), "Guardar imágenes en Fotos") : null,
       filas.map(filaArchivo));
   }
 
@@ -286,7 +294,10 @@ export function vistaDetalle({ id, soloLectura = false }) {
   function casillaIncluir(nombre) {
     const caja = h("input", {
       type: "checkbox", checked: incluir.has(nombre),
-      onchange: () => { if (caja.checked) incluir.add(nombre); else incluir.delete(nombre); },
+      onchange: () => {
+        if (caja.checked) incluir.add(nombre); else incluir.delete(nombre);
+        pintarDestinos(); // con el HTML elegido, una tarjeta de imágenes pasa a dos botones
+      },
     });
     return h("label", { class: "incluir-html" }, caja, "Incluir al reenviar");
   }
@@ -404,8 +415,10 @@ export function vistaDetalle({ id, soloLectura = false }) {
     const oculto = card.estado === "aviso" || !card.destinos.length;
     const progreso = progresoDetalle(card);
     const filas = card.destinos.map((d) => [d.destino, d.marcado_en && textoFechaHora(d.marcado_en),
-      marcaPendiente(card.id, d.destino), envioEnCurso(card.id, d.destino)]);
-    const clave = JSON.stringify([oculto, progreso, filas, confirmando, [...marcando], accionDestino()]);
+      marcaPendiente(card.id, d.destino), envioEnCurso(card.id, d.destino), [...partesEnviadas(card.id, d.destino, card.version_archivos)]]);
+    const partes = partesReenvio(card.lista_archivos, incluir);
+    const clave = JSON.stringify([oculto, progreso, filas, confirmando, [...marcando], accionDestino(),
+      partes.separado, partes.imagenes.length, etiquetaDocumentos(partes.documentos)]);
     repintar(destinos, clave, () => {
       destinos.hidden = oculto;
       if (oculto) return destinos.replaceChildren();
@@ -438,6 +451,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
       return h("div", { class: "fila-destino hecho" }, h("span", { class: "destino-nombre" }, textos.nombre), boton);
     }
     if (marcaPendiente(card.id, d.destino)) return filaFaltaMarca(d, ocupado);
+    const partes = partesReenvio(card.lista_archivos, incluir);
+    if (partes.separado) return filaPartes(d, ocupado, partes);
     const preparando = !soloLectura && accionDestino() === "esperar";
     const boton = h("button", {
       class: "boton boton-destino", type: "button", disabled: soloLectura || preparando || ocupado,
@@ -446,6 +461,37 @@ export function vistaDetalle({ id, soloLectura = false }) {
     h("span", {}, preparando ? "Preparando archivos…" : d.destino === SIN_DESTINO ? "Reenviar" : `Reenviar a ${d.destino}`));
     if (soloLectura) boton.title = SOLO_LECTURA;
     return h("div", { class: "fila-destino" }, boton);
+  }
+
+  /**
+   * Imágenes y PDF van en dos hojas de compartir: juntas, WhatsApp manda las imágenes como archivo y no como foto.
+   * El destino se marca solo cuando ya salieron las dos; con una, "Marcar como reenviado" lo cierra a mano.
+   */
+  function filaPartes(d, ocupado, partes) {
+    const preparando = !soloLectura && accionDestino() === "esperar";
+    const hechas = partesEnviadas(card.id, d.destino, card.version_archivos);
+    const boton = (parte, trazos, texto, hecho) => {
+      const b = h("button", {
+        class: `boton boton-destino${hechas.has(parte) ? " boton-claro" : ""}`, type: "button",
+        disabled: soloLectura || preparando || ocupado, onclick: () => tocarReenviar(d.destino, parte),
+      }, icono(hechas.has(parte) ? TRAZOS.check : trazos, 18), h("span", {}, preparando ? "Preparando archivos…" : hechas.has(parte) ? hecho : texto));
+      if (soloLectura) b.title = SOLO_LECTURA;
+      return b;
+    };
+    const n = partes.imagenes.length;
+    return h("div", { class: "fila-destino fila-partes" },
+      d.destino === SIN_DESTINO ? null : h("span", { class: "destino-nombre" }, d.destino),
+      h("div", { class: "partes-botones" },
+        boton("imagenes", TRAZOS.imagen, n === 1 ? "Reenviar imagen" : `Reenviar imágenes (${n})`, "Imágenes enviadas"),
+        boton("documentos", TRAZOS.reenviar, etiquetaDocumentos(partes.documentos), "PDF enviado")),
+      hechas.size ? h("button", {
+        class: "boton-chico", type: "button", disabled: soloLectura || ocupado, onclick: () => marcarAMano(d.destino),
+      }, icono(TRAZOS.check, 16), "Marcar como reenviado") : null);
+  }
+
+  function marcarAMano(destino) {
+    if (soloLectura || marcando.has(destino)) return;
+    envioOcupado(marcando, destino, () => marcarReenviado(card, destino), () => { if (vivo) pintarDestinos(); });
   }
 
   /** Ya se compartió y falta guardar la marca: el botón solo hace el PATCH, sin abrir otra hoja. */
@@ -466,13 +512,14 @@ export function vistaDetalle({ id, soloLectura = false }) {
   /** "compartir" | "respaldo" | "esperar": la misma máquina de estados que el panel navy, destino por destino. */
   const accionDestino = () => accionReenviar({ destinos: 1, detalle: "listo", precarga });
 
-  function tocarReenviar(destino) {
+  /** `parte`: "imagenes" | "documentos" en una tarjeta de dos botones; sin ella, todo en una hoja. */
+  function tocarReenviar(destino, parte = null) {
     if (soloLectura || !card) return;
     const conPie = { ...card, pie: areaPie.value, incluir };
     const accion = accionDestino();
     // Dentro del toque y sin esperar nada: Safari solo abre la hoja de compartir así.
-    envioOcupado(marcando, destino, () => (accion === "compartir" ? reenviar(conPie, destino, precarga.archivos)
-      : accion === "respaldo" ? respaldo(conPie, destino) : null), () => { if (vivo) pintarDestinos(); });
+    envioOcupado(marcando, destino, () => (accion === "compartir" ? reenviar(conPie, destino, precarga.archivos, parte)
+      : accion === "respaldo" ? respaldo(conPie, destino, null, parte) : null), () => { if (vivo) pintarDestinos(); });
     pie?.ahora(); // el pie editado también se guarda, ya con la hoja abierta
   }
 

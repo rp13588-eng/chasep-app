@@ -161,3 +161,39 @@ test("textosFilaAvisos: si la petición falló nunca dice «Sin avisos» (sería
   // Solo una respuesta vacía de verdad dice «Sin avisos».
   assert.deepEqual(textosFilaAvisos({ n: 0, hayMas: false, ultimo: null }, false), { titulo: "Avisos para mí · 0", ultimo: "Sin avisos" });
 });
+
+// Fotos en WhatsApp (7-dic-2026)
+import { partesReenvio, etiquetaDocumentos } from "../../app/js/logica.js";
+
+const png = (nombre) => ({ nombre, mime: "image/png" });
+const pdfCorte = { nombre: "Corte.pdf", mime: "application/pdf" };
+const htmlDash = { nombre: "dash.html", mime: "text/html" };
+
+test("partesReenvio: imágenes por un lado y lo demás por otro, en el orden de la tarjeta", () => {
+  const p = partesReenvio([png("01.png"), pdfCorte, png("02.png"), htmlDash], new Set(["dash.html"]));
+  assert.deepEqual(p.imagenes.map((a) => a.nombre), ["01.png", "02.png"]);
+  assert.deepEqual(p.documentos.map((a) => a.nombre), ["Corte.pdf", "dash.html"]);
+  assert.equal(p.separado, true);
+});
+
+test("partesReenvio: solo se separa si hay de las dos; el HTML sin elegir no cuenta; sirve con File", () => {
+  assert.equal(partesReenvio([png("01.png"), png("02.png")]).separado, false);
+  assert.equal(partesReenvio([pdfCorte]).separado, false);
+  assert.equal(partesReenvio([png("01.png"), htmlDash]).separado, false);
+  assert.equal(partesReenvio([png("01.png"), htmlDash], new Set(["dash.html"])).separado, true);
+  assert.equal(partesReenvio(undefined).separado, false);
+  const f = partesReenvio([new File(["x"], "a.png", { type: "image/png" }), new File(["x"], "b.pdf", { type: "application/pdf" })]);
+  assert.deepEqual([f.imagenes.length, f.documentos.length], [1, 1]);
+});
+
+test("etiquetaDocumentos: «Reenviar PDF» si hay un PDF; si no, «Reenviar archivos»", () => {
+  assert.equal(etiquetaDocumentos([pdfCorte, htmlDash]), "Reenviar PDF");
+  assert.equal(etiquetaDocumentos([htmlDash]), "Reenviar archivos");
+});
+
+test("accionReenviar: una tarjeta con imágenes y PDF se reenvía desde el detalle, con sus dos botones", () => {
+  const precarga = { archivos: [archivo], fallo: false };
+  assert.equal(accionReenviar({ destinos: 1, detalle: "listo", precarga, separado: true }), "detalle");
+  assert.equal(accionReenviar({ destinos: 1, detalle: "listo", precarga, separado: false }), "compartir");
+  assert.equal(accionReenviar({ destinos: 1, detalle: "cargando", precarga: null, separado: false }), "esperar");
+});

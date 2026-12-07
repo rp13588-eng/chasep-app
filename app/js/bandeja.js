@@ -6,7 +6,7 @@ import { analizar, ir, irABuscar } from "./rutas.js";
 import { obtener } from "./sesion.js";
 import {
   diaCDMX, mensajeFiltro, resumenArchivos, textoFecha, tarjetaPanel, textoEncabezado, pieTarjeta, textoDestinos, nombreTipo,
-  partirKpi, textosFilaAvisos, limiteRecarga, precargaTras, accionReenviar, controlPintado, panelYaMarcado, textoErrorCarga,
+  partirKpi, textosFilaAvisos, limiteRecarga, precargaTras, accionReenviar, partesReenvio, controlPintado, panelYaMarcado, textoErrorCarga,
   TEXTO_FALTA_MARCA, cambioTrasReenvio,
 } from "./logica.js";
 import { h, icono } from "./ui.js";
@@ -176,6 +176,8 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     return accionReenviar({
       destinos: c.destinos.length,
       detalle: !mismo ? "cargando" : detallePanel.fallo ? "fallo" : "listo",
+      // Con imágenes y PDF se reenvía desde el detalle, con sus dos botones.
+      separado: mismo && !detallePanel.fallo && partesReenvio(detallePanel.lista_archivos).separado,
       // Solo si son los archivos del detalle que se ve (tras un 409 el detalle es otro y la precarga aún es la vieja).
       precarga: mismo && archivosPanel?.id === c.id && archivosPanel.clave === claveArchivos(detallePanel) ? archivosPanel : null,
     });

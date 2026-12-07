@@ -3,16 +3,84 @@
 // La app no envía nada: el usuario elige el chat en la hoja. Nunca links wa.me.
 import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { obtener } from "./sesion.js";
-import { archivosAReenviar, clasificarErrorCompartir, SIN_DESTINO, textoRespaldo } from "./logica.js";
+import { archivosAReenviar, clasificarArchivo, clasificarErrorCompartir, partesReenvio, SIN_DESTINO, textoRespaldo } from "./logica.js";
 import { h, aviso } from "./ui.js";
 
 const MAX_EN_MEMORIA = 4; // tarjetas con archivos en memoria (el panel navy, el detalle abierto y las últimas vistas)
 const memoria = new Map(); // id de tarjeta → { clave, promesa, archivos }, de la usada hace más tiempo a la última
 
+// --- Imágenes como JPEG (Ajustes): por si WhatsApp no toma un PNG como foto. Se guarda en este equipo. ---
+
+const CLAVE_JPEG = "chasep.imagenes-jpeg";
+const CALIDAD_JPEG = 0.92;
+const MAX_LADO = 4096; // WhatsApp no guarda más que eso ni en HD
+const MAX_PIXELES = 16_000_000; // el lienzo de iOS llega a 16.7 millones de pixeles
+const jpegDe = new WeakMap(); // File original → su copia en JPEG, lista desde la precarga (en el toque no se espera)
+
+export function imagenesJpeg() {
+  try { return globalThis.localStorage?.getItem(CLAVE_JPEG) === "1"; } catch { return false; }
+}
+
+export function ponerImagenesJpeg(si) {
+  try {
+    if (si) globalThis.localStorage.setItem(CLAVE_JPEG, "1");
+    else globalThis.localStorage.removeItem(CLAVE_JPEG);
+  } catch { /* sin almacenamiento: se queda en PNG */ }
+}
+
+/** Cuánto se reduce una imagen para caber en el lienzo: 1 si ya cabe (lado ≤ 4096 y ≤ 16 millones de pixeles). */
+export function escalaJpeg(ancho, alto) {
+  return Math.min(1, MAX_LADO / Math.max(ancho, alto), Math.sqrt(MAX_PIXELES / (ancho * alto)));
+}
+
+/** La copia en JPEG de una imagen (fondo blanco), o null si no se pudo: entonces sale la original. */
+async function aJpeg(archivo) {
+  const mapa = await createImageBitmap(archivo);
+  try {
+    if (!mapa.width || !mapa.height) return null;
+    // Una imagen mayor que el lienzo se reduce (misma proporción) en vez de quedarse en PNG.
+    const escala = escalaJpeg(mapa.width, mapa.height);
+    const width = Math.max(1, Math.round(mapa.width * escala));
+    const height = Math.max(1, Math.round(mapa.height * escala));
+    const lienzo = globalThis.OffscreenCanvas
+      ? new OffscreenCanvas(width, height)
+      : Object.assign(document.createElement("canvas"), { width, height });
+    const ctx = lienzo.getContext("2d");
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, width, height);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(mapa, 0, 0, width, height);
+    const blob = lienzo.convertToBlob
+      ? await lienzo.convertToBlob({ type: "image/jpeg", quality: CALIDAD_JPEG })
+      : await new Promise((listo) => lienzo.toBlob(listo, "image/jpeg", CALIDAD_JPEG));
+    if (blob?.type !== "image/jpeg") return null;
+    return new File([blob], `${archivo.name.replace(/\.[^.]+$/, "")}.jpg`, { type: "image/jpeg" });
+  } finally {
+    mapa.close?.();
+  }
+}
+
+async function prepararJpeg(archivos) {
+  await Promise.all(archivos.map(async (f) => {
+    if (clasificarArchivo({ nombre: f.name, mime: f.type }) !== "imagen" || f.type === "image/jpeg") return;
+    try {
+      const copia = await aJpeg(f);
+      if (copia) jpegDe.set(f, copia);
+    } catch { /* sale en su formato original */ }
+  }));
+  return archivos;
+}
+
+/** Lo que de verdad se comparte: la copia en JPEG si existe y la opción sigue encendida. */
+const paraCompartir = (archivos) => (imagenesJpeg() ? archivos.map((f) => jpegDe.get(f) ?? f) : archivos);
+
+/** Identifica una precarga: los mismos archivos y la misma opción de JPEG. */
+const claveDe = (lista) => `${lista.map((a) => a.url).join("\n")}${imagenesJpeg() ? "\njpeg" : ""}`;
+
 /** Descarga los archivos de una DetalleCard como `File` y los guarda en memoria por id de tarjeta. */
 export function precargar(card) {
   const lista = card.lista_archivos ?? [];
-  const clave = lista.map((a) => a.url).join("\n");
+  const clave = claveDe(lista);
   const previa = memoria.get(card.id);
   memoria.delete(card.id); // usarla la pasa al final: sale la que se usó hace más tiempo
   if (previa?.clave === clave) {
@@ -24,7 +92,7 @@ export function precargar(card) {
     const r = await fetch(a.url);
     if (!r.ok) throw new Error(`No se pudo descargar ${a.nombre} (${r.status})`);
     return new File([await r.blob()], a.nombre, { type: a.mime });
-  }));
+  })).then((archivos) => (imagenesJpeg() ? prepararJpeg(archivos) : archivos));
   memoria.set(card.id, entrada);
   while (memoria.size > MAX_EN_MEMORIA) memoria.delete(memoria.keys().next().value);
   entrada.promesa.then(
@@ -113,17 +181,26 @@ function cambiarEnvio(envio, enCurso) {
   globalThis.dispatchEvent(new Event("chasep:envio"));
 }
 
+/** Los archivos de una parte ("imagenes" | "documentos"); sin parte, todo lo que se reenvía. */
+function archivosDeParte(lista, incluidos, parte) {
+  if (!parte) return archivosAReenviar(lista, incluidos);
+  const partes = partesReenvio(lista, incluidos);
+  return parte === "imagenes" ? partes.imagenes : partes.documentos;
+}
+
 /**
  * Se llama dentro del toque, con los archivos de `precargar` ya listos. Un doble toque se ignora, y también un
  * envío ya compartido cuya marca falta guardar (se guarda con `guardarMarcaPendiente`, sin otra hoja).
+ * `parte`: "imagenes" | "documentos" cuando la tarjeta va en dos hojas (`partesReenvio`); el pie se copia con
+ * los documentos, y el destino se marca cuando ya salieron las dos partes.
  */
-export function reenviar(card, destino, archivos) {
+export function reenviar(card, destino, archivos, parte = null) {
   const envio = claveEnvio(card.id, destino);
   if (compartiendo || marcandoEnvio.has(envio) || marcaPendiente(card.id, destino)) return null;
-  const copia = copiarTexto(card.pie); // no se espera
-  const elegidos = archivosAReenviar(archivos, card.incluir);
+  const copia = parte === "imagenes" ? null : copiarTexto(card.pie); // no se espera
+  const elegidos = paraCompartir(archivosDeParte(archivos, card.incluir, parte));
   const datos = elegidos.length ? { files: elegidos } : { text: card.pie };
-  if (!navigator.canShare?.(datos)) return respaldo(card, destino, copia);
+  if (!navigator.canShare?.(datos)) return respaldo(card, destino, copia, parte);
   const guarda = abrirGuarda();
   const otraViva = hojasVivas > 0; // una hoja de antes que nunca terminó (su guarda ya se soltó)
   hojasVivas++;
@@ -136,7 +213,8 @@ export function reenviar(card, destino, archivos) {
   return hoja.then(() => {
     hojasVivas--;
     guarda.soltar();
-    return marcarEnviado(card.id, destino, versionDe(card)); // también si terminó tarde: sí se mandó
+    // También si terminó tarde: sí se mandó.
+    return parte ? parteEnviada(card, destino, parte) : marcarEnviado(card.id, destino, versionDe(card));
   }, (e) => {
     hojasVivas--;
     const tarde = compartiendo !== guarda; // la guarda ya se había soltado: no es la hoja del último toque
@@ -144,8 +222,66 @@ export function reenviar(card, destino, archivos) {
     if (clasificarErrorCompartir(e) === "cancelado") return null;
     // La hoja anterior sigue abierta: no se abre otra (tampoco la de respaldo).
     if (otraViva && e?.name === "InvalidStateError") return aviso("Ya hay una hoja de compartir abierta");
-    return tarde ? null : respaldo(card, destino, copia);
+    return tarde ? null : respaldo(card, destino, copia, parte);
   });
+}
+
+// --- Partes enviadas: con imágenes y PDF en dos hojas, se apunta cuál ya salió (y de qué versión de los archivos).
+// Vive en localStorage: iOS puede cerrar la app mientras se está en WhatsApp entre una hoja y la otra.
+
+const CLAVE_PARTES = "chasep.partes-enviadas";
+const MAX_PARTES = 60;
+let partesMemoria = []; // sin almacenamiento, lo apuntado dura lo que la página
+
+function listaPartes() {
+  try {
+    const crudo = globalThis.localStorage?.getItem(CLAVE_PARTES);
+    if (crudo === undefined) return partesMemoria;
+    const lista = JSON.parse(crudo ?? "[]");
+    return Array.isArray(lista) ? lista.filter((p) => typeof p?.id === "string" && typeof p?.destino === "string" && typeof p?.parte === "string") : [];
+  } catch {
+    return partesMemoria;
+  }
+}
+
+function guardarPartes(lista) {
+  partesMemoria = lista.slice(-MAX_PARTES);
+  try {
+    if (partesMemoria.length) globalThis.localStorage.setItem(CLAVE_PARTES, JSON.stringify(partesMemoria));
+    else globalThis.localStorage.removeItem(CLAVE_PARTES);
+  } catch { /* sin almacenamiento */ }
+}
+
+function quitarPartes(id, destino) {
+  const lista = listaPartes();
+  const resto = lista.filter((p) => p.id !== id || p.destino !== destino);
+  if (resto.length !== lista.length) guardarPartes(resto);
+}
+
+/** Las partes ("imagenes", "documentos") de este destino que ya salieron con esta versión de los archivos. */
+export function partesEnviadas(id, destino, version) {
+  const v = versionValida(version) ?? null;
+  return new Set(listaPartes().filter((p) => p.id === id && p.destino === destino && (versionValida(p.version_archivos) ?? null) === v)
+    .map((p) => p.parte));
+}
+
+/** Tras compartir una parte: con las dos ya fuera se marca el destino; si no, se apunta y se dice cuál falta. */
+function parteEnviada(card, destino, parte) {
+  const version = versionDe(card);
+  const hechas = partesEnviadas(card.id, destino, version).add(parte);
+  if (hechas.has("imagenes") && hechas.has("documentos")) return marcarEnviado(card.id, destino, version);
+  // Lo apuntado de otra versión ya no vale: se reemplaza.
+  const otras = listaPartes().filter((p) => p.id !== card.id || p.destino !== destino);
+  guardarPartes([...otras, version === undefined ? { id: card.id, destino, parte } : { id: card.id, destino, parte, version_archivos: version }]);
+  globalThis.dispatchEvent(new Event("chasep:envio"));
+  aviso(parte === "imagenes" ? "Imágenes compartidas. Falta el PDF." : "PDF compartido. Faltan las imágenes.");
+  return null;
+}
+
+/** "Marcar como reenviado" a mano: cierra el destino aunque solo haya salido una parte. */
+export function marcarReenviado(card, destino) {
+  if (marcandoEnvio.has(claveEnvio(card.id, destino)) || marcaPendiente(card.id, destino)) return Promise.resolve(null);
+  return marcarEnviado(card.id, destino, versionDe(card));
 }
 
 /** La versión de archivos de una tarjeta (entero ≥ 1), o `undefined` si no la trae (una copia vieja en caché). */
@@ -196,6 +332,7 @@ async function pedirMarca(id, destino, marcado, version) {
   try {
     const detalle = await pedir(`/cards/${encodeURIComponent(id)}`, { metodo: "PATCH", cuerpo });
     quitarPendiente(id, destino);
+    quitarPartes(id, destino); // marcado o desmarcado: lo apuntado de las dos hojas ya no hace falta
     globalThis.dispatchEvent(new CustomEvent("chasep:tarjeta", { detail: detalle }));
     return { detalle };
   } catch (error) {
@@ -260,6 +397,7 @@ export function marcaPendiente(id, destino) {
 
 /** Tras compartir: queda pendiente desde antes del PATCH (si la página se cierra a medias, igual se reintenta). */
 function marcarEnviado(id, destino, version) {
+  quitarPartes(id, destino);
   if (!marcaPendiente(id, destino)) {
     guardarPendientes([...listaPendientes(), version === undefined ? { id, destino } : { id, destino, version_archivos: version }]);
   }
@@ -324,14 +462,16 @@ let hojaAbierta = null; // { id, destino, quitar } de la hoja de respaldo que se
  * Con la hoja de esa tarjeta y destino abierta, otro toque no vuelve a descargar: devuelve null.
  * Si no, resuelve cuando ya se pidieron las descargas y la hoja dice si el pie quedó copiado.
  */
-export function respaldo(card, destino, copia = null) {
+export function respaldo(card, destino, copia = null, parte = null) {
   if (hojaAbierta?.id === card.id && hojaAbierta.destino === destino) return null;
   const lista = card.lista_archivos ?? [];
-  const copiado = copia ? copia.then((ok) => ok || copiarTexto(card.pie)) : copiarTexto(card.pie);
+  // Con las imágenes no va el pie (va con el PDF): ni se copia ni se dice que quedó copiado.
+  const copiado = parte === "imagenes" ? Promise.resolve(null)
+    : copia ? copia.then((ok) => ok || copiarTexto(card.pie)) : copiarTexto(card.pie);
   // Solo los archivos precargados de estos mismos archivos (misma clave); si no, se bajan de nuevo.
   const previa = memoria.get(card.id);
-  const listos = previa?.clave === lista.map((a) => a.url).join("\n") ? previa.archivos : undefined;
-  const elegidos = new Set(archivosAReenviar(lista, card.incluir));
+  const listos = previa?.clave === claveDe(lista) ? previa.archivos : undefined;
+  const elegidos = new Set(archivosDeParte(lista, card.incluir, parte));
   const descargas = lista.flatMap((a, i) => (elegidos.has(a) ? [descargar(a, listos?.[i])] : []));
   const texto = mostrarHoja(card, destino, descargas.length);
   const avisado = copiado.then((ok) => { texto.textContent = textoRespaldo(descargas.length, ok); });
@@ -394,4 +534,45 @@ function mostrarHoja(card, destino, n) {
   document.body.append(hoja);
   hojaAbierta = { id: card.id, destino, quitar };
   return texto;
+}
+
+// --- Guardar imágenes en Fotos: una app web no puede escribir en Fotos. Se abre la hoja de compartir solo con las
+// imágenes (ahí está "Guardar N imágenes") y, si no hay hoja o falla, una galería para guardarlas una por una.
+
+let galeriaAbierta = null; // quitar() de la galería que se ve
+
+/** Dentro del toque. `archivos`: los precargados (o null: va directo a la galería). No marca nada ni copia el pie. */
+export function guardarImagenes(card, archivos) {
+  const { imagenes } = partesReenvio(archivos ?? []);
+  const datos = { files: paraCompartir(imagenes) };
+  if (!imagenes.length || compartiendo || !navigator.canShare?.(datos)) return Promise.resolve(mostrarGaleria(card));
+  const guarda = abrirGuarda();
+  let hoja;
+  try {
+    hoja = navigator.share(datos);
+  } catch (e) {
+    hoja = Promise.reject(e);
+  }
+  return hoja.then(() => guarda.soltar(), (e) => {
+    guarda.soltar();
+    if (clasificarErrorCompartir(e) !== "cancelado") mostrarGaleria(card);
+  });
+}
+
+function mostrarGaleria(card) {
+  galeriaAbierta?.();
+  const { imagenes } = partesReenvio(card.lista_archivos ?? []);
+  const quitar = () => {
+    galeria.remove();
+    globalThis.removeEventListener("hashchange", quitar);
+    if (galeriaAbierta === quitar) galeriaAbierta = null;
+  };
+  const galeria = h("div", { class: "hoja-galeria", role: "dialog", "aria-label": "Guardar imágenes en Fotos" },
+    h("div", { class: "galeria-arriba" },
+      h("p", { class: "hoja-texto" }, "Mantén presionada cada imagen y elige «Guardar en Fotos»."),
+      h("button", { class: "boton boton-claro", type: "button", onclick: quitar }, "Cerrar")),
+    imagenes.map((a) => h("img", { class: "galeria-imagen", src: a.url, alt: a.nombre })));
+  globalThis.addEventListener("hashchange", quitar);
+  document.body.append(galeria);
+  galeriaAbierta = quitar;
 }

@@ -353,6 +353,28 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
   display: flex; align-items: center; justify-content: center; gap: 8px; line-height: 1.25; overflow-wrap: anywhere;
 }
 .boton-destino svg { flex-shrink: 0; }
+/* Imágenes y PDF en dos hojas: dos botones por destino */
+.fila-partes { flex-direction: column; align-items: stretch; gap: 8px; }
+.partes-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.partes-botones .boton-destino { flex: 1 1 140px; }
+.fila-partes > .boton-chico { align-self: flex-start; }
+.boton-guardar-fotos { align-self: flex-start; }
+/* Galería para guardar en Fotos a mano: cada imagen completa, con su menú del sistema */
+.hoja-galeria {
+  position: fixed; inset: 0; z-index: 30; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 24px);
+  display: flex; flex-direction: column; gap: 12px; background: var(--fondo);
+}
+.galeria-arriba {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 12px; padding: 12px;
+  border-radius: var(--radio); background: var(--panel); box-shadow: 0 6px 18px rgba(14, 35, 80, 0.12);
+}
+.galeria-arriba .hoja-texto { flex: 1; }
+.galeria-arriba .boton { flex-shrink: 0; }
+.galeria-imagen {
+  display: block; width: 100%; max-width: 720px; height: auto; margin: 0 auto; border-radius: 12px; background: var(--panel);
+  -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto;
+}
 .destino-nombre { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--navy); overflow-wrap: anywhere; }
 .boton-marca {
   flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 12px;

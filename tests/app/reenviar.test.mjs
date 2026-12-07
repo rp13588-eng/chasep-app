@@ -696,3 +696,182 @@ test("dashboards: el respaldo descarga solo lo que se reenvía", async (t) => {
     "No se abrió el menú Compartir: se descarga el archivo y el pie queda copiado.");
   cerrarHojas();
 });
+
+// Fotos en WhatsApp (7-dic-2026): las imágenes se comparten aparte del PDF; juntas, WhatsApp las manda como archivo.
+const conImagenes = {
+  ...card, id: "c-fotos", version_archivos: 2,
+  lista_archivos: [
+    { nombre: "01 Global.png", mime: "image/png", bytes: 5, url: "http://localhost:8787/f/tok-1" },
+    { nombre: "02 NORTE.png", mime: "image/png", bytes: 5, url: "http://localhost:8787/f/tok-2" },
+    { nombre: "Corte.pdf", mime: "application/pdf", bytes: 5, url: "http://localhost:8787/f/tok-3" },
+  ],
+};
+const archivosFotos = () => [
+  new File(["1"], "01 Global.png", { type: "image/png" }),
+  new File(["2"], "02 NORTE.png", { type: "image/png" }),
+  new File(["3"], "Corte.pdf", { type: "application/pdf" }),
+];
+
+test("fotos: «Reenviar imágenes» comparte solo las imágenes, en su orden y con su tipo, sin tocar el portapapeles ni marcar", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar, partesEnviadas } = await import("../../app/js/reenviar.js");
+  const archivos = archivosFotos();
+  await reenviar(conImagenes, "Grupo Norte", archivos, "imagenes");
+  const datos = llamadas.find((l) => l[0] === "share")[1];
+  assert.deepEqual(datos.files.map((f) => [f.name, f.type]), [["01 Global.png", "image/png"], ["02 NORTE.png", "image/png"]]);
+  assert.equal(llamadas.filter((l) => l[0] === "copiar").length, 0, "el pie va con el PDF");
+  assert.equal(marcasPedidas(), 0, "falta el PDF: el destino no se marca");
+  assert.deepEqual([...partesEnviadas("c-fotos", "Grupo Norte", 2)], ["imagenes"]);
+  assert.equal(ultimoAviso(), "Imágenes compartidas. Falta el PDF.");
+});
+
+test("fotos: «Reenviar PDF» comparte lo demás con el pie copiado y, con las dos partes, marca el destino", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar, partesEnviadas } = await import("../../app/js/reenviar.js");
+  const archivos = archivosFotos();
+  await reenviar(conImagenes, "Grupo Norte", archivos, "documentos");
+  const datos = llamadas.find((l) => l[0] === "share")[1];
+  assert.deepEqual(datos.files, [archivos[2]]);
+  assert.deepEqual(llamadas.find((l) => l[0] === "copiar"), ["copiar", "Pie del corte"]);
+  const patch = peticiones.find((p) => p.metodo === "PATCH");
+  assert.deepEqual(patch.cuerpo, { destino: { nombre: "Grupo Norte", marcado: true }, version_archivos: 2 });
+  assert.deepEqual([...partesEnviadas("c-fotos", "Grupo Norte", 2)], [], "ya marcado: no queda nada apuntado");
+});
+
+test("fotos: las partes de otra versión de los archivos no cuentan", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar, partesEnviadas } = await import("../../app/js/reenviar.js");
+  const tarjeta = { ...conImagenes, id: "c-fotos-v" };
+  await reenviar(tarjeta, "Grupo Norte", archivosFotos(), "imagenes");
+  assert.deepEqual([...partesEnviadas("c-fotos-v", "Grupo Norte", 3)], []);
+  await reenviar({ ...tarjeta, version_archivos: 3 }, "Grupo Norte", archivosFotos(), "documentos");
+  assert.equal(marcasPedidas(), 0, "las imágenes que salieron eran de la versión anterior");
+  assert.deepEqual([...partesEnviadas("c-fotos-v", "Grupo Norte", 3)], ["documentos"]);
+});
+
+test("fotos: «Marcar como reenviado» cierra el destino con una sola parte enviada", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar, marcarReenviado, partesEnviadas } = await import("../../app/js/reenviar.js");
+  const tarjeta = { ...conImagenes, id: "c-fotos-m" };
+  await reenviar(tarjeta, "Grupo Norte", archivosFotos(), "imagenes");
+  await marcarReenviado(tarjeta, "Grupo Norte");
+  assert.equal(marcasPedidas(), 1);
+  assert.deepEqual([...partesEnviadas("c-fotos-m", "Grupo Norte", 2)], []);
+});
+
+test("fotos: sin parte (una tarjeta de solo imágenes o solo PDF) todo sigue como antes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  const soloFotos = { ...conImagenes, id: "c-solo-fotos", lista_archivos: conImagenes.lista_archivos.slice(0, 2) };
+  const archivos = archivosFotos().slice(0, 2);
+  await reenviar(soloFotos, "Grupo Norte", archivos);
+  assert.deepEqual(llamadas.find((l) => l[0] === "share")[1], { files: archivos });
+  assert.equal(marcasPedidas(), 1);
+});
+
+test("fotos: el respaldo de una parte descarga solo esa parte", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar({ puede: false });
+  const { reenviar } = await import("../../app/js/reenviar.js");
+  await reenviar({ ...conImagenes, id: "c-fotos-r" }, "Grupo Norte", [], "imagenes");
+  assert.deepEqual(descargados().sort(), ["01 Global.png", "02 NORTE.png"]);
+  assert.equal(llamadas.filter((l) => l[0] === "copiar").length, 0);
+  assert.equal(textoDe(buscar(hojas()[0], "hoja-texto")), "No se abrió el menú Compartir: se descargan los 2 archivos.");
+  cerrarHojas();
+});
+
+test("fotos: con «Imágenes como JPEG» la precarga las convierte y se comparten como .jpg; el PDF no cambia", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar, precargar, ponerImagenesJpeg, imagenesJpeg } = await import("../../app/js/reenviar.js");
+  globalThis.createImageBitmap = async () => ({ width: 100, height: 50, close() {} });
+  globalThis.OffscreenCanvas = class {
+    constructor(w, h) { this.width = w; this.height = h; }
+    getContext() { return { fillRect() {}, drawImage() {} }; }
+    async convertToBlob({ type }) { return new Blob(["jpeg"], { type }); }
+  };
+  ponerImagenesJpeg(true);
+  assert.equal(imagenesJpeg(), true);
+  try {
+    const tarjeta = { ...conImagenes, id: "c-jpeg" };
+    const archivos = await precargar(tarjeta);
+    await reenviar(tarjeta, "Grupo Norte", archivos, "imagenes");
+    const fotos = llamadas.find((l) => l[0] === "share")[1].files;
+    assert.deepEqual(fotos.map((f) => [f.name, f.type]), [["01 Global.jpg", "image/jpeg"], ["02 NORTE.jpg", "image/jpeg"]]);
+    preparar();
+    await reenviar(tarjeta, "Grupo Norte", archivos, "documentos");
+    assert.deepEqual(llamadas.find((l) => l[0] === "share")[1].files.map((f) => f.name), ["Corte.pdf"]);
+  } finally {
+    ponerImagenesJpeg(false);
+    delete globalThis.createImageBitmap;
+    delete globalThis.OffscreenCanvas;
+  }
+  assert.equal(imagenesJpeg(), false);
+});
+
+test("fotos: si la conversión a JPEG falla, la imagen sale en PNG", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { reenviar, precargar, ponerImagenesJpeg } = await import("../../app/js/reenviar.js");
+  globalThis.createImageBitmap = async () => { throw new Error("sin memoria"); };
+  ponerImagenesJpeg(true);
+  try {
+    const tarjeta = { ...conImagenes, id: "c-jpeg-falla" };
+    const archivos = await precargar(tarjeta);
+    await reenviar(tarjeta, "Grupo Norte", archivos, "imagenes");
+    assert.deepEqual(llamadas.find((l) => l[0] === "share")[1].files.map((f) => f.type), ["image/png", "image/png"]);
+  } finally {
+    ponerImagenesJpeg(false);
+    delete globalThis.createImageBitmap;
+  }
+});
+
+test("guardar en Fotos: abre la hoja solo con las imágenes y no marca nada", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  preparar();
+  const { guardarImagenes } = await import("../../app/js/reenviar.js");
+  const archivos = archivosFotos();
+  await guardarImagenes({ ...conImagenes, id: "c-guardar" }, archivos);
+  assert.deepEqual(llamadas.find((l) => l[0] === "share")[1], { files: archivos.slice(0, 2) });
+  assert.equal(marcasPedidas(), 0);
+  assert.equal(llamadas.filter((l) => l[0] === "copiar").length, 0);
+  assert.equal(document.body.hijos.filter((n) => n.className === "hoja-galeria").length, 0);
+});
+
+test("guardar en Fotos: sin hoja de compartir (o si falla) muestra cada imagen para guardarla a mano; cancelar no", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const galerias = () => document.body.hijos.filter((n) => n.className === "hoja-galeria");
+  const { guardarImagenes } = await import("../../app/js/reenviar.js");
+  preparar({ puede: false });
+  await guardarImagenes({ ...conImagenes, id: "c-galeria" }, null);
+  assert.equal(galerias().length, 1);
+  const fotos = [];
+  (function juntar(n) { if (n.etiqueta === "img") fotos.push(n.attrs.src ?? n.src); (n.hijos ?? []).forEach(juntar); })(galerias()[0]);
+  assert.deepEqual(fotos, ["http://localhost:8787/f/tok-1", "http://localhost:8787/f/tok-2"]);
+  cerrarHojas();
+  assert.equal(galerias().length, 0, "se cierra al cambiar de pantalla");
+
+  preparar({ compartir: () => Promise.reject(Object.assign(new Error("x"), { name: "NotAllowedError" })) });
+  await guardarImagenes({ ...conImagenes, id: "c-galeria-2" }, archivosFotos());
+  assert.equal(galerias().length, 1);
+  cerrarHojas();
+
+  preparar({ compartir: () => Promise.reject(Object.assign(new Error("x"), { name: "AbortError" })) });
+  await guardarImagenes({ ...conImagenes, id: "c-galeria-3" }, archivosFotos());
+  assert.equal(galerias().length, 0, "cerrar la hoja no abre la galería");
+});
+
+test("fotos: una imagen mayor que el lienzo del iPhone se reduce con su proporción; las que caben no", async () => {
+  const { escalaJpeg } = await import("../../app/js/reenviar.js");
+  assert.equal(escalaJpeg(1200, 900), 1);
+  assert.equal(escalaJpeg(4096, 3000), 1);
+  const e = escalaJpeg(4587, 5557); // "07 HLC GLOBAL" del Budget D: 25.5 megapixeles
+  assert.ok(Math.round(5557 * e) <= 4096 && Math.round(4587 * e) * Math.round(5557 * e) <= 16_000_000);
+  assert.ok(Math.abs(e - 4096 / 5557) < 1e-9, "manda el lado mayor");
+  assert.ok(Math.abs(escalaJpeg(5661, 2747) - 4096 / 5661) < 1e-9);
+});

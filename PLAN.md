@@ -390,6 +390,11 @@ Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con e
   - Decisiones: una llegada es cada `POST /ingest` (tabla `llegadas`); un horario por tipo en la fila `horarios` de `config`; tolerancia de 30 min, que cada horario puede cambiar; cron cada 10 min; no se vigila nada anterior al 6-dic a las 17:05, ni lo anterior al último cambio de cada horario.
   - Ajustes de Alejandro (6-dic): "Vigilar" encendido en los tipos con horario menos Icebreakers (solo deja tarjeta si hay corte nuevo); CHASEP interno y HyCite con 2 h de tolerancia (esperan a que él entre al portal); CHASEP interno no se espera el lunes que cae en día 1 (ese día corre el cierre mensual de HyCite).
   - Sin horario: Radiografía (solo deja tarjeta si hay una nueva), TMR flyer, resumen y ponentes, Bootcamp registrados, Invitaciones, Avisos y Otros.
+- [ ] **6. Imágenes como foto en WhatsApp** (encargo del 7-dic-2026): una tarjeta con imágenes y PDF se reenvía en dos hojas, "Reenviar imágenes" (solo las imágenes, en su orden) y "Reenviar PDF" (PDF y HTML, con el pie copiado); juntas, WhatsApp manda las imágenes como archivo. El destino se marca cuando ya salieron las dos (o con "Marcar como reenviado"). La bandeja manda esas tarjetas al detalle.
+  - Ajustes › Reenviar: "Mandar las imágenes como JPEG" (por equipo; apagado). Las reduce a 4096 px de lado mayor.
+  - "Guardar imágenes en Fotos": una app web no escribe en Fotos; abre la hoja solo con las imágenes y, si no hay hoja, una galería para guardarlas una por una.
+  - Falta que Alejandro confirme en su iPhone que en WhatsApp llegan como foto.
+- [ ] **7. HTML del dashboard junto con el PDF** (encargo del 7-dic-2026): `autocontenido.py`, un cambio en la skill, el HTML marcado por defecto y las tarjetas de la semana. TMR se queda con el botón solo (su página es el Centro de control); Bootcamp lleva una foto fija del avance.
 - [ ] **4. Buscar dentro de los PDF** (martes 8-dic, toca el watcher).
 - [ ] **3. Comparar cortes** (martes 8-dic).
 - [ ] **2. Portada con KPIs del día** (martes 8-dic, al final: requiere cambiar las tareas en Workflow).
