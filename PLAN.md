@@ -27,7 +27,7 @@
 | Paso 2 · Cuenta de Cloudflare | ✅ Terminado el 3-dic-2026 |
 | Fase 1 · App, watcher e importación | ✅ Terminada el 6-dic-2026 (plan en `docs/superpowers/plans/2026-12-03-fase-1.md`). En producción: Worker, watcher en launchd en la Mac mini, app en Cloudflare Pages e importación real (215 tarjetas). Prueba en iPhone y Mac el 5-dic: un PDF nuevo llegó en 102 s. Revisión de secretos de todo el historial: limpia. El desbloqueo automático y los 15 min funcionan en el iPhone (6-dic) |
 | Fase 3 · Texto para las tareas (va antes que la 2) | En curso desde el 6-dic-2026 (plan en `docs/superpowers/plans/2026-12-06-fase-3.md`). El watcher ya lee solo `~/Claude/Reportes/salida`. Los textos para 🖥 Workflow están en `docs/fase-3/`; pasos 16 (HTML) y 17 (HyCite, un PDF) hechos por Workflow el 7-dic. Ya llegaron a la app por el camino nuevo: Budget D (6-dic), CHASEP interno, Icebreakers, TMR ponentes, Bootcamp corte, Smartick y Avisos (7-dic). Faltan por ver: Compras (no llegó el 7-dic), HyCite (10-dic), Budget X (9-dic), TMR (8-dic), Quincena (14-dic), Radiografía y KOF |
-| Fase 2 · Avisos, silencio, 7:00 y Vanessa | Publicada el 6-dic-2026 (ver su sección) |
+| Fase 2 · Avisos, silencio, 6:00 y Vanessa | Publicada el 6-dic-2026 (ver su sección) |
 | Fase 4 · Mejoras (Estado, Logo, Búsqueda en PDF, Comparar, KPIs) | En curso desde el 6-dic-2026 (plan de hoy en `docs/superpowers/plans/2026-12-06-fase-4-estado-logo.md`). Publicado: Logo y Estado (6-dic); imágenes como foto, HTML del dashboard y equipo recordado (7-dic). En producción al 8-dic 00:25: app `038d1e4`, Worker `facb094a`, migración 0008, cron `*/10` (tarjeta "Entrar al portal"). Falta: que Alejandro confirme en WhatsApp real que las imágenes llegan como foto; Búsqueda, Comparar y KPIs (martes 8-dic, con su OK) |
 | Forma de trabajar (7-dic-2026) | Ver su sección. Prueba de punta a punta en entorno de prueba: lista (`scripts/prueba-e2e.py`, pasa). Avisos con la sesión "dashboards": primer aviso mandado el 7-dic. Candados en `.claude/settings.local.json`: activos desde el 7-dic 23:15 (OK de Alejandro); probados con comandos de ejemplo y disparando en vivo |
 
@@ -65,7 +65,7 @@
 - **Bloqueo con Face ID / Touch ID al abrir:** passkey WebAuthn verificada por el Worker; si la Mac no tiene Touch ID, pide su contraseña. **Equipo recordado (decisión de Alejandro, 7-dic-2026; reemplaza la de los 15 min del 5-dic):** un equipo que ya entró abre directo, sin Face ID / Touch ID, ni al abrir ni en Ajustes. Face ID solo para dar de alta un equipo o para volver a entrar si se le cerró la sesión. La sesión no vence sola: se cierra desde Ajustes › Dispositivos ("Sesiones abiertas").
   - Sin sesión válida nadie escribe en la API.
   - Los archivos se sirven por una URL larga imposible de adivinar.
-- **Silencio de 22:00 a 7:00 CDMX:** lo que llegue se junta en un solo aviso a las 7:00. Es el cron de las 13:00 UTC (México no cambia de horario).
+- **Silencio de 22:00 a 6:00 CDMX:** lo que llegue se junta en un solo aviso a las 6:00. Lo manda el disparo del minuto 0 del cron `*/10 * * * *`, en la primera hora después del silencio. El horario se cambia en Ajustes; al inicio era hasta las 7:00 y quedó en 6:00 el 5-dic-2026.
 - **Historial inicial:** últimos 30 días.
 - **Reenviar:** hoja de compartir del sistema con los archivos y el pie copiado al portapapeles.
   - Respaldo: descargar los archivos y copiar el pie.
@@ -80,7 +80,7 @@
    - Check ✓ por destino. Las tarjetas con varios grupos (Bootcamp) muestran "1 de 3" hasta completar.
    - Al terminar el menú Compartir de Reenviar, ese destino se marca ✓ solo. Se puede desmarcar.
    - Botón para alternar entre vista mosaico y vista lista por día (estilo Mail).
-   - Si una tarjeta lleva más de 24 h sin reenviar, se marca en rojo y entra en el aviso de las 7:00.
+   - Si una tarjeta lleva más de 24 h sin reenviar, se marca en rojo y entra en el aviso de las 6:00.
    - Las marcas se guardan en D1, así que son iguales en iPhone y Mac.
 2. **Budget lunes/jueves:** se quita.
    - El tipo Budget acepta **cualquier letra de corte** (D, X, J, L…), porque hay cortes extra (ej. J19).
@@ -206,7 +206,7 @@ Desde la Fase 3 (6-dic-2026), el watcher lee solo una carpeta:
 | `GET /f/:token` (archivo por URL larga) | App | 1 |
 | `POST /subscribe` · `DELETE /subscribe/:id` · `POST /push/prueba` | App con sesión | 2 |
 | `GET` / `POST /q/:token` (página de Vanessa) | Vanessa | 2 |
-| Cron `0 13 * * *` (aviso de las 7:00 CDMX) | — | 2 |
+| Cron `*/10 * * * *` (faltas y recordatorio del portal; el disparo del minuto 0, además, el resumen de las 6:00 CDMX) | — | 2 |
 
 ## Estructura del repo (`~/chasep-app`)
 
@@ -374,8 +374,8 @@ Decisiones de Alejandro (6-dic-2026, antes de pegar nada en Workflow):
 Pendiente:
 - **HyCite, Parte B:** la skill pide captura.py para "Crecimiento HyCite", pero el prompt arma el PDF con un script. Se revisa con la primera corrida.
 
-### Fase 2 · Avisos, silencio, 7:00 y Vanessa
-- **Estado (6-dic-2026):** publicada (Worker y app, migraciones 0004 y 0005, cron cada hora). Avisos activos en iPhone y Mac; el aviso de prueba llegó a los dos. Página de Vanessa probada en producción con `quincena-prueba-2026-12-06` (fuera de la bandeja). La skill ya no crea el Recordatorio (LEEME, paso 15). Falta ver en vivo el resumen de las 7:00 y un aviso por cambio tras reenviar. Plan: `docs/superpowers/plans/2026-12-06-fase-2.md`; decisiones y pendientes menores: `…-fase-2-registro.md`.
+### Fase 2 · Avisos, silencio, 6:00 y Vanessa
+- **Estado (6-dic-2026):** publicada (Worker y app, migraciones 0004 y 0005, cron cada hora). Avisos activos en iPhone y Mac; el aviso de prueba llegó a los dos. Página de Vanessa probada en producción con `quincena-prueba-2026-12-06` (fuera de la bandeja). La skill ya no crea el Recordatorio (LEEME, paso 15). Falta ver en vivo el resumen de las 6:00 y un aviso por cambio tras reenviar. Plan: `docs/superpowers/plans/2026-12-06-fase-2.md`; decisiones y pendientes menores: `…-fase-2-registro.md`.
 - [x] Web Push en iPhone y Mac:
   - llaves VAPID como secretos;
   - `POST /subscribe` por equipo;
@@ -387,7 +387,7 @@ Pendiente:
   - respeta los interruptores por tipo;
   - actualiza el badge.
 - [ ] Una tarjeta que cambia después de reenviarse también avisa con push.
-- [ ] Silencio de 22:00 a 7:00: los avisos se acumulan. El cron de las 13:00 UTC manda un solo aviso que también incluye las tarjetas con más de 24 h sin reenviar.
+- [ ] Silencio de 22:00 a 6:00: los avisos se acumulan. El disparo del minuto 0 del cron, en la primera hora después del silencio, manda un solo aviso que también incluye las tarjetas con más de 24 h sin reenviar.
 - [x] Página de Vanessa `/q/<token>`:
   - única por quincena, de un solo uso, vence a los 7 días;
   - muestra los dashboards y los botones "Está correcto" / "Hay que corregir" (con comentario);
@@ -419,7 +419,7 @@ Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con e
   - [x] Botón: una tarjeta cuyo `link` es `jump://…` muestra "Abrir Jump Desktop" en el detalle (lista cerrada de esquemas; commit `4fbc227`, app publicada el 7-dic 23:57; el Worker no cambió).
   - Link: lo documentado por Jump Desktop es `jump://?host=<IP o nombre>&protocol=rdp|fluid|vnc` (conexiones manuales). No hay forma documentada de abrir por URL una computadora guardada con Jump Desktop Connect. En prueba en el iPhone de Alejandro: A `jump://` (abre la app) y B `jump://?host=<nombre de la Mac mini>.local&protocol=fluid` (directo, solo en la misma red). Tarjetas `prueba-jump-a` y `prueba-jump-b` (sin aviso; se borran al terminar la prueba).
   - Pruebas en su iPhone (7-dic): A "url incorrecto"; C (VNC) abre Jump pero pide usuario y contraseña de la Mac; D "conexión denegada". Ningún link abre la conexión guardada, así que eligió el atajo de iOS ("Sí, con atajo", 8-dic).
-  - [x] Tipo `portal` (commit `038d1e4`, migración `0008_portal.sql`, Worker `facb094a`): una pendiente, no un envío. Su único destino ("Portal Hycite") es el paso por hacer: sin ✓ cuenta como por reenviar (ícono, roja a las 24 h, resumen de las 7:00) y con ✓ queda hecha. Avisa al crearse; el cron recuerda a los 60 min y a las 3 h (`worker/src/portal.ts`).
+  - [x] Tipo `portal` (commit `038d1e4`, migración `0008_portal.sql`, Worker `facb094a`): una pendiente, no un envío. Su único destino ("Portal Hycite") es el paso por hacer: sin ✓ cuenta como por reenviar (ícono, roja a las 24 h, resumen de las 6:00) y con ✓ queda hecha. Avisa al crearse; el cron recuerda a los 60 min y a las 3 h (`worker/src/portal.ts`).
   - [x] Se marca sola cuando llega un `/ingest` de tipo `chasep_interno` (corte semanal o cierre de mes) que no sea importación. HyCite no la cierra (sale del correo y el día 1 puede llegar antes) ni Compras. A mano: "Marcar como hecha".
   - [x] Botón "Entrar al portal": `shortcuts://run-shortcut?name=Entrar%20al%20portal` (`ATAJOS` en `worker/src/dashboards.ts`); el meta no lleva `link`. Un link que no es http ya no agrega la línea del dashboard al pie.
   - Decisión de Alejandro (7-dic, sobre "No llegó Compras"): "quiero ver el aviso y quiero tener mas margen para poderme meter al portal. y que leas las compras. entonces quiero que quede cmo pendiente hasta que yo me meta". El aviso "No llegó" se queda; la espera más larga y el reintento de CHASEP interno y Compras son de las tareas (lo lleva la sesión "dashboards").
@@ -438,7 +438,7 @@ Del encargo:
 - [x] La app se instala en iPhone (pantalla de inicio) y en Mac (Dock), y abre con Face ID / Touch ID.
 - [x] Aparecen los envíos de los últimos 30 días, agrupados por envío y sin duplicados.
 - [ ] Un PDF nuevo en `~/Claude/Reportes/salida` aparece en la app y avisa en menos de 2 minutos. (Hasta la Fase 3 era `~/Claude/WhatsApp/salida`.)
-- [ ] Un aviso entre 10 pm y 7 am no suena y llega agrupado a las 7:00 am.
+- [ ] Un aviso entre 10 pm y 6 am no suena y llega agrupado a las 6:00 am.
 - [x] Reenviar abre WhatsApp con el archivo y el pie queda copiado, en iPhone y en Mac.
 - [x] Un cambio en Ajustes en el iPhone se ve en la Mac.
 - [x] La página de Vanessa funciona una sola vez y avisa.
@@ -449,7 +449,7 @@ Agregados en el Paso 1:
 - [ ] El contador y el badge "N por reenviar" son iguales en iPhone y Mac.
 - [ ] Al cerrar Compartir, el destino queda ✓ y se puede desmarcar. Bootcamp muestra "1 de 3".
 - [ ] La vista alterna entre mosaico y lista por día.
-- [ ] Una tarjeta con más de 24 h sin reenviar se ve en rojo y entra en el aviso de las 7:00.
+- [ ] Una tarjeta con más de 24 h sin reenviar se ve en rojo y entra en el aviso de las 6:00.
 - [ ] Budget reconoce cualquier letra de corte y los nombres de `~/Claude/Reportes/salida`.
 - [x] El X02 aparece como "por reenviar" y las 172 invitaciones solo en Historial.
 
@@ -462,7 +462,7 @@ Cada punto lleva su prueba en la fase que lo toca.
 5. **Cancelar el menú Compartir no marca ✓** (AbortError). En iOS los archivos se precargan antes del toque.
 
 ## Riesgos
-- **Entre la Fase 1 y la Fase 2 no hay avisos push:** hay que abrir la app; el contador dice cuántos faltan. El X02 se avisa al cerrar la Fase 1 y entra en el primer aviso de las 7:00.
+- **Entre la Fase 1 y la Fase 2 no hay avisos push:** hay que abrir la app; el contador dice cuántos faltan. El X02 se avisa al cerrar la Fase 1 y entra en el primer aviso de las 6:00.
 - **Badge:** el badge del ícono necesita permiso de notificaciones, así que queda completo con la Fase 2.
 - **iPhone:** Safari solo comparte archivos que ya estén descargados al momento del toque. Por eso se precargan al abrir la tarjeta.
 - **Mac:** falta probar que WhatsApp aparezca en el menú Compartir. Si no aparece, queda la descarga con el pie copiado.
