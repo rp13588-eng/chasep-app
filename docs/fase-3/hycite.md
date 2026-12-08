@@ -24,7 +24,7 @@ Esta tarea ya no usa WhatsApp. Cada parte deja su tarjeta en la app CHASEP Repor
   - `tipo`: hycite.
   - `titulo`: "📈 Reporte HyCite · <DD-mmm>" (ej. "📈 Reporte HyCite · 10-dic").
   - `destinos`: ["Reporte HyCite"]. Nunca "Reporte crecimiento Hycite".
-  - `archivos`: [`Compras_HyCite_CHASEP_13588_MEJAB_29365_<cutDate>.pdf`], el `file` de B5 (el de tools/hycite/pdf.py), ya pasado por ajustar.py (regla de formato de la skill). No uses captura.py en esta tarea. Si el PDF falló, `archivos` es [] y va el aviso.
+  - `archivos`: [`Compras_HyCite_CHASEP_13588_MEJAB_29365_<cutDate>.pdf`], el `file` de B5, con la regla de formato de la skill (Crecimiento HyCite: captura.py del dashboard, guardado con ese mismo nombre). Si el PDF falló, `archivos` es [] y va el aviso.
   - `pie`: el pie de B7 b), tal cual.
   - `texto_extra`: el mensaje de B7 a) ("📈 *Reporte HyCite*", una línea en blanco y la salida de `build.py summary`) sin sus dos últimas líneas ("Dashboard con filtros…" y el link); luego una línea en blanco y, de B7 c), solo la parte "Filtros: …" hasta el final, tal cual. Sin "🔎 *Dashboard interactivo:*" ni el link.
   - `link`: "https://rp13588-eng.github.io/reportes-chasep/p/crecimiento-hycite/" (no acepta filtros en la URL).

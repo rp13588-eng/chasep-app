@@ -14,14 +14,6 @@ Cambia la skill whatsapp-chrome (aprobado por mí, 7-dic-2026): cada tarjeta de 
 
 Cómo se confirma: la siguiente tarjeta con dashboard (Smartick, 21:45) llega con dos archivos, el PDF y el .html, y en el detalle el .html sale con "Incluir al reenviar" encendido.
 
-**17. Reporte HyCite: un solo PDF (antes del jueves 10-dic, 10:49)**
-
-El PDF del crecimiento lo hace `tools/hycite/pdf.py` y luego `ajustar.py`; ya no se captura el dashboard con `captura.py` (el dashboard va en la tarjeta como HTML).
-
-```text
-Deja un solo generador de PDF en el Reporte HyCite (aprobado por mí, 7-dic-2026): el de tools/hycite/pdf.py, pasado por ajustar.py; ya no se usa captura.py en esa tarea. Haz tres cosas: 1) en la skill whatsapp-chrome, reemplaza otra vez la sección completa «📲 MODO APP», desde su título hasta la línea «Alejandro reenvía cada tarjeta desde la app CHASEP Reportes y la palomea ahí.» incluida, por el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/skill-whatsapp-chrome.md, tal cual (cambió la regla de formato del Reporte HyCite); 2) en la tarea Reporte HyCite (trig_01D3z4UH5P5QwgdVNyqFM4ec), reemplaza el bloque «📲 Tarjetas de esta tarea · Fase 3» del inicio del prompt por el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/hycite.md, tal cual, sin tocar el resto del prompt; 3) en el repo reportes-chasep, en tools/ajustar/README.md, quita "Crecimiento HyCite" de la línea de captura.py. Regístralo en la bitácora y confírmame en una línea.
-```
-
 ## Fase 2 (6-dic-2026): la app ya avisa sola, se quita el Recordatorio
 
 **15. La skill, otra vez (sin Recordatorio)**
