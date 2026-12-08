@@ -26,15 +26,27 @@
 | Paso 1 · Diagnóstico, plan y diseños | ✅ Aprobado el 3-dic-2026, con los cambios de abajo |
 | Paso 2 · Cuenta de Cloudflare | ✅ Terminado el 3-dic-2026 |
 | Fase 1 · App, watcher e importación | ✅ Terminada el 6-dic-2026 (plan en `docs/superpowers/plans/2026-12-03-fase-1.md`). En producción: Worker, watcher en launchd en la Mac mini, app en Cloudflare Pages e importación real (215 tarjetas). Prueba en iPhone y Mac el 5-dic: un PDF nuevo llegó en 102 s. Revisión de secretos de todo el historial: limpia. El desbloqueo automático y los 15 min funcionan en el iPhone (6-dic) |
-| Fase 3 · Texto para las tareas (va antes que la 2) | En curso desde el 6-dic-2026 (plan en `docs/superpowers/plans/2026-12-06-fase-3.md`). El watcher ya lee solo `~/Claude/Reportes/salida`. Los textos para 🖥 Workflow están en `docs/fase-3/` |
+| Fase 3 · Texto para las tareas (va antes que la 2) | En curso desde el 6-dic-2026 (plan en `docs/superpowers/plans/2026-12-06-fase-3.md`). El watcher ya lee solo `~/Claude/Reportes/salida`. Los textos para 🖥 Workflow están en `docs/fase-3/`; pasos 16 (HTML) y 17 (HyCite, un PDF) hechos por Workflow el 7-dic. Ya llegaron a la app por el camino nuevo: Budget D (6-dic), CHASEP interno, Icebreakers, TMR ponentes, Bootcamp corte, Smartick y Avisos (7-dic). Faltan por ver: Compras (no llegó el 7-dic), HyCite (10-dic), Budget X (9-dic), TMR (8-dic), Quincena (14-dic), Radiografía y KOF |
 | Fase 2 · Avisos, silencio, 7:00 y Vanessa | Publicada el 6-dic-2026 (ver su sección) |
-| Fase 4 · Mejoras (Estado, Logo, Búsqueda en PDF, Comparar, KPIs) | En curso desde el 6-dic-2026 (plan de hoy en `docs/superpowers/plans/2026-12-06-fase-4-estado-logo.md`). Estado y Logo publicados el 6-dic. Martes 8-dic: Búsqueda, Comparar y KPIs |
+| Fase 4 · Mejoras (Estado, Logo, Búsqueda en PDF, Comparar, KPIs) | En curso desde el 6-dic-2026 (plan de hoy en `docs/superpowers/plans/2026-12-06-fase-4-estado-logo.md`). Publicado: Logo y Estado (6-dic); imágenes como foto, HTML del dashboard y equipo recordado (7-dic). En producción al 7-dic 22:25: app `3bc39e0`, Worker `bc404dd9`, migración 0007, cron `*/10`. Falta: que Alejandro confirme en WhatsApp real que las imágenes llegan como foto; Búsqueda, Comparar y KPIs (martes 8-dic, con su OK) |
+| Forma de trabajar (7-dic-2026) | Ver su sección. Prueba de punta a punta en entorno de prueba: lista (`scripts/prueba-e2e.py`, pasa). Avisos con la sesión "dashboards": primer aviso mandado el 7-dic. Candados en `.claude/settings.local.json`: escritos y probados, sin activar hasta el OK de Alejandro |
 
 **Fechas clave:**
-- Dom 6-dic, 17:05: corte Budget D.
-- Lun 7-dic, 18:40: corte Bootcamp.
+- Mar 8-dic, 9:00: TMR recordatorio. Ese día, con OK: Búsqueda en PDF, Comparar y KPIs.
 - Mié 9-dic, 17:05: corte Budget X.
+- Jue 10-dic, 10:49: Reporte HyCite, primera corrida con un solo PDF (`pdf.py` + `ajustar.py`).
 - Lun 14-dic, 16:56: Quincena. Antes hay que ligarla a la Mac mini, con sus conectores.
+- Después del 14-dic: revisar si el repo pasa a privado (hoy sigue público por decisión de Alejandro).
+
+## Forma de trabajar (encargo del 7-dic-2026)
+
+1. **Ventanas sin publicar ni reiniciar el watcher (CDMX):** domingo 16:45–17:45 (Budget D); lunes 9:00–10:00 (CHASEP interno), 11:00–11:45 (Icebreakers) y 17:30–19:15 (Compras y Bootcamp); martes 8:45–9:30 (TMR); diario 21:15–22:00 (Smartick).
+2. **Antes de publicar:** `python3 scripts/prueba-e2e.py` y luego `scripts/regresar.sh --anotar`.
+   - La prueba de punta a punta (meta.json → watcher → tarjeta → aviso) corre en un entorno de prueba que se arma y se borra solo: Worker local con D1 y R2 temporales, el watcher de verdad sobre una carpeta temporal y un receptor local en lugar del servicio de push. Token y llaves se inventan en cada corrida.
+   - **Nunca** se crean tarjetas ni avisos de prueba en producción: nada de prueba llega al iPhone. Reemplaza la "tarjeta de prueba por `/ingest`" que se mandaba después de publicar.
+3. **Después de publicar:** `GET /salud`, la versión del Worker, que el watcher siga corriendo, y esperar la siguiente tarjeta real.
+4. **Candados** (hooks de Claude Code, solo en `.claude/settings.local.json`; no se suben). Frenan: publicar o reiniciar el watcher dentro de una ventana, publicar sin regreso anotado en los últimos 30 min, escribir en `~/Claude`, y un commit o push que no pase `scripts/revisar-secretos.sh`. Son una red, no una pared: leen el texto del comando. **Sin activar hasta el OK de Alejandro.**
+5. **Sesión "dashboards"** (`~/dashboards-chasep`, repo `reportes-chasep`): se le avisa directo cuando cambie `tools/autocontenido.py`, los links por tipo (`worker/src/dashboards.ts`) o el contrato del meta; ella avisa antes de mover una ruta `p/…`, cambiar cómo carga datos una página o el nombre de los archivos que deja una tarea. Sus avisos se atienden al llegar.
 
 ## Decisiones
 
@@ -203,7 +215,7 @@ CLAUDE.md · PLAN.md · README.md (contrato meta.json + ejemplo por tipo)
 docs/      ENCARGO.md · CHASEP-Reportes-Paso-1.md · superpowers/plans/
 app/       PWA: index.html, manifest.webmanifest, sw.js, js/, css/, icons/
 mudanza/   página de mudanza que sirve GitHub Pages (la app vive en Cloudflare Pages)
-scripts/   publicar-app.sh · regresar.sh · alta-equipo.sh · revisar-secretos.sh · sesion-local.sh · iconos.sh (+ iconos.swift, logo-chasep.png)
+scripts/   publicar-app.sh · regresar.sh · prueba-e2e.py · alta-equipo.sh · revisar-secretos.sh · sesion-local.sh · iconos.sh (+ iconos.swift, logo-chasep.png)
 worker/    wrangler.toml, src/, migrations/, test/
 watcher/   chasep_watcher.py, tipos.py, agrupar.py, importar.py, tests/, com.chasep.reportes.watcher.plist
 tests/app/ pruebas de la PWA (node --test)
@@ -383,7 +395,7 @@ Pendiente:
 - [x] Informe en ≤10 líneas.
 
 ### Fase 4 · Mejoras (encargo del 6-dic-2026)
-Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con el OK de Alejandro. Reglas para no interrumpir las corridas: ver la memoria "Publicar sin interrumpir" (ventanas sin publicar, `regresar.sh --anotar` antes y tarjeta de prueba después).
+Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con el OK de Alejandro. Reglas para no interrumpir las corridas: ver "Forma de trabajar" (ventanas sin publicar; prueba de punta a punta en entorno de prueba y `regresar.sh --anotar` antes; nada de prueba en producción).
 
 - [x] **5. Logo e ícono CHASEP** (publicado el 6-dic-2026, commit `59d91c7`): ícono de la app, pantalla de carga y encabezado con el logo de `reportes-chasep`. Alejandro eligió la opción A (emblema a color sobre blanco); se regenera con `scripts/iconos.sh`.
   - En el iPhone, el ícono y la pantalla de carga nuevos salen al quitar la app de la pantalla de inicio y volver a agregarla.
@@ -391,17 +403,17 @@ Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con e
   - Decisiones: una llegada es cada `POST /ingest` (tabla `llegadas`); un horario por tipo en la fila `horarios` de `config`; tolerancia de 30 min, que cada horario puede cambiar; cron cada 10 min; no se vigila nada anterior al 6-dic a las 17:05, ni lo anterior al último cambio de cada horario.
   - Ajustes de Alejandro (6-dic): "Vigilar" encendido en los tipos con horario menos Icebreakers (solo deja tarjeta si hay corte nuevo); CHASEP interno y HyCite con 2 h de tolerancia (esperan a que él entre al portal); CHASEP interno no se espera el lunes que cae en día 1 (ese día corre el cierre mensual de HyCite).
   - Sin horario: Radiografía (solo deja tarjeta si hay una nueva), TMR flyer, resumen y ponentes, Bootcamp registrados, Invitaciones, Avisos y Otros.
-- [ ] **6. Imágenes como foto en WhatsApp** (encargo del 7-dic-2026): una tarjeta con imágenes y PDF se reenvía en dos hojas, "Reenviar imágenes" (solo las imágenes, en su orden) y "Reenviar PDF" (PDF y HTML, con el pie copiado); juntas, WhatsApp manda las imágenes como archivo. El destino se marca cuando ya salieron las dos (o con "Marcar como reenviado"). La bandeja manda esas tarjetas al detalle.
+- [ ] **6. Imágenes como foto en WhatsApp** (encargo del 7-dic-2026; publicado ese día, commit `11c867b`; la casilla se cierra cuando Alejandro confirme en WhatsApp real que llegan como foto): una tarjeta con imágenes y PDF se reenvía en dos hojas, "Reenviar imágenes" (solo las imágenes, en su orden) y "Reenviar PDF" (PDF y HTML, con el pie copiado); juntas, WhatsApp manda las imágenes como archivo. El destino se marca cuando ya salieron las dos (o con "Marcar como reenviado"). La bandeja manda esas tarjetas al detalle.
   - Ajustes › Reenviar: "Mandar las imágenes como JPEG" (por equipo; apagado). Las reduce a 4096 px de lado mayor.
   - "Guardar imágenes en Fotos": una app web no escribe en Fotos; abre la hoja solo con las imágenes y, si no hay hoja, una galería para guardarlas una por una.
   - Falta que Alejandro confirme en su iPhone que en WhatsApp llegan como foto.
-- [ ] **7. HTML del dashboard junto con el PDF** (encargo del 7-dic-2026). TMR se queda con el botón solo (su página es el Centro de control); Bootcamp lleva una foto fija del avance.
+- [x] **7. HTML del dashboard junto con el PDF** (encargo del 7-dic-2026; app publicada el 7-dic, commit `3e8ccd2`, y skill hecha por Workflow; el Smartick del 7-dic ya llegó con su HTML de `autocontenido.py`, 65 KB). TMR se queda con el botón solo (su página es el Centro de control); Bootcamp lleva una foto fija del avance.
   - `tools/autocontenido.py <link> <salida.html>`: deja el dashboard en un solo archivo que abre sin internet (librerías, tipografías y datos adentro) y guarda la vista ya dibujada para los visores sin JavaScript. Si no se dibuja sin internet, da `ERROR` y no escribe nada.
   - App (publicada el 7-dic): el .html va con el PDF; en el detalle, "Incluir al reenviar" sale encendido y se puede apagar.
-  - Skill: `docs/fase-3/LEEME.md`, paso 16. Lo pega Alejandro en Workflow después de las 19:25 del 7-dic.
+  - Skill: `docs/fase-3/LEEME.md`, paso 16. Hecho por Workflow el 7-dic: dejó «📲 MODO APP» con el HTML a las 21:46 (en tarjeta, junto con el paso 17) y a las 22:35 confirmó que la skill guardada es idéntica al bloque vigente; su prueba de `autocontenido.py` con Icebreakers dio OK (1710 KB). Bitácora: `cambios/20261208-0346-hycite-pdf` y `cambios/20261208-0435-skill-html`.
   - Tarjetas de la semana: `chasep_interno-2026-12-07`, `icebreakers-2026-12-06` y `bootcamp_corte-2026-12-07` ya traen su HTML (directo a R2 y D1, sin reabrirlas). Compras del 7-dic no llegó (la app avisó "No llegó" a las 18:30); cuando corra con la skill nueva, traerá su HTML sola.
   - Límites: en CHASEP interno los bonos siguen pidiendo PIN e internet; Compras lleva el periodo que abre (otro periodo pide internet).
-  - Reporte HyCite (crecimiento): un solo PDF, el de `tools/hycite/pdf.py` pasado por `ajustar.py`; sin `captura.py` (lo eligió Alejandro el 7-dic al ver los dos lado a lado). Paso 17 de `docs/fase-3/LEEME.md`, por pegar en Workflow antes del 10-dic.
+  - Reporte HyCite (crecimiento): un solo PDF, el de `tools/hycite/pdf.py` pasado por `ajustar.py`; sin `captura.py` (lo eligió Alejandro el 7-dic al ver los dos lado a lado). Paso 17 de `docs/fase-3/LEEME.md`: hecho por Workflow el 7-dic a las 21:46 (skill, bloque de la tarea y README de `ajustar` en `reportes-chasep`, commit `6d4a488`; bitácora `cambios/20261208-0346-hycite-pdf`). La tarea ya trae completo el bloque de `docs/fase-3/hycite.md`.
 - [x] **8. Equipo recordado** (encargo del 7-dic-2026, publicado esa noche): la app entra directo en los equipos ya dados de alta; la sesión no vence y se cierra desde Ajustes › Dispositivos › "Sesiones abiertas" (equipo, último uso, "Cerrar"). Migración `0007_sesiones_recordadas.sql` (solo agrega `equipo` y `ultimo_uso`). Cerrar una sesión no quita los avisos de ese equipo ("Quitar" va aparte). Lo que queda expuesto: quien tenga el iPhone o la Mac desbloqueados abre la app sin más.
 - [ ] **4. Buscar dentro de los PDF** (martes 8-dic, toca el watcher).
 - [ ] **3. Comparar cortes** (martes 8-dic).

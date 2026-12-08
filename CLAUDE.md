@@ -25,6 +25,9 @@ PWA personal de Alejandro Sepúlveda (CHASEP 13588). Todo lo que sus tareas prog
 - **No modificar tareas programadas:** Alejandro aplica los cambios desde su chat "🖥 Workflow".
 - **Lo que hace Alejandro, no yo:** crear cuentas, poner datos de pago, `wrangler login` y `gh auth login`.
 - **Antes de cada push:** revisar con git que no haya secretos (`git diff --cached`; buscar tokens y llaves).
+- **Pruebas de punta a punta:** solo antes de publicar y en el entorno de prueba (`python3 scripts/prueba-e2e.py`). Nunca tarjetas ni avisos de prueba en producción: nada de prueba llega al iPhone de Alejandro.
+- **Publicar:** fuera de las ventanas y con `scripts/regresar.sh --anotar` antes (PLAN.md, "Forma de trabajar"). Después: `GET /salud`, watcher corriendo y la siguiente tarjeta real.
+- **Sesión "dashboards"** (`~/dashboards-chasep`): avísale directo cuando cambie `tools/autocontenido.py`, `worker/src/dashboards.ts` o el contrato del meta, y atiende sus avisos.
 - **Al terminar cada fase:** reportar qué hice, cómo lo probé y qué falta, en máximo 10 líneas, y luego pedir OK.
 
 ## Arquitectura
@@ -80,6 +83,7 @@ cd ~/chasep-app && node --test tests/app/
 cd ~/chasep-app && python3 -W error -X dev -m unittest discover -s watcher/tests
 cd ~/chasep-app && python3 -W error -X dev -m unittest discover -s tools/tests
 python3 tools/autocontenido.py <link del dashboard> <salida.html>   # el dashboard en un solo archivo que abre sin internet
+python3 scripts/prueba-e2e.py    # ANTES de publicar: meta.json → watcher → tarjeta → aviso, en un entorno de prueba que se borra solo
 scripts/publicar-app.sh          # publica app/ (HEAD, ya en origin/main) en Cloudflare Pages
 scripts/publicar-app.sh --seco   # arma y verifica, sin desplegar
 scripts/publicar-app.sh --commit <sha>   # publica un commit anterior (ya en origin/main)
