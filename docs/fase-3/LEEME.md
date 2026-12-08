@@ -12,6 +12,10 @@ El texto completo para pegar está en [`portal.md`](portal.md), sección "En �
 
 Cómo se confirma: el lunes que falte la sesión llega la tarjeta "🔐 Entra al portal Hycite" con su aviso; al entrar y llegar el corte, queda como hecha sola.
 
+**19. Compras desde el corte del portal (antes del lunes 14-dic, 17:52)**
+
+Lo preparó la sesión "dashboards": `~/dashboards-chasep/pruebas/bloque-compras-portal-workflow.md` (prompt completo de Reporte Compras CHASEP, una línea del aviso de las 9:13 y una de CHASEP interno). Se pega completo en Workflow; con el paso 18 va en cualquier orden. Qué deja en la app: `compras.md`.
+
 ## 7-dic-2026: el HTML del dashboard junto con el PDF
 
 Se pega después de las 19:25 del lunes 7-dic, para no tocar las corridas de Compras, Bootcamp e Icebreakers de ese día. Vale para todas las tareas con dashboard: no se cambia ningún bloque.
@@ -94,7 +98,7 @@ En la tarea Radiografía Hycite (trig_019C97kfvreh4pSCeetwsXkz), pega al inicio 
 En la tarea Icebreakers CHASEP + MEJAB (trig_013qfyjtt4vjqdSthQHGSYuA), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/icebreakers.md, tal cual. No quites ni cambies nada más del prompt. Regístralo en la bitácora y confírmame en una línea.
 ```
 
-**9. Compras CHASEP (lunes 17:52)**
+**9. Compras CHASEP (lunes 17:52)** · sustituido el 8-dic-2026: no se vuelve a pegar. El prompt de Compras se reemplaza completo con el texto de la sesión "dashboards" (ver `compras.md`); el link de abajo ya no trae bloque.
 
 ```text
 En la tarea Reporte Compras CHASEP (trig_012CE4PTG9xzCkJgbVsEGtP9), pega al inicio del prompt el bloque de código markdown de https://raw.githubusercontent.com/rp13588-eng/chasep-app/main/docs/fase-3/compras.md, tal cual. No quites ni cambies nada más del prompt. Regístralo en la bitácora y confírmame en una línea.

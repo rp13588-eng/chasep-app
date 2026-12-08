@@ -23,6 +23,7 @@ ID_VALIDO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 FECHA = r"\d{4}-\d{2}-\d{2}"
 IDS_FIJOS = {
     "budget": re.compile(r"^budget-[A-Z]-%s$" % FECHA),
+    "compras": re.compile(r"^compras-(%s|\d{4}-\d{2})$" % FECHA),  # corte semanal o cierre de mes
     "quincena": re.compile(r"^quincena-(%s|aguinaldo-\d{4})$" % FECHA),
     "smartick": re.compile(r"^smartick-%s$" % FECHA),
     "tmr_ponentes": re.compile(r"^tmr_ponentes-%s-[A-Za-z0-9_.]+-(confirm|semana|jueves|flyer|lunes|zoom)$" % FECHA),
@@ -95,12 +96,22 @@ class TestDocsFase3(PruebaWatcher):
 
     def test_cada_tarea_trae_un_solo_bloque_para_su_prompt(self):
         for d in documentos():
-            if d.name in ("LEEME.md", "skill-whatsapp-chrome.md", "portal.md"):
-                continue  # portal.md no es de una tarea: es un bloque que se agrega a dos (su prueba, abajo)
+            if d.name in ("LEEME.md", "skill-whatsapp-chrome.md", "portal.md", "compras.md"):
+                # portal.md no es de una tarea: es un bloque que se agrega a dos. El prompt de Compras es completo
+                # y lo lleva la sesión "dashboards": compras.md solo guarda el contrato de su tarjeta (pruebas, abajo).
+                continue
             with self.subTest(archivo=d.name):
                 [bloque] = bloques(d.read_text(encoding="utf-8"), "markdown")
                 self.assertTrue(bloque.startswith("## 📲 Tarjetas de esta tarea"), bloque[:60])
                 self.assertIn("📲 MODO APP", bloque)
+
+    def test_compras_ya_no_trae_bloque_para_pegar(self):
+        # 8-dic-2026: el prompt completo de Compras vive fuera de este repo. Aquí no queda nada que Workflow pueda
+        # bajar y pegar por error.
+        texto = (DOCS / "compras.md").read_text(encoding="utf-8")
+        self.assertEqual(bloques(texto, "markdown"), [])
+        ids = sorted(json.loads(b)["id"] for b in bloques(texto, "json"))
+        self.assertEqual(ids, ["compras-2026-12", "compras-2026-12-14"])  # un semanal y un cierre de mes
 
     def test_el_bloque_del_portal_va_entero_en_el_mensaje(self):
         # Se pega tal cual en Workflow: trae el bloque dentro (nada que bajar de un link) y nombra las dos tareas.

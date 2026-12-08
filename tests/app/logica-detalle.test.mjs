@@ -115,6 +115,9 @@ test("tarjeta del portal: pendiente o hecha, nunca \"por reenviar\"", () => {
 test("enlaceSeguro: solo http y https", () => {
   assert.equal(enlaceSeguro("https://ejemplo.github.io/tablero/"), "https://ejemplo.github.io/tablero/");
   assert.equal(enlaceSeguro("  http://ejemplo.com/a?b=1 "), "http://ejemplo.com/a?b=1");
+  // La vista después del # (un corte que no es el que abre el dashboard) llega igual al botón.
+  assert.equal(enlaceSeguro("https://ejemplo.github.io/tablero/#per=data%2Fcompras%2F2026-12.json"),
+    "https://ejemplo.github.io/tablero/#per=data%2Fcompras%2F2026-12.json");
   assert.equal(enlaceSeguro("javascript:alert(1)"), null);
   assert.equal(enlaceSeguro("data:text/html,hola"), null);
   assert.equal(enlaceSeguro("no es un link"), null);

@@ -52,6 +52,14 @@ describe("linkDe", () => {
     }
   });
 
+  it("un link con la vista después del # (un corte de Compras que no es el que abre) se conserva tal cual", () => {
+    const corte = `${COMPRAS}#per=data%2Fcompras%2F2026-12.json`;
+    expect(linkDe("compras", corte)).toEqual({ link: corte, enPie: true });
+    expect(pieConDashboard("📊 Corte de compras\n📄 PDF del corte", corte)).toBe(`📊 Corte de compras\n📄 PDF del corte\n\n${linea(corte)}`);
+    // El link general escrito en el pie no es el mismo que el del corte: no se quita.
+    expect(pieConDashboard(`Ver ${COMPRAS}`, corte)).toBe(`Ver ${COMPRAS}\n\n${linea(corte)}`);
+  });
+
   it("budget, quincena, kof y los demás van sin link", () => {
     for (const t of ["budget", "quincena", "kof", "avisos", "otros", "invitaciones", "no-existe"]) {
       expect(linkDe(t, null)).toEqual({ link: null, enPie: false });

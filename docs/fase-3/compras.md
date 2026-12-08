@@ -1,43 +1,48 @@
 # Reporte de compras CHASEP (lunes, 17:52)
 
 - **Tarea:** "Reporte Compras CHASEP", `trig_012CE4PTG9xzCkJgbVsEGtP9`.
-- **Horario:** lunes, 17:52 CDMX.
-- **En 🖥 Workflow:** pega el bloque de abajo al inicio del prompt, tal cual. No quites ni cambies nada más.
+- **Horario:** lunes, 17:52 CDMX (no cambia).
+- **Desde el 8-dic-2026:** el corte sale del corte del portal Hycite que publica "CHASEP interno" los lunes en la mañana (y del cierre de mes del día 1). Ya no depende de un correo. Con una sola entrada de Alejandro al portal salen CHASEP interno y Compras; Compras no abre el portal ni pide sesión.
+- **En 🖥 Workflow:** el prompt de la tarea se reemplaza completo. El texto lo preparó la sesión "dashboards" y vive en su carpeta, fuera de este repo: `~/dashboards-chasep/pruebas/bloque-compras-portal-workflow.md` (trae además una línea para el aviso de las 9:13 y otra para CHASEP interno). Aquí ya no hay bloque para pegar: el paso 9 del LEEME quedó sustituido.
+- **Se pega junto con** el bloque de la tarjeta "Entrar al portal" ([`portal.md`](portal.md)); no se pisan y van en cualquier orden.
 
-```markdown
-## 📲 Tarjetas de esta tarea · Fase 3 (6-dic-2026; manda sobre los pasos de WhatsApp de este prompt)
-Esta tarea ya no usa WhatsApp. Cada corte queda como una tarjeta en la app CHASEP Reportes, según la sección "📲 MODO APP" de la skill whatsapp-chrome (cárgala con la herramienta Skill). Los bloques 🔄 y 🧭 ya no aplican: no abras WhatsApp Web.
-- **Paso 0:** ya no necesitas las herramientas de Chrome: si solo faltan ésas, sigue normal (solo terminas si falta remote-devices).
-- **Lo que no cambia:** Pasos 1 a 5 (correo de Vanessa, descarga, constructor, validación, publicar desde la Mac), marcar leídos los correos y la bitácora. En el Paso 5 ya no escribes en ~/Claude/WhatsApp/salida: en la Mac escribes en ~/Claude/Compras y en ~/Claude/Reportes/salida.
-- **Paso 6.1 (PDF):** sigue la regla de formato de la skill. Si el corte nuevo es el que abre el dashboard (el primero de data/compras/index.json), usa captura.py. Si no, el script del Paso 6.1 tal cual, y pasa el PDF por ajustar.py. Revísalo igual (periodo correcto, nada cortado). Ya no lo copies a ~/Claude/WhatsApp/salida.
-- **Pasos 6.2 a 6.5:** no abras el grupo. Antes, revisa con `ls` (osascript) /Users/alejandrosepulveda/Claude/Reportes/salida/compras-<id>/. Si ya tiene su meta y su PDF, responde "Ya se había enviado" y termina. Si no, deja la tarjeta:
-  - `id`: `compras-<id del corte>` (ej. compras-2026-12-07). Con varios correos nuevos, una tarjeta por corte.
-  - `tipo`: compras.
-  - `titulo`: "🛒 Compras CHASEP · <DD-mmm del corte>" (ej. "🛒 Compras CHASEP · 07-dic").
-  - `destinos`: ["Reporte Compras CHASEP"].
-  - `archivos`: ["Compras_CHASEP_<id>.pdf"].
-  - `pie`: el pie del Paso 6.3, tal cual (las 3 líneas, con sus saltos de línea).
-  - `texto_extra`: del texto del Paso 6.4, solo la línea "Filtros: *Periodo* · …", tal cual. Sin "🔎 *Dashboard interactivo:*", sin el link y sin "[id: <id>]".
-  - `link`: "https://rp13588-eng.github.io/reportes-chasep/" (el dashboard no acepta filtros en la URL). La app lo agrega al final del pie.
-  - `kpi`: "Compras <periodo>: $<total_actual> USD (<variacion_pct>% vs año anterior)", con lo que imprimió build.py.
-  - La línea "Enviado reporte de compras" a Claude Report ya no va: la tarjeta es la confirmación.
-- **Paso 1.3 (no llegó el correo), Paso 3 (cambió el formato) y Paso 7 (fallas):** en vez de Claude Report y Gmail, deja la tarjeta de aviso `avisos-compras-<AAAA-MM-DD-HHMM>`, como dice la skill, con el mismo texto sin el "🤖 ". En el Paso 3 el aviso lleva Recordatorio (pide algo de Alejandro).
-- **Respuesta final:** "Corte <id> publicado y en la app para Reporte Compras CHASEP", o lo demás igual.
-- **Bitácora:** el evento "envio" va con destino "App → Reporte Compras CHASEP".
-```
+## Qué deja la tarea en la app
 
-## Ejemplo de meta
+| Caso | Tarjeta |
+|---|---|
+| Lunes con corte nuevo del portal | `compras-<AAAA-MM-DD>` (la fecha del corte del portal), con PDF y HTML. |
+| Cierre de mes | `compras-<AAAA-MM>` (el mes que cierra). |
+| Cierre y semanal el mismo lunes | Dos tarjetas `compras`. El cierre lleva en `link` la vista de ese corte (`…/reportes-chasep/#per=data%2Fcompras%2F<id>.json`) y va sin HTML. |
+| Lunes sin corte del portal | Ninguna tarjeta (solo una alerta en la bitácora de Workflow). La app avisa "⚠️ No llegó Compras CHASEP" pasada su tolerancia: Alejandro pidió seguir viéndolo. |
+| Falla, o distribuidores sin clasificar | Tarjeta de aviso `avisos-compras-<AAAA-MM-DD-HHMM>`. |
+
+- **PDF:** una hoja, con `captura.py` sobre el link del corte. La caja del ranking enseña solo las primeras filas; el ranking completo va en el HTML y en el link.
+- **HTML:** solo en el corte más nuevo y siempre con el link sin `#` (el archivo sin internet guarda el corte que abre el dashboard).
+- **`link`:** la app lo agrega al final del pie y lo pone en "Abrir dashboard", con o sin `#per=…`.
+- **Si Compras sale tarde** (otro día u otra hora), la tarjeta entra igual.
+
+## Ejemplos de meta
+
+Corte semanal:
 
 ```json
-{"id": "compras-2026-12-07", "tipo": "compras", "titulo": "🛒 Compras CHASEP · 07-dic", "fecha": "2026-12-07T18:20:00-06:00", "destinos": ["Reporte Compras CHASEP"], "archivos": ["Compras_CHASEP_2026-12-07.pdf"], "pie": "📊 *Reporte de compras CHASEP · corte 7 dic 2026*\n1 al 30 nov 2026\n📄 PDF del corte (vista general)", "texto_extra": "Filtros: *Periodo* · *Premier* (CHASEP / MEJAB) · *Subterritorio* · *Compañía* · *Estado* · *Buscar distribuidor* (nombre o número). Botón \"Limpiar filtros\" para volver a todo.", "link": "https://rp13588-eng.github.io/reportes-chasep/", "kpi": "Compras nov 2026: $100.0k USD (+5.0% vs año anterior)"}
+{"id": "compras-2026-12-14", "tipo": "compras", "titulo": "🛒 Compras CHASEP · 14-dic", "fecha": "2026-12-14T18:10:00-06:00", "destinos": ["Reporte Compras CHASEP"], "archivos": ["Compras_CHASEP_2026-12-14.pdf", "Compras_CHASEP_2026-12-14.html"], "pie": "📊 *Reporte de compras CHASEP · corte 14 dic 2026*\nene-dic 2026 (al 14 dic) vs ene-dic 2025 (al 14 dic)\n📄 PDF del corte (vista general)", "texto_extra": "Filtros: *Periodo* · *Red* (CHASEP Global / CHASEP / MEJAB) · *Subterritorio* · *Compañía* · *Sucursal* · *Nivel* · *Distribuidor* · *Estado* · *Buscar distribuidor* (nombre o número). Botón \"Limpiar filtros\" para volver a todo.", "link": "https://rp13588-eng.github.io/reportes-chasep/", "kpi": "Compras ene-dic 2026 (al 14 dic): $100,000 USD (+5.0% vs año anterior)"}
 ```
+
+Cierre de mes que sale junto con un semanal (link al corte exacto, sin HTML):
+
+```json
+{"id": "compras-2026-12", "tipo": "compras", "titulo": "🛒 Compras CHASEP · cierre de diciembre 2026", "fecha": "2027-01-04T18:05:00-06:00", "destinos": ["Reporte Compras CHASEP"], "archivos": ["Compras_CHASEP_2026-12.pdf"], "pie": "📊 *Reporte de compras CHASEP · corte 31 dic 2026*\nene-dic 2026 vs ene-dic 2025\n📄 PDF del corte (vista general)", "texto_extra": "Filtros: *Periodo* · *Red* (CHASEP Global / CHASEP / MEJAB) · *Subterritorio* · *Compañía* · *Sucursal* · *Nivel* · *Distribuidor* · *Estado* · *Buscar distribuidor* (nombre o número). Botón \"Limpiar filtros\" para volver a todo.", "link": "https://rp13588-eng.github.io/reportes-chasep/#per=data%2Fcompras%2F2026-12.json", "kpi": "Compras ene-dic 2026: $100,000 USD (+5.0% vs año anterior)"}
+```
+
+Las cifras de los ejemplos son ficticias.
 
 ## Cómo confirmar la corrida
 
 ```bash
-grep -E "CLASIFICADO (compras|avisos-compras)-2026-12-07|ENVIADA (compras|avisos-compras)-2026-12-07|FALTA .*compras-2026-12-07" ~/chasep-app/sync.log
+grep -E "CLASIFICADO (compras|avisos-compras)-2026-12-14|ENVIADA (compras|avisos-compras)-2026-12-14|FALTA .*compras-2026-12-14" ~/chasep-app/sync.log
 ```
 
 ```bash
-cd ~/chasep-app/worker && npx wrangler d1 execute chasep-reportes --remote --command "select id, tipo, estado, titulo, kpi, link from cards where id like 'compras-2026-12-07%' or id like 'avisos-compras-2026-12-07%'"
+cd ~/chasep-app/worker && npx wrangler d1 execute chasep-reportes --remote --command "select id, tipo, estado, titulo, kpi, link from cards where id like 'compras-2026-12%' or id like 'avisos-compras-2026-12-14%'"
 ```
