@@ -173,7 +173,8 @@ describe("revisarFaltas", () => {
     await ponerSilencio({ activo: true, inicio: "22:00", fin: "07:00" });
     const r = await ingestar({ id: "budget-nocturna", tipo: "budget", titulo: "Corte de noche" });
     expect(r.status).toBe(201);
-    await env.DB.prepare("INSERT INTO avisos_pendientes (card_id, motivo, creado) VALUES ('budget-nocturna', 'nueva', ?)")
+    // OR REPLACE: si la prueba corre de noche (22:00–7:00), el propio ingest ya dejó el aviso pendiente.
+    await env.DB.prepare("INSERT OR REPLACE INTO avisos_pendientes (card_id, motivo, creado) VALUES ('budget-nocturna', 'nueva', ?)")
       .bind(isoCdmx("2026-12-09", "23:00")).run();
     await env.DB.prepare("ALTER TABLE faltas RENAME TO faltas_x").run();
     try {

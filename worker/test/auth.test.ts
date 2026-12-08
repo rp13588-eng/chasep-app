@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { conToken, insertarPasskey, pedir, sesionDePrueba } from "./ayudas";
-import { consumirRetoEntrada, consumirRetoRegistro, verificadores } from "../src/auth";
+import { consumirRetoEntrada, consumirRetoRegistro, nombreEquipo, SIN_VENCIMIENTO, verificadores } from "../src/auth";
 import { sha256Hex } from "../src/util";
 
 // vi.mock("@simplewebauthn/server", …) no alcanza a src/ en este pool (ver `verificadores` en
@@ -123,9 +123,10 @@ describe("auth", () => {
     const r = await post("/auth/registro/verificar", { codigo: codigo.toLowerCase(), equipo: "iPhone de prueba", respuesta: respuestaDe(id, op.challenge) });
     expect(r.status).toBe(200);
     const { token, expira } = (await r.json()) as { token: string; expira: string };
-    const horas = (Date.parse(expira) - Date.now()) / 3_600_000;
-    expect(horas).toBeGreaterThan(11.9);
-    expect(horas).toBeLessThan(12.1);
+    // Equipo recordado: la sesión no vence sola y lleva el nombre que se le dio al equipo.
+    expect(expira).toBe(SIN_VENCIMIENTO);
+    expect(await env.DB.prepare("SELECT expira, equipo, ultimo_uso IS NOT NULL AS usada FROM sesiones WHERE token_hash = ?").bind(await sha256Hex(token)).first())
+      .toEqual({ expira: SIN_VENCIMIENTO, equipo: "iPhone de prueba", usada: 1 });
 
     const pk = await env.DB.prepare("SELECT * FROM passkeys WHERE id = ?").bind(id).first<any>();
     expect(pk).toMatchObject({ equipo: "iPhone de prueba", contador: 0, clave_publica: "AQID-g", transportes: '["internal"]' });
@@ -199,7 +200,8 @@ describe("auth", () => {
 
     const r = await post("/auth/entrada/verificar", { respuesta: respuestaDe(id, op.challenge) });
     expect(r.status).toBe(200);
-    const { token } = (await r.json()) as { token: string };
+    const { token, expira } = (await r.json()) as { token: string; expira: string };
+    expect(expira).toBe(SIN_VENCIMIENTO);
     expect((await pedir("/salud-sesion", { headers: { Authorization: `Bearer ${token}` } })).status).toBe(200);
     const pk = await env.DB.prepare("SELECT contador, ultimo_uso FROM passkeys WHERE id = ?").bind(id).first<any>();
     expect(pk.contador).toBe(12);
@@ -237,6 +239,107 @@ describe("auth", () => {
     // Y cualquier /auth/* limpia las vencidas.
     await post("/auth/entrada/opciones", {});
     expect(await env.DB.prepare("SELECT 1 AS x FROM sesiones WHERE token_hash = ?").bind(hash).first()).toBeNull();
+  });
+
+  // ---------- Equipo recordado (7-dic-2026) ----------
+  const UA_IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Version/26.1 Mobile/15E148 Safari/604.1";
+  const UA_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/26.1 Safari/605.1.15";
+  const filaSesion = async (token: string) =>
+    env.DB.prepare("SELECT expira, equipo, ultimo_uso FROM sesiones WHERE token_hash = ?").bind(await sha256Hex(token)).first<{ expira: string; equipo: string | null; ultimo_uso: string | null }>();
+
+  it("nombreEquipo: el equipo sale del navegador", () => {
+    expect(nombreEquipo(UA_IPHONE)).toBe("iPhone");
+    expect(nombreEquipo(UA_MAC)).toBe("Mac");
+    expect(nombreEquipo("Mozilla/5.0 (iPad; CPU OS 26_1 like Mac OS X)")).toBe("iPad");
+    expect(nombreEquipo(undefined)).toBe("Equipo");
+  });
+
+  it("entrar deja una sesión que no vence, con su equipo", async () => {
+    const id = await insertarPasskey();
+    const op = (await (await post("/auth/entrada/opciones", {})).json()) as { challenge: string };
+    const r = await pedir("/auth/entrada/verificar", {
+      method: "POST", headers: { "Content-Type": "application/json", "User-Agent": UA_IPHONE },
+      body: JSON.stringify({ respuesta: respuestaDe(id, op.challenge) }),
+    });
+    const { token } = (await r.json()) as { token: string };
+    const fila = await filaSesion(token);
+    expect(fila).toMatchObject({ expira: SIN_VENCIMIENTO, equipo: "iPhone" });
+    expect(fila!.ultimo_uso).not.toBeNull();
+  });
+
+  it("usar una sesión anota su equipo y su último uso, como mucho cada 15 min", async () => {
+    const token = await sesionDePrueba(); // como las anteriores al cambio: sin equipo ni último uso
+    const h = { Authorization: `Bearer ${token}`, "User-Agent": UA_MAC };
+    expect(await filaSesion(token)).toMatchObject({ equipo: null, ultimo_uso: null });
+    expect((await pedir("/salud-sesion", { headers: h })).status).toBe(200);
+    const primera = await filaSesion(token);
+    expect(primera!.equipo).toBe("Mac");
+    expect(Date.now() - Date.parse(primera!.ultimo_uso!)).toBeLessThan(5000);
+
+    // Reciente: no se vuelve a escribir. El equipo ya anotado tampoco cambia con otro navegador.
+    const hace5 = new Date(Date.now() - 5 * 60_000).toISOString();
+    const hash = await sha256Hex(token);
+    await env.DB.prepare("UPDATE sesiones SET ultimo_uso = ? WHERE token_hash = ?").bind(hace5, hash).run();
+    await pedir("/salud-sesion", { headers: { ...h, "User-Agent": UA_IPHONE } });
+    expect(await filaSesion(token)).toMatchObject({ equipo: "Mac", ultimo_uso: hace5 });
+    // Con 16 min, sí.
+    await env.DB.prepare("UPDATE sesiones SET ultimo_uso = ? WHERE token_hash = ?").bind(new Date(Date.now() - 16 * 60_000).toISOString(), hash).run();
+    await pedir("/salud-sesion", { headers: h });
+    expect(Date.now() - Date.parse((await filaSesion(token))!.ultimo_uso!)).toBeLessThan(5000);
+  });
+
+  it("una sesión de 12 h anterior al cambio pasa a no vencer al usarse; la que nadie usa vence sola", async () => {
+    const usada = await sesionDePrueba();
+    const sinUso = await sesionDePrueba();
+    expect((await filaSesion(usada))!.expira).not.toBe(SIN_VENCIMIENTO);
+    expect((await pedir("/salud-sesion", { headers: { Authorization: `Bearer ${usada}`, "User-Agent": UA_IPHONE } })).status).toBe(200);
+    expect(await filaSesion(usada)).toMatchObject({ expira: SIN_VENCIMIENTO, equipo: "iPhone" });
+    expect((await filaSesion(sinUso))!.expira).not.toBe(SIN_VENCIMIENTO);
+    // Pasadas sus 12 h, la que no se usó se borra; la otra sigue.
+    await env.DB.prepare("UPDATE sesiones SET expira = ? WHERE token_hash = ?").bind(new Date(Date.now() - 1000).toISOString(), await sha256Hex(sinUso)).run();
+    await post("/auth/entrada/opciones", {});
+    expect(await filaSesion(sinUso)).toBeNull();
+    expect((await pedir("/salud-sesion", { headers: { Authorization: `Bearer ${usada}` } })).status).toBe(200);
+  });
+
+  it("GET /auth/sesiones lista las sesiones abiertas: primero ésta, sin tokens ni hashes completos", async () => {
+    await env.DB.prepare("DELETE FROM sesiones").run();
+    const pk = await insertarPasskey();
+    const mia = await sesionDePrueba(pk);
+    const otra = await sesionDePrueba(pk);
+    const hashOtra = await sha256Hex(otra);
+    await env.DB.prepare("UPDATE sesiones SET equipo = 'Mac', ultimo_uso = ? WHERE token_hash = ?").bind(new Date().toISOString(), hashOtra).run();
+    await env.DB.prepare("INSERT INTO sesiones (token_hash, passkey_id, creado, expira) VALUES (?, ?, ?, ?)")
+      .bind(`vencida-${crypto.randomUUID()}`, pk, new Date().toISOString(), new Date(Date.now() - 1000).toISOString()).run();
+
+    expect((await pedir("/auth/sesiones")).status).toBe(401);
+    const r = await pedir("/auth/sesiones", { headers: { Authorization: `Bearer ${mia}`, "User-Agent": UA_IPHONE } });
+    expect(r.status).toBe(200);
+    const texto = await r.text();
+    expect(texto).not.toContain(await sha256Hex(mia));
+    expect(texto).not.toContain(hashOtra);
+    const { sesiones } = JSON.parse(texto) as { sesiones: { id: string; equipo: string; creado: string; ultimo_uso: string | null; esta: boolean }[] };
+    expect(sesiones.map((s) => [s.equipo, s.esta])).toEqual([["iPhone", true], ["Mac", false]]);
+    expect(sesiones[0].id).toBe((await sha256Hex(mia)).slice(0, 16));
+    expect(Object.keys(sesiones[0]).sort()).toEqual(["creado", "equipo", "esta", "id", "ultimo_uso"]);
+  });
+
+  it("DELETE /auth/sesiones/:id cierra la sesión de otro equipo, o la propia", async () => {
+    const pk = await insertarPasskey();
+    const mia = await sesionDePrueba(pk);
+    const otra = await sesionDePrueba(pk);
+    const h = { Authorization: `Bearer ${mia}` };
+    const id = async (t: string) => (await sha256Hex(t)).slice(0, 16);
+    expect((await pedir(`/auth/sesiones/${await id(otra)}`, { method: "DELETE" })).status).toBe(401);
+    expect((await pedir("/auth/sesiones/no-es-un-id", { method: "DELETE", headers: h })).status).toBe(400);
+    expect((await pedir("/auth/sesiones/0123456789abcdef", { method: "DELETE", headers: h })).status).toBe(404);
+
+    expect((await pedir(`/auth/sesiones/${await id(otra)}`, { method: "DELETE", headers: h })).status).toBe(204);
+    expect((await pedir("/salud-sesion", { headers: { Authorization: `Bearer ${otra}` } })).status).toBe(401);
+    expect((await pedir("/salud-sesion", { headers: h })).status).toBe(200);
+    // La propia: después ya no entra.
+    expect((await pedir(`/auth/sesiones/${await id(mia)}`, { method: "DELETE", headers: h })).status).toBe(204);
+    expect((await pedir("/salud-sesion", { headers: h })).status).toBe(401);
   });
 
   it("salir invalida la sesión", async () => {

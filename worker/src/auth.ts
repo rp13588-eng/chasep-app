@@ -15,7 +15,10 @@ type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
 const ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const MS_CODIGO = 15 * 60_000;
 const MS_RETO = 5 * 60_000;
-const MS_SESION = 12 * 3_600_000;
+// Equipo recordado (7-dic-2026): una sesión no vence sola; se cierra desde Ajustes › Dispositivos.
+export const SIN_VENCIMIENTO = "9999-12-31T23:59:59.999Z";
+const MS_ANOTAR_USO = 15 * 60_000; // el último uso se anota como mucho cada 15 min
+const ID_SESION = /^[0-9a-f]{16}$/;
 const USUARIO = "alejandro";
 const ENTRADA_NO_VERIFICADA = "entrada no verificada";
 
@@ -80,10 +83,20 @@ async function codigoVigente(db: D1Database, codigoHash: string): Promise<boolea
   return f !== null;
 }
 
-function sentenciaSesion(db: D1Database, passkeyId: string, tokenHash: string, ahora: number): D1PreparedStatement {
+/** El equipo de una sesión, por el navegador que la pide (la passkey es la misma en el iPhone y la Mac). */
+export function nombreEquipo(userAgent: string | undefined): string {
+  const ua = userAgent ?? "";
+  if (/iPhone|iPod/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua)) return "iPad";
+  if (/Android/.test(ua)) return "Android";
+  if (/Macintosh|Mac OS X/.test(ua)) return "Mac";
+  return "Equipo";
+}
+
+function sentenciaSesion(db: D1Database, passkeyId: string, tokenHash: string, ahora: number, equipo: string): D1PreparedStatement {
   return db
-    .prepare("INSERT INTO sesiones (token_hash, passkey_id, creado, expira) VALUES (?, ?, ?, ?)")
-    .bind(tokenHash, passkeyId, aISO(ahora), aISO(ahora + MS_SESION));
+    .prepare("INSERT INTO sesiones (token_hash, passkey_id, creado, expira, equipo, ultimo_uso) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(tokenHash, passkeyId, aISO(ahora), SIN_VENCIMIENTO, equipo, aISO(ahora));
 }
 
 /**
@@ -100,11 +113,21 @@ export const exigirSesion: MiddlewareHandler<Ambiente> = async (c, next) => {
   const m = /^Bearer (.+)$/.exec(c.req.header("Authorization") ?? "");
   if (m) {
     const hash = await sha256Hex(m[1]);
+    const ahora = Date.now();
     const fila = await c.env.DB
-      .prepare("SELECT 1 AS x FROM sesiones WHERE token_hash = ? AND expira > ?")
-      .bind(hash, new Date().toISOString())
-      .first();
+      .prepare("SELECT expira, equipo, ultimo_uso FROM sesiones WHERE token_hash = ? AND expira > ?")
+      .bind(hash, aISO(ahora))
+      .first<{ expira: string; equipo: string | null; ultimo_uso: string | null }>();
     if (fila) {
+      // Último uso y equipo, para la lista de Ajustes › Dispositivos. Una sesión de 12 h anterior al cambio
+      // no trae equipo y, al usarse, pasa a no vencer; la que nadie usa vence sola.
+      const anterior = fila.expira !== SIN_VENCIMIENTO || !fila.equipo || !fila.ultimo_uso;
+      if (anterior || ahora - Date.parse(fila.ultimo_uso as string) >= MS_ANOTAR_USO) {
+        await c.env.DB
+          .prepare("UPDATE sesiones SET expira = ?, ultimo_uso = ?, equipo = COALESCE(equipo, ?) WHERE token_hash = ?")
+          .bind(SIN_VENCIMIENTO, aISO(ahora), nombreEquipo(c.req.header("User-Agent")), hash)
+          .run();
+      }
       c.set("sesionHash", hash);
       return next();
     }
@@ -114,7 +137,8 @@ export const exigirSesion: MiddlewareHandler<Ambiente> = async (c, next) => {
 
 export const auth = new Hono<Ambiente>();
 
-// En cada /auth/* se limpian los retos y las sesiones vencidos (una sola subpetición).
+// En cada /auth/* se limpian los retos y las sesiones vencidos (una sola subpetición). Las sesiones de hoy no vencen;
+// solo quedan por vencer las de 12 h anteriores al cambio que nadie volvió a usar.
 auth.use("/auth/*", async (c, next) => {
   const ahora = new Date().toISOString();
   await c.env.DB.batch([
@@ -210,14 +234,14 @@ auth.post("/auth/registro/verificar", async (c) => {
           "INSERT INTO passkeys (id, clave_publica, contador, transportes, equipo, creado, ultimo_uso) VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(cred.id, aBase64Url(cred.publicKey), cred.counter, cred.transports ? JSON.stringify(cred.transports) : null, b.equipo, aISO(ahora), aISO(ahora)),
-      sentenciaSesion(c.env.DB, cred.id, await sha256Hex(token), ahora),
+      sentenciaSesion(c.env.DB, cred.id, await sha256Hex(token), ahora, b.equipo),
     ]);
   } catch (e) {
     // El código ya está gastado: hay que pedir otro.
     console.warn("auth: registro no guardado:", mensaje(e));
     return c.json({ error: "no se pudo guardar la passkey; pide otro código" }, 500);
   }
-  return c.json({ token, expira: aISO(ahora + MS_SESION) });
+  return c.json({ token, expira: SIN_VENCIMIENTO });
 });
 
 auth.post("/auth/entrada/opciones", async (c) => {
@@ -268,12 +292,34 @@ auth.post("/auth/entrada/verificar", async (c) => {
     c.env.DB
       .prepare("UPDATE passkeys SET contador = MAX(contador, ?), ultimo_uso = ? WHERE id = ?")
       .bind(verificacion.authenticationInfo.newCounter, aISO(ahora), pk.id),
-    sentenciaSesion(c.env.DB, pk.id, await sha256Hex(token), ahora),
+    sentenciaSesion(c.env.DB, pk.id, await sha256Hex(token), ahora, nombreEquipo(c.req.header("User-Agent"))),
   ]);
-  return c.json({ token, expira: aISO(ahora + MS_SESION) });
+  return c.json({ token, expira: SIN_VENCIMIENTO });
 });
 
 auth.post("/auth/salir", exigirSesion, async (c) => {
   await c.env.DB.prepare("DELETE FROM sesiones WHERE token_hash = ?").bind(c.get("sesionHash")).run();
+  return c.body(null, 204);
+});
+
+// ---------- Sesiones abiertas (Ajustes › Dispositivos) ----------
+// El id de una sesión es el arranque del SHA-256 de su token: la identifica sin servir para entrar.
+
+auth.get("/auth/sesiones", exigirSesion, async (c) => {
+  const { results } = await c.env.DB
+    .prepare(
+      `SELECT substr(token_hash, 1, 16) AS id, COALESCE(equipo, 'Equipo') AS equipo, creado, ultimo_uso, token_hash = ? AS esta
+       FROM sesiones WHERE expira > ? ORDER BY esta DESC, COALESCE(ultimo_uso, creado) DESC`,
+    )
+    .bind(c.get("sesionHash"), new Date().toISOString())
+    .all<{ id: string; equipo: string; creado: string; ultimo_uso: string | null; esta: number }>();
+  return c.json({ sesiones: results.map((s) => ({ ...s, esta: s.esta === 1 })) });
+});
+
+auth.delete("/auth/sesiones/:id", exigirSesion, async (c) => {
+  const id = c.req.param("id");
+  if (!ID_SESION.test(id)) return c.json({ error: "id inválido" }, 400);
+  const r = await c.env.DB.prepare("DELETE FROM sesiones WHERE substr(token_hash, 1, 16) = ?").bind(id).run();
+  if (r.meta.changes === 0) return c.json({ error: "no encontrada" }, 404);
   return c.body(null, 204);
 });

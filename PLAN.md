@@ -50,7 +50,7 @@
   - R2: PDF, PNG y HTML. Se guarda todo y nunca se borra.
 - **Confidencialidad:** nada es confidencial; también entran nómina, gastos y aguinaldo.
 - **Una tarjeta por envío:** junta todos los archivos y textos del mismo envío.
-- **Bloqueo con Face ID / Touch ID al abrir:** passkey WebAuthn verificada por el Worker; si la Mac no tiene Touch ID, pide su contraseña. La app lo pide sola al abrir y al volver, con el botón como respaldo, y queda desbloqueada 15 min después de salir (decisión del 5-dic-2026).
+- **Bloqueo con Face ID / Touch ID al abrir:** passkey WebAuthn verificada por el Worker; si la Mac no tiene Touch ID, pide su contraseña. **Equipo recordado (decisión de Alejandro, 7-dic-2026; reemplaza la de los 15 min del 5-dic):** un equipo que ya entró abre directo, sin Face ID / Touch ID, ni al abrir ni en Ajustes. Face ID solo para dar de alta un equipo o para volver a entrar si se le cerró la sesión. La sesión no vence sola: se cierra desde Ajustes › Dispositivos ("Sesiones abiertas").
   - Sin sesión válida nadie escribe en la API.
   - Los archivos se sirven por una URL larga imposible de adivinar.
 - **Silencio de 22:00 a 7:00 CDMX:** lo que llegue se junta en un solo aviso a las 7:00. Es el cron de las 13:00 UTC (México no cambia de horario).
@@ -98,7 +98,7 @@
     - antes del 3-dic a las 9:09 CDMX = "ya enviado";
     - después = "por reenviar".
 - **Alta de cada equipo:** un código de un solo uso, guardado en el Llavero, para registrar su passkey.
-- **Sesión:** token bearer, porque Safari bloquea las cookies de terceros; se guarda en `localStorage` para que los 15 min sobrevivan si iOS cierra la app.
+- **Sesión:** token bearer, porque Safari bloquea las cookies de terceros; se guarda en `localStorage` y no vence sola (equipo recordado); el Worker anota equipo y último uso de cada sesión. Los 15 min solo cuentan para la entrada sin red (solo lectura).
 - **Sin conexión:** desbloqueo local y solo lectura.
 - **Llavero:** el token de ingesta va en el servicio `chasep-reportes`, cuenta `ingest`.
 
@@ -190,6 +190,7 @@ Desde la Fase 3 (6-dic-2026), el watcher lee solo una carpeta:
 | `PATCH /cards/:id` (pie editado, ✓ por destino; con `version_archivos`, 409 si la tarjeta cambió) | App con sesión | 1 |
 | `GET` / `PUT /config` | App con sesión | 1 |
 | `/auth/*` (alta y entrada con passkey) | App | 1 |
+| `GET /auth/sesiones` · `DELETE /auth/sesiones/:id` (sesiones abiertas; equipo recordado) | App con sesión | 4 |
 | `GET /f/:token` (archivo por URL larga) | App | 1 |
 | `POST /subscribe` · `DELETE /subscribe/:id` · `POST /push/prueba` | App con sesión | 2 |
 | `GET` / `POST /q/:token` (página de Vanessa) | Vanessa | 2 |
@@ -401,6 +402,7 @@ Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con e
   - Tarjetas de la semana: `chasep_interno-2026-12-07`, `icebreakers-2026-12-06` y `bootcamp_corte-2026-12-07` ya traen su HTML (directo a R2 y D1, sin reabrirlas). Compras del 7-dic no llegó (la app avisó "No llegó" a las 18:30); cuando corra con la skill nueva, traerá su HTML sola.
   - Límites: en CHASEP interno los bonos siguen pidiendo PIN e internet; Compras lleva el periodo que abre (otro periodo pide internet).
   - Reporte HyCite (crecimiento): un solo PDF, el de `tools/hycite/pdf.py` pasado por `ajustar.py`; sin `captura.py` (lo eligió Alejandro el 7-dic al ver los dos lado a lado). Paso 17 de `docs/fase-3/LEEME.md`, por pegar en Workflow antes del 10-dic.
+- [x] **8. Equipo recordado** (encargo del 7-dic-2026, publicado esa noche): la app entra directo en los equipos ya dados de alta; la sesión no vence y se cierra desde Ajustes › Dispositivos › "Sesiones abiertas" (equipo, último uso, "Cerrar"). Migración `0007_sesiones_recordadas.sql` (solo agrega `equipo` y `ultimo_uso`). Cerrar una sesión no quita los avisos de ese equipo ("Quitar" va aparte). Lo que queda expuesto: quien tenga el iPhone o la Mac desbloqueados abre la app sin más.
 - [ ] **4. Buscar dentro de los PDF** (martes 8-dic, toca el watcher).
 - [ ] **3. Comparar cortes** (martes 8-dic).
 - [ ] **2. Portada con KPIs del día** (martes 8-dic, al final: requiere cambiar las tareas en Workflow).

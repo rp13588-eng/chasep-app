@@ -111,18 +111,20 @@ export function nombreEquipo(userAgent) {
 }
 
 /**
- * Al abrir la app o al volver a ella: ¿sigue desbloqueada sin pedir Face ID / Touch ID?
- * Sí solo si hay sesión sin vencer (o entró en solo lectura) y pasaron menos de `limiteMs` desde la mayor entre `ocultoDesde` (se ocultó una ventana) y `visibleEn` (otra seguía visible).
- * → "sesion" | "solo-lectura" | null (bloquear)
+ * Al abrir la app o al volver a ella: ¿entra sin pedir Face ID / Touch ID?
+ * - Equipo recordado (7-dic-2026): con sesión guardada entra siempre, sin plazo. La sesión no vence sola; si se cerró
+ *   desde otro equipo, el Worker responde 401 y `pedir` bloquea la app.
+ * - Sin sesión, la entrada sin red (solo lectura) dura `limiteMs` desde la mayor entre `ocultoDesde` (se ocultó una
+ *   ventana) y `visibleEn` (otra seguía visible).
+ * → "sesion" | "solo-lectura" | null (pedir Face ID / Touch ID)
  */
 export function sigueDesbloqueada({ sesion, soloLectura, ocultoDesde, visibleEn = null, ahora, limiteMs }) {
-  // Los 15 min cuentan desde la última señal de la app: cuando se ocultó una ventana o cuando otra seguía visible.
+  if (sesion && typeof sesion.token === "string" && sesion.token) return "sesion";
+  if (!soloLectura) return null;
   const horas = [ocultoDesde, visibleEn].filter((n) => typeof n === "number" && Number.isFinite(n));
   if (!horas.length) return null;
   const fuera = ahora - Math.max(...horas);
-  if (fuera < 0 || fuera >= limiteMs) return null;
-  if (sesion && typeof sesion.token === "string" && sesion.token && Date.parse(sesion.expira) > ahora) return "sesion";
-  return soloLectura ? "solo-lectura" : null;
+  return fuera < 0 || fuera >= limiteMs ? null : "solo-lectura";
 }
 
 /** Texto en español para un error de la ceremonia de passkey o de la API. */
@@ -553,6 +555,14 @@ export function textoEquipo(e, ahora = new Date()) {
   const partes = [e.equipo];
   if (e.este) partes.push("este equipo");
   if (e.ultimo_ok) partes.push(`último aviso ${textoFechaHora(e.ultimo_ok, ahora)}`);
+  return partes.join(" · ");
+}
+
+/** Una fila de la lista de sesiones abiertas: "iPhone · este equipo · último uso Hoy 21:02" o "Mac · sin uso reciente". */
+export function textoSesion(s, ahora = new Date()) {
+  const partes = [s.equipo || "Equipo"];
+  if (s.esta) partes.push("este equipo");
+  partes.push(s.ultimo_uso ? `último uso ${textoFechaHora(s.ultimo_uso, ahora)}` : `abierta ${textoFechaHora(s.creado, ahora)}`);
   return partes.join(" · ");
 }
 

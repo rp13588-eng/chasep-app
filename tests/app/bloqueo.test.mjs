@@ -42,28 +42,30 @@ const { vistaBloqueo } = await import("../../app/js/bloqueo.js");
 
 const sesionValida = { token: "t", expira: VIGENTE };
 
-// --- Lógica pura: plazo de 15 minutos ---
+// --- Lógica pura: equipo recordado (con sesión, sin plazo) y entrada sin red (15 minutos) ---
 
 const decide = (o) => sigueDesbloqueada({ sesion: sesionValida, soloLectura: false, ocultoDesde: 0, ahora: 0, limiteMs: 15 * MIN, ...o });
 
-test("sigueDesbloqueada: con 14:59 oculta sigue; con 15:00 bloquea", () => {
+test("sigueDesbloqueada: equipo recordado · con sesión guardada entra siempre, sin plazo", () => {
   assert.equal(decide({ ahora: 15 * MIN - 1000 }), "sesion");
-  assert.equal(decide({ ahora: 15 * MIN }), null);
-  assert.equal(decide({ ahora: 3 * 60 * MIN }), null);
+  assert.equal(decide({ ahora: 15 * MIN }), "sesion");
+  assert.equal(decide({ ahora: 90 * 24 * 60 * MIN }), "sesion");
 });
 
-test("sigueDesbloqueada: sin hora de ocultarse bloquea", () => {
-  assert.equal(decide({ ocultoDesde: null }), null);
-  assert.equal(decide({ ocultoDesde: Number.NaN }), null);
+test("sigueDesbloqueada: con sesión no hace falta ninguna hora guardada", () => {
+  assert.equal(decide({ ocultoDesde: null }), "sesion");
+  assert.equal(decide({ ocultoDesde: Number.NaN }), "sesion");
 });
 
-test("sigueDesbloqueada: sin sesión o con la sesión vencida bloquea", () => {
+test("sigueDesbloqueada: sin sesión bloquea; la fecha `expira` guardada ya no cuenta (la sesión no vence sola)", () => {
   const ahora = Date.parse("2026-12-05T12:00:00Z");
   const ocultoDesde = ahora - MIN;
   assert.equal(decide({ sesion: null, ocultoDesde, ahora }), null);
-  assert.equal(decide({ sesion: { token: "t", expira: "2026-12-05T11:59:00Z" }, ocultoDesde, ahora }), null);
-  assert.equal(decide({ sesion: { token: "t", expira: "basura" }, ocultoDesde, ahora }), null);
   assert.equal(decide({ sesion: { token: "", expira: VIGENTE }, ocultoDesde, ahora }), null);
+  assert.equal(decide({ sesion: { expira: VIGENTE }, ocultoDesde, ahora }), null);
+  // Una sesión de 12 h guardada antes del cambio: si el Worker ya no la reconoce responde 401 y `pedir` bloquea.
+  assert.equal(decide({ sesion: { token: "t", expira: "2026-12-05T11:59:00Z" }, ocultoDesde, ahora }), "sesion");
+  assert.equal(decide({ sesion: { token: "t", expira: "basura" }, ocultoDesde, ahora }), "sesion");
   assert.equal(decide({ ocultoDesde, ahora }), "sesion");
 });
 
@@ -73,8 +75,9 @@ test("sigueDesbloqueada: solo lectura dentro de 15 min sigue; después bloquea",
   assert.equal(decide({ sesion: null, soloLectura: true, ocultoDesde: null }), null);
 });
 
-test("sigueDesbloqueada: un reloj que retrocedió bloquea", () => {
-  assert.equal(decide({ ocultoDesde: 10 * MIN, ahora: 5 * MIN }), null);
+test("sigueDesbloqueada: un reloj que retrocedió bloquea la entrada sin red; con sesión no importa", () => {
+  assert.equal(decide({ sesion: null, soloLectura: true, ocultoDesde: 10 * MIN, ahora: 5 * MIN }), null);
+  assert.equal(decide({ ocultoDesde: 10 * MIN, ahora: 5 * MIN }), "sesion");
 });
 
 // --- Guardado ---
@@ -122,22 +125,26 @@ test("ponerSoloLectura marca el equipo como ya usado", () => {
   assert.equal(sesionJs.yaEntro(), true);
 });
 
-test("estadoAlVolver: lee lo guardado; a los 15 min borra nada pero pide bloquear", () => {
+test("estadoAlVolver: con sesión guardada entra sin plazo; la entrada sin red dura 15 min", () => {
   almacenLocal.clear();
   const ahora = Date.now();
   sesionJs.guardar(sesionValida);
   almacenLocal.delete("chasep.visible-en");
-  assert.equal(sesionJs.estadoAlVolver(ahora), null); // sin ninguna hora, en frío bloquea
-  sesionJs.marcarOculta(ahora - 15 * MIN + 1000);
-  assert.equal(sesionJs.estadoAlVolver(ahora), "sesion");
+  assert.equal(sesionJs.estadoAlVolver(ahora), "sesion"); // en frío, sin ninguna hora guardada
   sesionJs.marcarOculta(ahora - 15 * MIN);
-  assert.equal(sesionJs.estadoAlVolver(ahora), null);
+  assert.equal(sesionJs.estadoAlVolver(ahora), "sesion");
+  sesionJs.marcarOculta(ahora - 30 * 24 * 60 * MIN);
+  assert.equal(sesionJs.estadoAlVolver(ahora), "sesion");
   sesionJs.cerrar();
+  assert.equal(sesionJs.estadoAlVolver(ahora), null);
   // Con la misma hora: si ponerSoloLectura tomara su propio Date.now(), un milisegundo de diferencia la dejaría
   // "en el futuro" respecto a `ahora` y bloquearía (antes fallaba a veces por eso).
   sesionJs.ponerSoloLectura(ahora);
   sesionJs.marcarOculta(ahora - 14 * MIN);
   assert.equal(sesionJs.estadoAlVolver(ahora), "solo-lectura");
+  almacenLocal.set("chasep.visible-en", String(ahora - 15 * MIN));
+  sesionJs.marcarOculta(ahora - 15 * MIN);
+  assert.equal(sesionJs.estadoAlVolver(ahora), null);
 });
 
 test("ponerSoloLectura usa la hora que se le pasa", () => {
@@ -380,11 +387,23 @@ test("resolverDesbloqueo: desminimizar tras 20 min con otra ventana visible sigu
   assert.deepEqual(sesionJs.obtener(), sesionValida);
 });
 
-test("resolverDesbloqueo: una sola ventana oculta 15 min bloquea y borra", () => {
+test("resolverDesbloqueo: equipo recordado · una sola ventana oculta 15 min (o un mes) sigue y no borra nada", () => {
   almacenLocal.clear();
   const ahora = Date.now();
   sesionJs.guardar(sesionValida);
   almacenLocal.set("chasep.visible-en", String(ahora - 15 * MIN - 5_000));
+  sesionJs.marcarOculta(ahora - 15 * MIN);
+  assert.equal(sesionJs.resolverDesbloqueo(ahora), "sesion");
+  sesionJs.marcarOculta(ahora - 30 * 24 * 60 * MIN);
+  almacenLocal.delete("chasep.visible-en");
+  assert.equal(sesionJs.resolverDesbloqueo(ahora), "sesion");
+  assert.deepEqual(sesionJs.obtener(), sesionValida);
+});
+
+test("resolverDesbloqueo: sin red (solo lectura), una sola ventana oculta 15 min bloquea y borra", () => {
+  almacenLocal.clear();
+  const ahora = Date.now();
+  sesionJs.ponerSoloLectura(ahora - 15 * MIN - 5_000);
   sesionJs.marcarOculta(ahora - 15 * MIN);
   assert.equal(sesionJs.resolverDesbloqueo(ahora), null);
   assert.deepEqual([...almacenLocal.keys()], ["chasep.ya-entro"]);
@@ -410,24 +429,22 @@ test("latido: solo con sesión o solo lectura; mostrar el bloqueo (cerrar) lo bo
 
 // --- Ronda 2 · el latido no revive un plazo ni late sin esta ventana desbloqueada y visible ---
 
-test("latido: un intervalo que corre antes del manejador tras 20 min oculta no escribe, y el regreso bloquea", () => {
+test("latido: sin red, un intervalo que corre antes del manejador tras 20 min oculta no escribe, y el regreso bloquea", () => {
   almacenLocal.clear();
   document.hidden = false;
-  sesionJs.guardar(sesionValida);
   const ahora = Date.now();
+  sesionJs.ponerSoloLectura(ahora - 20 * MIN);
   sesionJs.alOcultarse(ahora - 20 * MIN);
-  almacenLocal.set("chasep.visible-en", String(ahora - 20 * MIN));
   sesionJs.latido(ahora); // WebKit: el intervalo corre con document.hidden en false antes del evento
   assert.equal(almacenLocal.get("chasep.visible-en"), String(ahora - 20 * MIN));
   assert.equal(sesionJs.resolverDesbloqueo(ahora), null);
 });
 
-test("latido: aunque la bandera siga encendida, no revive un plazo vencido", () => {
+test("latido: sin red, aunque la bandera siga encendida, no revive un plazo vencido", () => {
   almacenLocal.clear();
   document.hidden = false;
-  sesionJs.guardar(sesionValida); // bandera encendida
   const ahora = Date.now();
-  almacenLocal.set("chasep.visible-en", String(ahora - 16 * MIN));
+  sesionJs.ponerSoloLectura(ahora - 16 * MIN); // bandera encendida
   sesionJs.latido(ahora);
   assert.equal(almacenLocal.get("chasep.visible-en"), String(ahora - 16 * MIN));
 });
@@ -485,12 +502,14 @@ test("latido: al volver desbloqueada y visible esta ventana empieza a latir", ()
   assert.equal(almacenLocal.get("chasep.visible-en"), String(ahora + 1000));
 });
 
-test("sigueDesbloqueada: cuenta desde el mayor entre visibleEn y ocultoDesde; ignora inválidos", () => {
-  const base = { sesion: sesionValida, soloLectura: false, limiteMs: 15 * MIN };
+test("sigueDesbloqueada: sin red cuenta desde el mayor entre visibleEn y ocultoDesde; ignora inválidos", () => {
+  const base = { sesion: null, soloLectura: true, limiteMs: 15 * MIN };
   const ahora = Date.parse("2026-12-05T12:00:00Z");
-  assert.equal(sigueDesbloqueada({ ...base, ahora, ocultoDesde: ahora - 20 * MIN, visibleEn: ahora - 1000 }), "sesion");
-  assert.equal(sigueDesbloqueada({ ...base, ahora, ocultoDesde: null, visibleEn: ahora - 1000 }), "sesion");
+  assert.equal(sigueDesbloqueada({ ...base, ahora, ocultoDesde: ahora - 20 * MIN, visibleEn: ahora - 1000 }), "solo-lectura");
+  assert.equal(sigueDesbloqueada({ ...base, ahora, ocultoDesde: null, visibleEn: ahora - 1000 }), "solo-lectura");
   assert.equal(sigueDesbloqueada({ ...base, ahora, ocultoDesde: Number.NaN, visibleEn: ahora - 16 * MIN }), null);
   assert.equal(sigueDesbloqueada({ ...base, ahora, ocultoDesde: null, visibleEn: null }), null);
   assert.equal(sigueDesbloqueada({ ...base, ahora, ocultoDesde: ahora - MIN, visibleEn: ahora + 5 * MIN }), null, "reloj hacia atrás");
+  // Con sesión guardada nada de esto cuenta.
+  assert.equal(sigueDesbloqueada({ ...base, sesion: sesionValida, ahora, ocultoDesde: null, visibleEn: null }), "sesion");
 });

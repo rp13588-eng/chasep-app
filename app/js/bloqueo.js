@@ -177,7 +177,7 @@ export function vistaBloqueo({ alEntrar, alSoloLectura, autenticar = startAuthen
       h("h1", { class: "titulo" }, "Desbloquear")),
     h("div", { class: "panel panel-acceso" },
       h("div", { class: "insignia" }, icono(TRAZOS_HUELLA, 30)),
-      h("p", { class: "texto-suave" }, "Confirma con Face ID o Touch ID para ver tus reportes."),
+      h("p", { class: "texto-suave" }, "Confirma una vez con Face ID o Touch ID. Este equipo queda recordado y la app entra directo."),
       boton,
       mensaje,
       h("a", { class: "enlace-aparte", href: "#/alta" }, "¿Equipo nuevo? Darlo de alta")));

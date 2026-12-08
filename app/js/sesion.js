@@ -1,6 +1,7 @@
-// La sesión vive en localStorage (misma clave y mismo origen, chasep-app.pages.dev, para todas las pestañas):
-// así los 15 min desbloqueada sobreviven si iOS cierra la app en segundo plano. Junto a ella se guardan
-// la hora en que se ocultó la app, el latido de la ventana visible (`chasep.visible-en`, para varias ventanas), la marca de solo lectura y la de "este equipo ya entró".
+// La sesión vive en localStorage (misma clave y mismo origen, chasep-app.pages.dev, para todas las pestañas).
+// Equipo recordado (7-dic-2026): mientras exista, la app entra directo, sin Face ID / Touch ID y sin plazo; se cierra
+// desde Ajustes › Dispositivos. Junto a ella se guardan la hora en que se ocultó la app y el latido de la ventana
+// visible (`chasep.visible-en`), que ya solo cuentan para la entrada sin red (solo lectura, 15 min), y la marca de "este equipo ya entró".
 import { CLAVE_SESION, CLAVE_OCULTA, CLAVE_SOLO_LECTURA, CLAVE_YA_ENTRO, CLAVE_VISIBLE, BLOQUEO_MS } from "./config.js";
 import { sigueDesbloqueada } from "./logica.js";
 
@@ -20,7 +21,7 @@ export function obtener() {
   return null;
 }
 
-// Sesión nueva: la cuenta de los 15 min empieza al volver a ocultarse la app.
+// Sesión nueva: el equipo queda recordado.
 export function guardar(s) {
   globalThis.localStorage.setItem(CLAVE_SESION, JSON.stringify({ token: s.token, expira: s.expira }));
   borrar(CLAVE_OCULTA);
@@ -77,7 +78,7 @@ export function latido(ahora = Date.now()) {
   if (estadoAlVolver(ahora) !== null) escribir(CLAVE_VISIBLE, String(ahora));
 }
 
-/** Al abrir la app o al volver a ella: "sesion" | "solo-lectura" si sigue desbloqueada (menos de 15 min sin señal), o null. */
+/** Al abrir la app o al volver a ella: "sesion" (equipo recordado), "solo-lectura" (menos de 15 min sin señal) o null. */
 export function estadoAlVolver(ahora = Date.now()) {
   return sigueDesbloqueada({
     sesion: obtener(), soloLectura: enSoloLectura(), ocultoDesde: leerOculta(), visibleEn: leerVisible(), ahora, limiteMs: BLOQUEO_MS,

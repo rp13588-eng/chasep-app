@@ -162,6 +162,15 @@ test("textoEquipo: nombre, marca de este equipo y último aviso", () => {
   assert.match(textoEquipo({ equipo: "Mac mini", este: false, ultimo_ok: "2026-12-14T18:05:00-06:00" }, ahora), /^Mac mini · último aviso /);
 });
 
+test("textoSesion: equipo, marca de este equipo y último uso (o cuándo se abrió)", async () => {
+  const { textoSesion } = await import("../../app/js/logica.js");
+  const ahora = new Date("2026-12-07T22:30:00-06:00");
+  assert.equal(textoSesion({ equipo: "iPhone", esta: 1, creado: "2026-12-07T08:00:00-06:00", ultimo_uso: "2026-12-07T21:02:00-06:00" }, ahora),
+    "iPhone · este equipo · último uso Hoy 21:02");
+  assert.equal(textoSesion({ equipo: "Mac", esta: 0, creado: "2026-12-06T09:15:00-06:00", ultimo_uso: null }, ahora), "Mac · abierta Ayer 09:15");
+  assert.equal(textoSesion({ esta: 0, creado: "2026-12-07T09:15:00-06:00", ultimo_uso: null }, ahora), "Equipo · abierta Hoy 09:15");
+});
+
 test("llaveAplicacion: base64url de 65 bytes a Uint8Array", () => {
   const b = new Uint8Array(65).map((_, i) => i);
   const texto = Buffer.from(b).toString("base64url");

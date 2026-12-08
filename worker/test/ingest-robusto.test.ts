@@ -12,6 +12,11 @@ describe("una falla después de guardar la tarjeta", () => {
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify(await suscripcionDePrueba()),
     });
+    // Sin silencio: la prueba usa el reloj de verdad y de noche (22:00–7:00) el aviso quedaría pendiente.
+    const auth = { Authorization: `Bearer ${token}` };
+    const config = await (await pedir("/config", { headers: auth })).json<Record<string, unknown>>();
+    const sinSilencio = { ...config, silencio: { activo: false, inicio: "22:00", fin: "07:00" } };
+    expect((await pedir("/config", { method: "PUT", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(sinSilencio) })).status).toBe(200);
     const llamadas: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (e) => {
       llamadas.push(new Request(e as RequestInfo).url);

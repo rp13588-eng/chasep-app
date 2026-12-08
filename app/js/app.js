@@ -105,8 +105,8 @@ function mostrarPaneles(ruta) {
 
 function mostrar(ruta) {
   const publica = ruta.nombre === "bloqueo" || ruta.nombre === "alta";
-  // En localhost con sesión guardada (vista previa) no hay bloqueo.
-  if (ruta.nombre === "bloqueo" && enLocal && obtener()) return ir("#/bandeja");
+  // Equipo recordado: con sesión guardada no hay pantalla de bloqueo. Quien la cierra (Salir, un 401) borra antes la sesión.
+  if (ruta.nombre === "bloqueo" && obtener()) return ir("#/bandeja");
   if (ruta.nombre === "bloqueo") {
     // Mostrar el bloqueo cierra la sesión local; entrar siempre crea una nueva.
     cerrar();
@@ -133,7 +133,7 @@ function bloquear() {
 globalThis.addEventListener("chasep:bloquear", bloquear);
 
 // La hora en que se ocultó la app vive en localStorage: sobrevive si iOS la cierra en segundo plano.
-// Al volver, o al abrirla en frío, sigue desbloqueada solo si pasaron menos de 15 min (BLOQUEO_MS).
+// Al volver, o al abrirla en frío: con sesión guardada entra directo; la entrada sin red dura 15 min (BLOQUEO_MS).
 const esPublica = () => ["bloqueo", "alta"].includes(location.hash.replace(/^#\//, ""));
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return alOcultarse();
@@ -146,7 +146,7 @@ globalThis.addEventListener("pagehide", () => alOcultarse());
 // Latido: mientras esta ventana sigue visible y desbloqueada, las demás ventanas lo ven y no cierran la sesión.
 setInterval(() => { if (!document.hidden) latido(); }, 30000);
 
-// Apertura en frío: sin sesión vigente, o con 15 min o más sin señal de ninguna ventana, se borra lo guardado y `mostrar` lleva al bloqueo.
+// Apertura en frío: sin sesión guardada (y sin solo lectura vigente) se borra lo guardado y `mostrar` lleva al bloqueo.
 if (!enLocal) {
   if (resolverDesbloqueo(Date.now(), { latir: !esPublica() }) === "solo-lectura") fijarSoloLectura(true);
 }

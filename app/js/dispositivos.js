@@ -1,8 +1,9 @@
-// Ajustes › Dispositivos: activar los avisos en este equipo, ver y quitar equipos, y mandar un aviso de prueba.
+// Ajustes › Dispositivos: activar los avisos en este equipo, ver y quitar equipos, mandar un aviso de prueba,
+// y ver y cerrar las sesiones abiertas (equipo recordado: una sesión no vence sola, se cierra aquí).
 // En iPhone los avisos solo funcionan con la app agregada a la pantalla de inicio, y el permiso se pide
 // dentro del toque: por eso `Notification.requestPermission()` es lo primero que espera `activar`.
 import { pedir, SinConexion } from "./api.js";
-import { conLimite, estadoAvisos, hashEndpoint, llaveAplicacion, marcarEste, nombreEquipo, TEXTOS_AVISOS, textoEquipo } from "./logica.js";
+import { conLimite, estadoAvisos, hashEndpoint, llaveAplicacion, marcarEste, nombreEquipo, TEXTOS_AVISOS, textoEquipo, textoSesion } from "./logica.js";
 import { h, aviso } from "./ui.js";
 
 const esIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -21,8 +22,9 @@ async function suscripcionLocal() {
 }
 
 /** El panel se crea una vez y la vista de Ajustes lo vuelve a poner en cada repintado. */
-export function panelDispositivos({ soloLectura = false } = {}) {
+export function panelDispositivos({ soloLectura = false, alCerrarEsta = null } = {}) {
   let equipos = null; // null = cargando
+  let sesiones = null; // null = no se pudo leer
   let error = null;
   let ocupado = false;
   let suscrito = false;
@@ -35,12 +37,15 @@ export function panelDispositivos({ soloLectura = false } = {}) {
   async function cargar() {
     error = null;
     try {
-      const [lista, local, vapid] = await Promise.all([
+      const [lista, local, vapid, abiertas] = await Promise.all([
         pedir("/subscribe"),
         suscripcionLocal().catch(() => null),
         publica ? { publica } : pedir("/vapid"),
+        // Si falla, los avisos se siguen viendo; un 401 ya bloqueó la app desde `pedir`.
+        pedir("/auth/sesiones").catch(() => null),
       ]);
       publica = vapid.publica;
+      sesiones = abiertas ? abiertas.sesiones : null;
       // No se vuelve a dar de alta solo: si lo quitaron desde otro equipo, aquí aparece "Activar" otra vez.
       const marcado = marcarEste(lista.equipos, local ? await hashEndpoint(local.endpoint) : null);
       equipos = marcado.equipos;
@@ -86,6 +91,22 @@ export function panelDispositivos({ soloLectura = false } = {}) {
     }
   }
 
+  // Cerrar la sesión de otro equipo: ese equipo vuelve a pedir Face ID / Touch ID. Sus avisos se quitan aparte, con "Quitar".
+  async function cerrarSesion(s) {
+    if (s.esta) return alCerrarEsta?.();
+    ocupado = true;
+    pintar();
+    try {
+      await pedir(`/auth/sesiones/${encodeURIComponent(s.id)}`, { metodo: "DELETE" });
+      aviso(`Cerraste la sesión de ${s.equipo}`);
+    } catch {
+      aviso("No se pudo cerrar la sesión");
+    } finally {
+      ocupado = false;
+      await cargar();
+    }
+  }
+
   async function probar() {
     ocupado = true;
     pintar();
@@ -118,6 +139,16 @@ export function panelDispositivos({ soloLectura = false } = {}) {
         : equipos ? h("p", { class: "texto-suave" }, "Ningún equipo recibe avisos todavía.") : null,
       equipos && equipos.length > 0
         ? h("button", { class: "boton boton-claro", type: "button", disabled: bloqueado, onclick: probar }, "Enviar aviso de prueba")
+        : null,
+      sesiones && sesiones.length > 0 ? h("h3", { class: "seccion-titulo sesiones-titulo" }, "Sesiones abiertas") : null,
+      sesiones && sesiones.length > 0
+        ? h("p", { class: "texto-suave" }, "Cada equipo queda recordado y entra sin Face ID. Cierra aquí la sesión de un equipo que ya no uses.")
+        : null,
+      sesiones && sesiones.length > 0
+        ? h("ul", { class: "lista-equipos lista-sesiones" }, sesiones.map((s) =>
+          h("li", { class: `fila-equipo${s.esta ? " este" : ""}` },
+            h("span", { class: "equipo-nombre" }, textoSesion(s)),
+            h("button", { class: "boton boton-claro", type: "button", disabled: bloqueado, onclick: () => cerrarSesion(s), "aria-label": `Cerrar la sesión de ${s.equipo}${s.esta ? " (este equipo)" : ""}` }, "Cerrar"))))
         : null,
     ].filter(Boolean));
   }

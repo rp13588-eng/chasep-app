@@ -310,7 +310,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
 
   let botonGuardar = null;
   // Se crea una vez: guarda su propio estado y la vista lo vuelve a poner en cada repintado.
-  const dispositivos = panelDispositivos({ soloLectura });
+  const dispositivos = panelDispositivos({ soloLectura, alCerrarEsta: () => salir() });
   const horarios = panelHorarios({ soloLectura });
 
   async function cargar() {
