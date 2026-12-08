@@ -4,7 +4,7 @@ Cuando el portal Hycite pide iniciar sesión, la tarea deja esta tarjeta en vez 
 
 - **Tareas:** "CHASEP interno" (`trig_015894voRXKt5YPDJqeK9o2T`, lunes 9:28) y "Reporte HyCite" (`trig_01D3z4UH5P5QwgdVNyqFM4ec`, solo su Parte A del día 1).
 - **Se cierra sola:** cuando llega una tarjeta `chasep_interno` (el corte del lunes o el cierre de mes). El Reporte HyCite y Compras no la cierran.
-- **Recordatorios:** la app avisa otra vez a los 60 min y a las 3 h si sigue pendiente. Después sale en el resumen de las 7:00 hasta que se haga.
+- **Recordatorios:** la app avisa otra vez a los 60 min y a las 3 h si sigue pendiente. Después sale en el resumen de las 7:00 hasta que se haga. La tarea ya no manda su recordatorio de los 60 min; su aviso de "dejé de esperar la sesión" sigue siendo una tarjeta de aviso.
 - **A mano:** en el detalle, "Marcar como hecha" (y el ✓ se puede quitar).
 - **No cambia la espera de la tarea:** cuánto espera la sesión y cómo reintenta CHASEP interno y Compras lo decide cada tarea.
 
@@ -35,7 +35,7 @@ Cuando el portal Hycite pida iniciar sesión (paso 3 de CHASEP interno; A3 de Re
 - `archivos`: [].
 - `kpi`: "<para qué> · ya está abierto en la Mac mini", con <para qué> = "Para CHASEP interno y Compras" (lunes) o "Para el cierre de mes" (día 1).
 - No pongas `destinos`, `pie`, `texto_extra` ni `link`: la app pone el botón "Entrar al portal" y lo demás.
-- No mandes el recordatorio de los 60 min ni el de las 3 h: la app los da sola mientras la tarjeta siga pendiente.
+- No mandes el recordatorio de los 60 min: la app recuerda sola (a los 60 min y a las 3 h) mientras la tarjeta siga pendiente. El aviso de cuando dejas de esperar la sesión sí va, como tarjeta de aviso `avisos-…`, con el texto que diga el prompt.
 - No la cierres, no la borres y no la vuelvas a escribir: la app la marca como hecha cuando llega la tarjeta del corte (`chasep_interno-…`).
 - Lo demás no cambia: la ventana del portal abierta en la Mac, cómo detectas la sesión y cuánto la esperas, y los avisos `avisos-…` de fallas ("⚠️ … no salió completo").
 ```
