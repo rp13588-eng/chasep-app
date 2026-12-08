@@ -400,6 +400,7 @@ Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con e
   - Skill: `docs/fase-3/LEEME.md`, paso 16. Lo pega Alejandro en Workflow después de las 19:25 del 7-dic.
   - Tarjetas de la semana: `chasep_interno-2026-12-07`, `icebreakers-2026-12-06` y `bootcamp_corte-2026-12-07` ya traen su HTML (directo a R2 y D1, sin reabrirlas). Compras del 7-dic no llegó (la app avisó "No llegó" a las 18:30); cuando corra con la skill nueva, traerá su HTML sola.
   - Límites: en CHASEP interno los bonos siguen pidiendo PIN e internet; Compras lleva el periodo que abre (otro periodo pide internet).
+  - Reporte HyCite (crecimiento): un solo PDF, el de `tools/hycite/pdf.py` pasado por `ajustar.py`; sin `captura.py` (lo eligió Alejandro el 7-dic al ver los dos lado a lado). Paso 17 de `docs/fase-3/LEEME.md`, por pegar en Workflow antes del 10-dic.
 - [ ] **4. Buscar dentro de los PDF** (martes 8-dic, toca el watcher).
 - [ ] **3. Comparar cortes** (martes 8-dic).
 - [ ] **2. Portada con KPIs del día** (martes 8-dic, al final: requiere cambiar las tareas en Workflow).
