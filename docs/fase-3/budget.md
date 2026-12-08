@@ -10,7 +10,7 @@ Esta tarea ya no usa WhatsApp. Deja el corte como una sola tarjeta en la app CHA
 - **Paso 2 (¿ya salió?):** no leas el grupo.
   - Revisa con `ls` (osascript) la carpeta /Users/alejandrosepulveda/Claude/Reportes/salida/budget-<L>-<AAAA-MM-DD>/, con la fecha CDMX de hoy.
   - Si ya tiene su `budget-<L>-<AAAA-MM-DD>.meta.json`, responde "Ya se había enviado" y termina. Así no se repiten el histórico ni los CSV de Drive.
-- **Pasos 5c y 5g:** en vez de mandar la imagen, el texto y el PDF, deja la tarjeta:
+- **Pasos 5c, 5d y 5e:** en vez de la carpeta para el atajo, Pendientes y el Recordatorio, deja la tarjeta:
   - `id`: `budget-<L>-<AAAA-MM-DD>` (ej. budget-D-2026-12-06).
   - `tipo`: budget.
   - `titulo`: "💰 Budget <L> · <DD-mmm>" (ej. "💰 Budget D · 06-dic").
@@ -23,10 +23,10 @@ Esta tarea ya no usa WhatsApp. Deja el corte como una sola tarjeta en la app CHA
   - `texto_extra`: el contenido exacto de ~/corte/whatsapp.txt. Las advertencias de validación nunca van ahí: van en tu respuesta final.
   - `kpi`: la línea "CHASEP DIRECTO" de whatsapp.txt, sin asteriscos.
   - Sin `link`.
-- **Paso 5b:** guarda `estado_corte.json` y las copias en Reportes-Budget como siempre. Ya no copies nada a ~/Claude/WhatsApp/salida.
-- **Pasos 5d, 5e y 5f:** igual que siempre (CSV a Drive, histórico y SendUserFile).
+- **Paso 5a:** guarda `estado_corte.json` como siempre.
+- **Pasos 5b, 5f, 5g y 5h:** igual que siempre (PDF, CSV a Drive, histórico y SendUserFile). Ya no copies nada a ~/Claude/WhatsApp/salida.
 - **Paso 6 (si no salió):** en vez de Claude Report y Gmail, deja la tarjeta de aviso `avisos-budget-<AAAA-MM-DD-HHMM>`, como dice la skill.
-  - El texto es el mismo: "⚠️ Corte budget <L> no salió automático" y el motivo.
+  - El texto es: "⚠️ Corte budget <L> no salió: <motivo corto y exacto>. Escríbele a Claude en el chat 🖥 Workflow: corre el corte <L>".
   - Si la tarjeta salió pero el PDF falló, el aviso es "⚠️ Corte budget <L>: salió sin PDF (<motivo>)".
 - **Bitácora:** el evento "envio" va con destino "App → LÍDERES BUDGET - POR 88% CRECIMIENTO".
 ```
