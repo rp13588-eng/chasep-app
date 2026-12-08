@@ -398,7 +398,7 @@ Cada mejora va en la rama `fase-4`, con pruebas, y se publica por separado con e
   - `tools/autocontenido.py <link> <salida.html>`: deja el dashboard en un solo archivo que abre sin internet (librerías, tipografías y datos adentro) y guarda la vista ya dibujada para los visores sin JavaScript. Si no se dibuja sin internet, da `ERROR` y no escribe nada.
   - App (publicada el 7-dic): el .html va con el PDF; en el detalle, "Incluir al reenviar" sale encendido y se puede apagar.
   - Skill: `docs/fase-3/LEEME.md`, paso 16. Lo pega Alejandro en Workflow después de las 19:25 del 7-dic.
-  - Tarjetas de la semana: `chasep_interno-2026-12-07` e `icebreakers-2026-12-06` ya traen su HTML (directo a R2 y D1, sin reabrirlas). Faltan Compras y Bootcamp del 7-dic, cuando lleguen.
+  - Tarjetas de la semana: `chasep_interno-2026-12-07`, `icebreakers-2026-12-06` y `bootcamp_corte-2026-12-07` ya traen su HTML (directo a R2 y D1, sin reabrirlas). Compras del 7-dic no llegó (la app avisó "No llegó" a las 18:30); cuando corra con la skill nueva, traerá su HTML sola.
   - Límites: en CHASEP interno los bonos siguen pidiendo PIN e internet; Compras lleva el periodo que abre (otro periodo pide internet).
 - [ ] **4. Buscar dentro de los PDF** (martes 8-dic, toca el watcher).
 - [ ] **3. Comparar cortes** (martes 8-dic).
