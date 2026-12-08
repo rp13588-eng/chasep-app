@@ -70,7 +70,7 @@ describe("GET /estado", () => {
     const { ahora, filas } = await r.json<{ ahora: string; filas: FilaEstado[] }>();
     const config = await (await pedir("/config", { headers: auth })).json<{ tipos: { id: string; nombre: string }[] }>();
     expect(filas.map((f) => f.tipo)).toEqual(config.tipos.map((t) => t.id));
-    expect(filas).toHaveLength(18);
+    expect(filas).toHaveLength(19);
     expect(Math.abs(Date.parse(ahora) - Date.now())).toBeLessThan(60_000);
     expect(fila(filas, "budget")).toMatchObject({ nombre: "Budget", horario: { tipo: "budget", vigilar: true, cada: "semana", dias: [0, 3], horas: ["17:05"] } });
     expect(filas.filter((f) => f.horario).map((f) => f.tipo).sort()).toEqual(

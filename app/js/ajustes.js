@@ -7,7 +7,7 @@ import { cerrar, marcarSalidaManual } from "./sesion.js";
 import { ir } from "./rutas.js";
 import {
   agregarDestino, quitarDestino, cuerpoConfig, hayCambiosConfig, ubicarErrorConfig, textoErrorCarga, textoErrorConfig, salirDeSesion, VARIABLES_PIE, MAX_DESTINO,
-  MAX_NOMBRE_TIPO, borradorHorario, leerBorradorHorario, ubicarErrorHorarios, textoHorario, textoTolerancia, TOLERANCIAS, TOLERANCIA_MIN,
+  MAX_NOMBRE_TIPO, borradorHorario, leerBorradorHorario, ubicarErrorHorarios, textoHorario, textoTolerancia, TOLERANCIAS, TOLERANCIA_MIN, TIPO_PORTAL,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { mensajePanel } from "./lista.js";
@@ -459,14 +459,18 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       oninput: () => { tipo.pie = pie.value; alEditar(`${tipo.id}.pie`); } });
     pie.value = tipo.pie;
     const resumen = h("span", { class: "tipo-nombre" }, tipo.nombre);
+    const portal = tipo.id === TIPO_PORTAL;
     const detalle = h("details", { class: "panel panel-tipo", "data-tipo": tipo.id },
-      h("summary", { class: "tipo-resumen" }, resumen, h("span", { class: "tipo-sub" }, tipo.solo_lectura ? "Aviso para ti" : "Se reenvía")),
+      h("summary", { class: "tipo-resumen" }, resumen,
+        h("span", { class: "tipo-sub" }, tipo.solo_lectura ? "Aviso para ti" : portal ? "Pendiente para ti" : "Se reenvía")),
       h("div", { class: "tipo-cuerpo" },
         h("div", { class: "campo-bloque" }, h("span", { class: "campo-titulo" }, "Nombre"), nombre, errorCampo(`${tipo.id}.nombre`)),
         tipo.solo_lectura
           ? h("p", { class: "texto-suave" }, "Este tipo solo te avisa a ti: no tiene destinos.")
-          : chipsDestinos(tipo, `${tipo.id}.destinos`),
-        h("div", { class: "campo-bloque" },
+          : portal
+            ? h("p", { class: "texto-suave" }, "No se reenvía: queda pendiente hasta que entras al portal y se marca sola cuando llega el corte. Te la recuerda a la hora y a las 3 horas.")
+            : chipsDestinos(tipo, `${tipo.id}.destinos`),
+        portal ? null : h("div", { class: "campo-bloque" },
           h("span", { class: "campo-titulo" }, "Pie"),
           pie,
           h("p", { class: "ayuda-pie" }, "Variables: ", VARIABLES_PIE.map((v) => h("code", { class: "variable" }, v))),

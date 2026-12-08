@@ -1,6 +1,6 @@
 // Piezas compartidas por la Bandeja y el Historial: lista por día, filas, "Cargar más" y mensajes.
 // No importa la red ni las demás vistas: solo arma nodos con los datos que recibe.
-import { agruparPorDia, progresoDestinos, textoDestinos, textoHora, textoFecha, nombreTipo, cambioTrasReenvio } from "./logica.js";
+import { agruparPorDia, progresoDestinos, textoDestinos, textoHora, textoFecha, nombreTipo, cambioTrasReenvio, esPortal } from "./logica.js";
 import { h, icono } from "./ui.js";
 
 export const TRAZOS_LISTA = {
@@ -57,8 +57,9 @@ function filaLista(c, tipos) {
       c.kpi ? h("span", { class: "fila-kpi" }, c.kpi) : null),
     h("span", { class: "fila-lado" },
       h("span", { class: "fila-hora" }, textoHora(c.fecha)),
-      c.estado === "reenviada" ? [h("span", { class: "verde" }, icono(TRAZOS_LISTA.check, 16)), h("span", { class: "sr" }, "Reenviado")] : null,
-      pendiente ? [h("span", { class: "punto" }), h("span", { class: "sr" }, c.roja ? "Atrasada, por reenviar" : "Por reenviar")] : null));
+      c.estado === "reenviada" ? [h("span", { class: "verde" }, icono(TRAZOS_LISTA.check, 16)), h("span", { class: "sr" }, esPortal(c) ? "Hecha" : "Reenviado")] : null,
+      pendiente ? [h("span", { class: "punto" }), h("span", { class: "sr" },
+        esPortal(c) ? (c.roja ? "Atrasada, pendiente" : "Pendiente") : c.roja ? "Atrasada, por reenviar" : "Por reenviar")] : null));
 }
 
 /** "Cargar más": desactivado y con "Cargando…" mientras pide la página siguiente. */

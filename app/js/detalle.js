@@ -4,7 +4,7 @@
 import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { obtener } from "./sesion.js";
 import {
-  SIN_DESTINO, TEXTO_FALTA_MARCA, accionReenviar, enlaceDeApp, enlaceSeguro, mismoPie, nombreTipo, partirKpi, precargaTras,
+  SIN_DESTINO, TEXTO_FALTA_MARCA, TEXTO_PORTAL, accionReenviar, enlaceDeApp, enlaceSeguro, esPortal, mismoPie, nombreTipo, partirKpi, precargaTras,
   cambioTrasReenvio, etiquetaDocumentos, partesReenvio, pieConLinkVanessa, progresoDetalle, resumenArchivos, textoConfirmacion, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
@@ -196,7 +196,9 @@ export function vistaDetalle({ id, soloLectura = false }) {
       pie = guardadoPie({ guardado: d.pie, enviar: enviarPie, alEstado: alEstadoPie });
       areaPie.addEventListener("input", () => pie.escribir(areaPie.value));
     }
-    contenido.replaceChildren(cabecera, visor, seccionPie(), extra, destinos);
+    // La del portal no se reenvía: sin pie, y el botón para entrar va antes que lo demás.
+    if (esPortal(d)) contenido.replaceChildren(cabecera, extra, destinos, visor);
+    else contenido.replaceChildren(cabecera, visor, seccionPie(), extra, destinos);
     pintar();
     iniciarPrecarga();
     // Al abrir una tarjeta nueva se marca como vista; si falla, sigue como nueva.
@@ -392,10 +394,11 @@ export function vistaDetalle({ id, soloLectura = false }) {
   function pintarExtra() {
     const link = enlaceSeguro(card.link);
     const app = enlaceDeApp(card.link);
-    repintar(extra, JSON.stringify([card.texto_extra ?? "", link, app]), () => {
+    const textoApp = app && esPortal(card) ? TEXTO_PORTAL : app?.texto;
+    repintar(extra, JSON.stringify([card.texto_extra ?? "", link, app, textoApp]), () => {
       poner(extra,
         // Sin target: en el iPhone, un link de otra app abierto en pestaña nueva se queda en una página en blanco.
-        app ? h("a", { class: "boton boton-icono enlace-app", href: app.href }, icono(TRAZOS.abrir, 22), app.texto) : null,
+        app ? h("a", { class: "boton boton-icono enlace-app", href: app.href }, icono(TRAZOS.abrir, 22), textoApp) : null,
         card.texto_extra ? h("section", { class: "panel detalle-seccion", "aria-label": "Texto aparte" },
           h("div", { class: "detalle-seccion-arriba" },
             h("h2", { class: "detalle-seccion-titulo" }, "Texto aparte"),
@@ -420,24 +423,46 @@ export function vistaDetalle({ id, soloLectura = false }) {
     const filas = card.destinos.map((d) => [d.destino, d.marcado_en && textoFechaHora(d.marcado_en),
       marcaPendiente(card.id, d.destino), envioEnCurso(card.id, d.destino), [...partesEnviadas(card.id, d.destino, card.version_archivos)]]);
     const partes = partesReenvio(card.lista_archivos, excluir);
+    const portal = esPortal(card);
+    const titulo = !portal ? "Destinos" : card.estado === "reenviada" ? "Ya entraste" : "Pendiente";
     const clave = JSON.stringify([oculto, progreso, filas, confirmando, [...marcando], accionDestino(),
-      partes.separado, partes.imagenes.length, etiquetaDocumentos(partes.documentos)]);
+      partes.separado, partes.imagenes.length, etiquetaDocumentos(partes.documentos), titulo]);
     repintar(destinos, clave, () => {
       destinos.hidden = oculto;
       if (oculto) return destinos.replaceChildren();
       poner(destinos,
         h("div", { class: "detalle-seccion-arriba" },
-          h("h2", { class: "detalle-seccion-titulo" }, "Destinos"),
+          h("h2", { class: "detalle-seccion-titulo" }, titulo),
           progreso ? h("span", { class: "detalle-progreso" }, progreso) : null),
+        portal && card.estado !== "reenviada"
+          ? h("p", { class: "texto-suave" }, "Se marca sola cuando llega el corte. Mientras, sigue pendiente.") : null,
         card.destinos.map(filaDestino));
     });
+  }
+
+  /** La del portal no se reenvía: su fila pendiente solo ofrece marcarla a mano (por si el corte no llega). */
+  function filaPortal(d, ocupado) {
+    const boton = h("button", {
+      class: "boton boton-claro boton-destino", type: "button", disabled: soloLectura || ocupado, onclick: () => marcarHecha(d.destino),
+    }, icono(TRAZOS.check, 18), h("span", {}, ocupado ? "Guardando…" : "Marcar como hecha"));
+    if (soloLectura) boton.title = SOLO_LECTURA;
+    return h("div", { class: "fila-destino" }, boton);
+  }
+
+  async function marcarHecha(destino) {
+    if (soloLectura || marcando.has(destino)) return;
+    marcando.add(destino);
+    pintarDestinos();
+    await marcar(card.id, destino, true, undefined, "✓ Hecha"); // al salir bien, `chasep:tarjeta` trae la tarjeta nueva
+    marcando.delete(destino);
+    if (vivo) pintarDestinos();
   }
 
   function filaDestino(d) {
     // Mientras va un envío o reintento de este destino, ni el ✓ ni «Quitar marca» responden: se cruzarían.
     const ocupado = marcando.has(d.destino) || envioEnCurso(card.id, d.destino);
     const cuando = d.marcado_en ? textoFechaHora(d.marcado_en) : "";
-    const textos = textosMarca(d.destino, cuando);
+    const textos = textosMarca(d.destino, cuando, esPortal(card));
     if (d.marcado_en && confirmando === d.destino) {
       return h("div", { class: "fila-destino confirmar", role: "group", "aria-label": "Quitar la marca" },
         h("p", { class: "confirmar-texto" }, textos.pregunta),
@@ -453,6 +478,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
       if (soloLectura) boton.title = SOLO_LECTURA;
       return h("div", { class: "fila-destino hecho" }, h("span", { class: "destino-nombre" }, textos.nombre), boton);
     }
+    if (esPortal(card)) return filaPortal(d, ocupado);
     if (marcaPendiente(card.id, d.destino)) return filaFaltaMarca(d, ocupado);
     const partes = partesReenvio(card.lista_archivos, excluir);
     if (partes.separado) return filaPartes(d, ocupado, partes);
@@ -547,7 +573,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
 
   /** Precarga los archivos si queda algún destino por reenviar (y otra vez si la lista cambió o falló). */
   function iniciarPrecarga() {
-    if (soloLectura || card.estado === "aviso" || !card.destinos.some((d) => !d.marcado_en)) return;
+    if (soloLectura || card.estado === "aviso" || esPortal(card) || !card.destinos.some((d) => !d.marcado_en)) return;
     const clave = claveArchivos(card);
     if (clave !== clavePrecarga) {
       clavePrecarga = clave;

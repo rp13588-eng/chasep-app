@@ -37,7 +37,7 @@ Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archi
 | Campo | Qué es |
 |---|---|
 | `id` | Obligatorio. Mismo `id` = misma tarjeta: un meta nuevo o un archivo reescrito la actualizan, no crean otra. Empieza con letra o número; después, solo letras sin acentos ni ñ, números, `_`, `.` y `-` (máximo 128). |
-| `tipo` | Obligatorio. Uno de los 18 de abajo. |
+| `tipo` | Obligatorio. Uno de los 19 de abajo. |
 | `titulo` | Obligatorio. Hasta 200 caracteres. |
 | `fecha` | Obligatorio. ISO con zona, por ejemplo `2026-12-09T17:05:00-06:00`. |
 | `archivos` | Obligatorio. Nombres de los archivos de la misma carpeta. `[]` para un envío de solo texto. Hasta 60. |
@@ -55,7 +55,7 @@ Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archi
 
 ### Un ejemplo por tipo
 
-**Cinco tipos sin regla de nombre:** `tmr_recordatorio`, `tmr_ponentes`, `kof` y `avisos` no tienen ningún patrón en `watcher/tipos.py`: el watcher solo los crea desde un `.meta.json` (con `"archivos": []` si son solo texto), nunca por el nombre de un archivo. `otros` sí se arma sin meta: un archivo de una carpeta de salida que no encaja en ningún tipo cae en `otros`, se junta con otro `otros` que haya llegado a menos de 10 min, y si no, toma la hora de llegada del archivo (`otros-AAAAMMDD-HHMM`, como en el ejemplo). El `id` de estos cinco en los ejemplos (`tipo-clave`) es una propuesta: las tareas de la Fase 3 fijan el suyo.
+**Seis tipos sin regla de nombre:** `tmr_recordatorio`, `tmr_ponentes`, `kof`, `portal` y `avisos` no tienen ningún patrón en `watcher/tipos.py`: el watcher solo los crea desde un `.meta.json` (con `"archivos": []` si son solo texto), nunca por el nombre de un archivo. `otros` sí se arma sin meta: un archivo de una carpeta de salida que no encaja en ningún tipo cae en `otros`, se junta con otro `otros` que haya llegado a menos de 10 min, y si no, toma la hora de llegada del archivo (`otros-AAAAMMDD-HHMM`, como en el ejemplo). El `id` de estos seis en los ejemplos (`tipo-clave`) es una propuesta: las tareas de la Fase 3 fijan el suyo.
 
 **budget**
 
@@ -325,6 +325,21 @@ Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archi
     "Luis Mora"
   ],
   "pie": "Luis, te espero en el brindis. ¡Confírmame!"
+}
+```
+
+**portal**
+
+No se reenvía: es una pendiente para Alejandro. La deja la tarea cuando el portal Hycite pide iniciar sesión. Trae el botón "Entrar al portal" (el atajo de iOS de ese nombre, que abre Jump Desktop), avisa al llegar, recuerda a los 60 min y a las 3 h, y se marca sola como hecha cuando llega una tarjeta `chasep_interno`. Sin `destinos`, `pie` ni `link`. Detalle en `docs/fase-3/portal.md`.
+
+```json
+{
+  "id": "portal-2026-12-14",
+  "tipo": "portal",
+  "titulo": "🔐 Entra al portal Hycite",
+  "fecha": "2026-12-14T09:30:00-06:00",
+  "archivos": [],
+  "kpi": "Para CHASEP interno y Compras · ya está abierto en la Mac mini"
 }
 ```
 

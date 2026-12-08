@@ -301,17 +301,18 @@ async function traerTarjetaNueva(id) {
 
 /**
  * PATCH de la marca ✓ de un destino. Avisa a las vistas con `chasep:tarjeta` (detalle: la DetalleCard nueva).
- * `version`: la versión de archivos que se compartió; solo va con `marcado: true`.
+ * `version`: la versión de archivos que se compartió; solo va con `marcado: true`. `textoHecho`: el aviso al
+ * guardar una marca que no es un reenvío (la tarjeta del portal: "✓ Hecha").
  */
-export async function marcar(id, destino, marcado, version) {
-  return (await marcarConResultado(id, destino, marcado, version)).detalle;
+export async function marcar(id, destino, marcado, version, textoHecho = "✓ Marcado como reenviado") {
+  return (await marcarConResultado(id, destino, marcado, version, textoHecho)).detalle;
 }
 
 /** Como `marcar`, pero dice también si el servidor rechazó la marca por una versión vieja (`cambio`). */
-async function marcarConResultado(id, destino, marcado, version) {
+async function marcarConResultado(id, destino, marcado, version, textoHecho = "✓ Marcado como reenviado") {
   const { detalle, error } = await pedirMarca(id, destino, marcado, version);
   const cambio = Boolean(marcado && esCambioDeVersion(error));
-  if (detalle) aviso(marcado ? "✓ Marcado como reenviado" : "Marca quitada");
+  if (detalle) aviso(marcado ? textoHecho : "Marca quitada");
   else if (cambio) {
     aviso(TEXTO_CAMBIO);
     await traerTarjetaNueva(id);

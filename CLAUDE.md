@@ -57,7 +57,7 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 - `GET /f/:token`: archivos.
 - `GET /estado`: una fila por tipo con su última tarjeta, la corrida esperada, la próxima y el semáforo (Fase 4).
 - `PUT /horarios`: el horario esperado de cada tipo (`{ tipos: [{ tipo, vigilar, cada, dias, horas, tolerancia?, excepto? }] }`); un tipo que no venga queda sin horario. `tolerancia`: minutos que se espera antes de dar la falta (30 si no viene; CHASEP interno y HyCite, 120). `excepto`: en un horario por semana, días del mes en que no corre (CHASEP interno: `[1]`). Un horario que cambia (o al que se le enciende "Vigilar") cuenta desde ese momento: su corrida anterior queda en gris y no avisa. Entre dos horas del mismo tipo debe caber su tolerancia más una hora.
-- Cron `*/10 * * * *`: cada disparo revisa los reportes que no llegaron ("⚠️ No llegó <reporte>", una vez por corrida); el del minuto 0 corre además el resumen de las 7:00.
+- Cron `*/10 * * * *`: cada disparo revisa los reportes que no llegaron ("⚠️ No llegó <reporte>", una vez por corrida) y recuerda la tarjeta del portal si sigue pendiente (a los 60 min y a las 3 h); el del minuto 0 corre además el resumen de las 7:00.
 - Fase 2, aún no existen: `POST /subscribe`, `GET` y `POST /q/:token` (página de Vanessa) y el cron `0 13 * * *` (aviso de las 7:00 CDMX).
 
 ## Contrato `<envío>.meta.json`
@@ -67,6 +67,7 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 - Si existe, manda sobre las reglas por tipo.
 - `link` y HTML: si falta `link`, el Worker usa el del tipo (`worker/src/dashboards.ts`) y el detalle agrega "🔎 Dashboard interactivo: <link>" al final del pie sugerido (TMR solo lleva el botón; un pie editado no se toca). El `.html` del dashboard va en `archivos` de la misma tarjeta, después del PDF: lo arma `tools/autocontenido.py` (un solo archivo que abre sin internet) y se reenvía con el PDF; en el detalle se puede apagar con "Incluir al reenviar". TMR no lleva HTML.
 - Mismo `id` = misma tarjeta: se actualiza.
+- Tipo `portal` ("Entrar al portal", 8-dic-2026): una pendiente para Alejandro, no un envío. La tarea la deja cuando el portal Hycite pide sesión, con `id` `portal-<AAAA-MM-DD>`, `archivos: []` y sin `destinos`, `pie` ni `link`. El botón "Entrar al portal" corre el atajo de iOS de ese nombre (`ATAJOS` en `worker/src/dashboards.ts`); la app solo abre `jump://…` y `shortcuts://run-shortcut?…`. Queda pendiente (cuenta como "por reenviar") hasta que llega una tarjeta `chasep_interno`, que la marca sola (`worker/src/portal.ts`), o hasta "Marcar como hecha". Texto para Workflow: `docs/fase-3/portal.md`.
 - Los ejemplos por tipo están en `README.md`.
 
 ## Llavero (macOS)
@@ -126,4 +127,5 @@ tail -f ~/chasep-app/sync.log
 - **Sale "⚠️ No llegó" y sí llegó (o al revés):** mira `llegadas` (una fila por cada `/ingest`) y `faltas` en D1, y el horario del tipo en Ajustes › Horarios. Una llegada cuenta para una corrida desde 60 min antes de su hora; pasada la tolerancia del tipo (30 min, o la de su horario) sin llegada se anota la falta. Icebreakers va sin vigilar: solo deja tarjeta cuando hay corte nuevo. `select * from faltas order by esperada desc limit 10`.
 - **Un equipo vuelve a pedir Face ID / Touch ID:** se le cerró la sesión (Ajustes › Dispositivos › "Sesiones abiertas", o "Cerrar sesión") o el Worker ya no la reconoce (401). Mira `select substr(token_hash,1,16), equipo, creado, ultimo_uso from sesiones`. La sesión local vive en `localStorage` (`chasep.sesion`).
 - **Las imágenes llegan a WhatsApp como archivo:** una tarjeta con imágenes y PDF se reenvía en dos hojas ("Reenviar imágenes" y "Reenviar PDF"); si aun así llegan como archivo, enciende Ajustes › Reenviar › "Mandar las imágenes como JPEG" (se guarda por equipo). Respaldo: "Guardar imágenes en Fotos" en el detalle. Lo ya compartido de cada destino vive en `localStorage` (`chasep.partes-enviadas`).
+- **La tarjeta del portal no se cerró sola (o se cerró antes de tiempo):** solo la cierra un `/ingest` de tipo `chasep_interno` que no sea importación. `select c.id, c.estado, c.recordatorios, d.marcado_en, d.marcado_por from cards c join card_destinos d on d.card_id = c.id where c.tipo = 'portal' order by c.creado desc limit 5` (`marcado_por`: `corte` o `app`). Si el botón no abre nada, falta en el iPhone el atajo `Entrar al portal` (`docs/fase-3/portal.md`).
 - **No llega el push (Fase 2):** usa "Enviar aviso de prueba" en Ajustes › Dispositivos y revisa el horario de silencio (22:00–7:00).

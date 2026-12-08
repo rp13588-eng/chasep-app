@@ -3,6 +3,7 @@
 - **Tarea:** "CHASEP interno", `trig_015894voRXKt5YPDJqeK9o2T`.
 - **Horario:** lunes, 9:28 CDMX. El día 1 no corre el corte (lo manda Reporte HyCite).
 - **En 🖥 Workflow:** pega el bloque de abajo al inicio del prompt, tal cual. No quites ni cambies nada más.
+- **Desde el 8-dic-2026:** el aviso de "inicia sesión" y sus recordatorios los sustituye la tarjeta "Entrar al portal" (bloque aparte, en [`portal.md`](portal.md), que se pega después de este).
 
 ```markdown
 ## 📲 Tarjetas de esta tarea · Fase 3 (6-dic-2026; manda sobre los pasos de WhatsApp de este prompt)

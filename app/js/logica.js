@@ -160,6 +160,14 @@ const fmtSemanaLarga = new Intl.DateTimeFormat("es-MX", { timeZone: ZONA, weekda
 /** El destino que guarda el Worker cuando un tipo no tiene destinos. */
 export const SIN_DESTINO = "Elegir al reenviar";
 
+/**
+ * La tarjeta "Entrar al portal" (tipo `portal`, worker/src/portal.ts): una pendiente para Alejandro, no un envío.
+ * Su único destino es el paso por hacer: sin ✓ está pendiente y con ✓, hecha (el Worker la marca al llegar el corte).
+ */
+export const TIPO_PORTAL = "portal";
+export const esPortal = (card) => card?.tipo === TIPO_PORTAL;
+export const TEXTO_PORTAL = "Entrar al portal";
+
 /** Cómo se muestra un destino: el marcador del Worker se lee igual en la cuadrícula, el panel, la lista y el detalle. */
 export function nombreDestino(destino) {
   return destino === SIN_DESTINO ? "Eliges el grupo al reenviar" : destino;
@@ -169,7 +177,8 @@ export function nombreDestino(destino) {
  * Textos de la fila de un destino ya reenviado en el detalle (`cuando`: "Hoy 18:38"). La fila sin grupo
  * (SIN_DESTINO) no tiene un nombre que repetir: dice "Reenviado" con su fecha y pregunta por "este envío".
  */
-export function textosMarca(destino, cuando) {
+export function textosMarca(destino, cuando, portal = false) {
+  if (portal) return { nombre: "Hecha", etiqueta: `Hecha, ${cuando}. Quitar la marca`, pregunta: "¿Quitar la marca? Volverá a quedar pendiente." };
   const vuelve = "Volverá a quedar por reenviar.";
   if (destino === SIN_DESTINO) {
     return { nombre: "Reenviado", etiqueta: `Reenviado, ${cuando}. Quitar la marca`, pregunta: `¿Quitar la marca de este envío? ${vuelve}` };
@@ -226,16 +235,18 @@ export function pieTarjeta(card, ahora = new Date()) {
   const p = progresoDestinos(card);
   if (p.total > 0 && p.hechos === p.total) {
     const ultima = destinos.map((d) => d.marcado_en).sort().at(-1);
-    return { estado: "reenviado", texto: "Reenviado", cuando: textoDia(ultima, ahora) };
+    return { estado: "reenviado", texto: esPortal(card) ? "Hecha" : "Reenviado", cuando: textoDia(ultima, ahora) };
   }
+  if (esPortal(card)) return { estado: "pendiente", texto: "Pendiente", cuando };
   if (p.hechos > 0) return { estado: "parcial", texto: p.texto, cuando };
   const texto = p.total > 1 ? `${p.total} grupos` : nombreDestino(destinos[0]?.destino ?? "");
   return { estado: "pendiente", texto, cuando };
 }
 
-/** "Va para A, B" con el prefijo dado; "Solo para ti" en los avisos. */
+/** "Va para A, B" con el prefijo dado; "Solo para ti" en los avisos; en la del portal, si sigue pendiente. */
 export function textoDestinos(card, prefijo) {
   if (card.estado === "aviso") return "Solo para ti";
+  if (esPortal(card)) return card.estado === "reenviada" ? "Hecha" : "Pendiente hasta que entres al portal";
   const nombres = (card.destinos ?? []).map((d) => d.destino);
   if (!nombres.length) return "";
   if (nombres.length === 1 && nombres[0] === SIN_DESTINO) return nombreDestino(SIN_DESTINO);
@@ -391,12 +402,16 @@ export function enlaceSeguro(link) {
 }
 
 /** Esquemas que abren otra app del equipo. Lista cerrada: lo que no esté aquí no se muestra como botón. */
-const APPS = { "jump:": "Abrir Jump Desktop" };
+const APPS = { "jump:": "Abrir Jump Desktop", "shortcuts:": "Abrir atajo" };
 
-/** El link de la tarjeta si abre una app permitida (hoy solo Jump Desktop, `jump://…`): `{ href, texto }` o null. */
+/**
+ * El link de la tarjeta si abre una app permitida: Jump Desktop (`jump://…`) o un atajo de iOS por su nombre
+ * (`shortcuts://run-shortcut?name=…`; de Atajos no se acepta nada más). `{ href, texto }` o null.
+ */
 export function enlaceDeApp(link) {
   try {
     const u = new URL(String(link ?? "").trim());
+    if (u.protocol === "shortcuts:" && u.hostname !== "run-shortcut") return null;
     return Object.hasOwn(APPS, u.protocol) ? { href: u.href, texto: APPS[u.protocol] } : null;
   } catch {
     return null;

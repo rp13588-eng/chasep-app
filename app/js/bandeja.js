@@ -7,7 +7,7 @@ import { obtener } from "./sesion.js";
 import {
   diaCDMX, mensajeFiltro, resumenArchivos, textoFecha, tarjetaPanel, textoEncabezado, pieTarjeta, textoDestinos, nombreTipo,
   partirKpi, textosFilaAvisos, limiteRecarga, precargaTras, accionReenviar, partesReenvio, controlPintado, panelYaMarcado, textoErrorCarga,
-  TEXTO_FALTA_MARCA, cambioTrasReenvio,
+  TEXTO_FALTA_MARCA, TEXTO_PORTAL, cambioTrasReenvio, enlaceDeApp, esPortal,
 } from "./logica.js";
 import { h, icono } from "./ui.js";
 import { precargar, reenviar, respaldo, copiarPie, envioEnCurso, guardarMarcaPendiente, marcaPendiente } from "./reenviar.js";
@@ -29,6 +29,7 @@ const TRAZOS = {
   reenviar: ["M12 3v12", "M7 8l5-5 5 5", "M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"],
   copiar: ["M11 9h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z", "M5 15V5a2 2 0 0 1 2-2h10"],
   flecha: ["M9 6l6 6-6 6"],
+  abrir: ["M14 4h6v6", "M20 4l-9 9", "M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"],
   ...TRAZOS_LISTA,
 };
 
@@ -158,7 +159,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
 
   /** Precarga los archivos del detalle si el panel comparte directo a un solo destino. No llama a `actualizarBotones`. */
   function iniciarPrecarga(d) {
-    if (soloLectura || d.destinos.length !== 1) return;
+    if (soloLectura || esPortal(d) || d.destinos.length !== 1) return;
     const id = d.id;
     const clave = claveArchivos(d);
     if (archivosPanel?.id !== id || archivosPanel.clave !== clave) archivosPanel = { id, clave, archivos: null, fallo: false };
@@ -191,7 +192,13 @@ export function vistaBandeja({ soloLectura = false } = {}) {
 
   function actualizarBotones() {
     if (!botonesPanel) return;
-    const { card: c, reenviar: br, etiqueta, copiar } = botonesPanel;
+    const { card: c, reenviar: br, etiqueta, copiar, entrar } = botonesPanel;
+    if (entrar) {
+      // El link del atajo viene en el detalle: mientras llega (o si falla), el botón lleva a la tarjeta.
+      const app = detallePanel?.id === c.id && !detallePanel.fallo ? enlaceDeApp(detallePanel.link) : null;
+      entrar.href = app?.href ?? rutaTarjeta(c.id);
+      return;
+    }
     copiar.disabled = !(detallePanel?.id === c.id && !detallePanel.fallo);
     const falta = faltaMarca(c);
     // Sin sesión no se guarda nada: el botón sigue apagado, pero dice que el envío ya salió.
@@ -220,8 +227,16 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     if (accion === "compartir") reenviar(detallePanel, destino, archivosPanel.archivos);
   }
 
+  /** La tarjeta del portal en el panel: no se reenvía, lleva el botón para entrar (sin target: abre otra app). */
+  function botonesPortal(c) {
+    const entrar = h("a", { class: "boton boton-enlace", href: rutaTarjeta(c.id) }, icono(TRAZOS.abrir, 18), h("span", {}, TEXTO_PORTAL));
+    botonesPanel = { card: c, entrar };
+    return h("div", { class: "panel-botones" }, entrar);
+  }
+
   function dibujarPanel(c, ahora) {
     const kpi = partirKpi(c.kpi);
+    const portal = esPortal(c) && c.estado === "por_reenviar";
     const etiqueta = h("span", {}, "Reenviar");
     const reenviarBoton = h("button", { class: "boton", type: "button", onclick: tocarReenviar, disabled: soloLectura },
       icono(TRAZOS.reenviar, 18), etiqueta);
@@ -230,7 +245,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
       onclick: () => { if (detallePanel?.id === c.id && !detallePanel.fallo) copiarPie(detallePanel); } },
     icono(TRAZOS.copiar, 18), "Copiar pie");
     botonesPanel = { card: c, reenviar: reenviarBoton, etiqueta, copiar };
-    return h("section", { class: "panel-navy", "aria-label": "Envío más reciente", "data-id": c.id },
+    return h("section", { class: "panel-navy", "aria-label": portal ? "Pendiente" : "Envío más reciente", "data-id": c.id },
       h("div", { class: "panel-navy-arriba" },
         h("span", { class: "panel-etiqueta" },
           c.nuevo ? h("span", { class: "punto punto-claro", "aria-hidden": "true" }) : null,
@@ -246,7 +261,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
         kpi ? h("span", { class: `kpi-grande${kpi.principal.length > 8 ? " kpi-largo" : ""}` }, kpi.principal) : null,
         kpi?.resto ? h("span", { class: "kpi-claro" }, kpi.resto) : null,
         h("span", { class: "panel-archivos" }, resumenArchivos(c.archivos?.por_tipo))),
-      h("div", { class: "panel-botones" }, reenviarBoton, copiar));
+      portal ? botonesPortal(c) : h("div", { class: "panel-botones" }, reenviarBoton, copiar));
   }
 
   function dibujarTarjeta(c, ahora) {

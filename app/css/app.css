@@ -208,6 +208,7 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
 .panel-archivos { margin-left: auto; font-size: 12px; color: var(--plata-claro); }
 .panel-botones { display: flex; gap: 10px; }
 .panel-botones .boton { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 12px; }
+.boton-enlace { text-decoration: none; }
 .boton-borde { background: transparent; border: 1px solid rgba(255, 255, 255, 0.32); font-weight: 600; }
 
 /* Mosaico: 2 columnas en el iPhone, 3 en la Mac */

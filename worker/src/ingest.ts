@@ -6,6 +6,7 @@ import { avisar } from "./notificar";
 import type { Motivo } from "./notificar";
 import { recalcularEstado } from "./estado";
 import { renderizarPie } from "./pie";
+import { CIERRAN_PORTAL, cerrarPortal } from "./portal";
 import type { EntradaIngest, Tipo } from "./tipos";
 import { asegurarToken } from "./vanessa";
 import { ahoraISO, igualesSeguro, nfc, tokenAleatorio } from "./util";
@@ -149,7 +150,7 @@ const agrega = (n: number) =>
 const conjuntoSha = (shas: string[]) => [...new Set(shas)].sort().join(",");
 
 /**
- * Todas las escrituras de un POST /ingest, para un solo DB.batch: de 4 a 8 sentencias. Lo que la
+ * Todas las escrituras de un POST /ingest, para un solo DB.batch: de 4 a 10 sentencias. Lo que la
  * app puede cambiar entre las lecturas y el lote (pie editado, ✓, filas que siguen) se decide en
  * SQL al escribir, nunca con valores leídos antes.
  */
@@ -269,6 +270,8 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
     );
   }
   lote.push(recalcularEstado(db, e.id));
+  // Llegó un reporte que solo sale con la sesión del portal: la tarjeta "Entrar al portal" pendiente queda hecha.
+  if (!e.importado && CIERRAN_PORTAL.includes(tipo.id)) lote.push(...cerrarPortal(db, ahora));
   if (e.reemplaza.length > 0) {
     lote.push(
       db

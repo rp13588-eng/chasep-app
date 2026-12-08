@@ -2,6 +2,16 @@
 
 Cada paso se pega tal cual en el chat 🖥 Workflow, de uno en uno. Espera su confirmación antes de pegar el siguiente. Workflow lee cada archivo de este repo (es público) y aplica solo lo que dice.
 
+## 8-dic-2026: tarjeta "Entrar al portal"
+
+Se pega cualquier día antes del lunes 14-dic a las 9:28, fuera de las corridas de CHASEP interno y Reporte HyCite. Antes, en el iPhone, crea el atajo `Entrar al portal` (pasos en `portal.md`).
+
+**18. CHASEP interno y Reporte HyCite: la tarjeta del portal en vez del aviso "inicia sesión"**
+
+El texto completo para pegar está en [`portal.md`](portal.md), sección "En 🖥 Workflow". Va entero en el mensaje: no se baja de ningún link.
+
+Cómo se confirma: el lunes que falte la sesión llega la tarjeta "🔐 Entra al portal Hycite" con su aviso; al entrar y llegar el corte, queda como hecha sola.
+
 ## 7-dic-2026: el HTML del dashboard junto con el PDF
 
 Se pega después de las 19:25 del lunes 7-dic, para no tocar las corridas de Compras, Bootcamp e Icebreakers de ese día. Vale para todas las tareas con dashboard: no se cambia ningún bloque.

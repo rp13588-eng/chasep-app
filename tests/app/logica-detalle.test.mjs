@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   SIN_DESTINO, nombreDestino, pieTarjeta, textoDestinos, textoRespaldo, textoFechaHora, progresoDetalle,
-  clasificarArchivo, visorArchivos, enlaceSeguro, enlaceDeApp, mismoPie, archivosAReenviar,
+  clasificarArchivo, visorArchivos, enlaceSeguro, enlaceDeApp, mismoPie, archivosAReenviar, esPortal, textosMarca,
 } from "../../app/js/logica.js";
 
 // 3-dic-2026 19:00 en CDMX (UTC-6)
@@ -85,6 +85,31 @@ test("enlaceDeApp: solo los esquemas de la lista (Jump Desktop)", () => {
   }
   // Un link de app no es un dashboard: no sale el botón "Abrir dashboard".
   assert.equal(enlaceSeguro("jump://?host=equipo.local"), null);
+});
+
+test("enlaceDeApp: de Atajos, solo correr un atajo por su nombre", () => {
+  const atajo = "shortcuts://run-shortcut?name=Entrar%20al%20portal";
+  assert.deepEqual(enlaceDeApp(atajo), { href: atajo, texto: "Abrir atajo" });
+  for (const no of ["shortcuts://", "shortcuts://create-shortcut", "shortcuts://import-shortcut?url=https://ejemplo.com/x", "shortcuts:run-shortcut?name=x"]) {
+    assert.equal(enlaceDeApp(no), null, no);
+  }
+  assert.equal(enlaceSeguro(atajo), null);
+});
+
+test("tarjeta del portal: pendiente o hecha, nunca \"por reenviar\"", () => {
+  const pendiente = { tipo: "portal", fecha: "2026-12-04T00:38:00Z", estado: "por_reenviar", destinos: [{ destino: "Portal Hycite", marcado_en: null }] };
+  const hecha = { ...pendiente, estado: "reenviada", destinos: [{ destino: "Portal Hycite", marcado_en: "2026-12-04T00:50:00Z" }] };
+  assert.equal(esPortal(pendiente), true);
+  assert.equal(esPortal({ tipo: "avisos" }), false);
+  assert.equal(esPortal(null), false);
+  assert.equal(textoDestinos(pendiente, "Va para"), "Pendiente hasta que entres al portal");
+  assert.equal(textoDestinos(hecha, "Va para"), "Hecha");
+  assert.deepEqual(pieTarjeta(pendiente, ahora), { estado: "pendiente", texto: "Pendiente", cuando: "Hoy 18:38" });
+  assert.deepEqual(pieTarjeta(hecha, ahora), { estado: "reenviado", texto: "Hecha", cuando: "hoy" });
+  assert.deepEqual(textosMarca("Portal Hycite", "Hoy 18:50", true),
+    { nombre: "Hecha", etiqueta: "Hecha, Hoy 18:50. Quitar la marca", pregunta: "¿Quitar la marca? Volverá a quedar pendiente." });
+  // Las demás siguen igual.
+  assert.equal(textosMarca("Grupo Norte", "Hoy 18:50").nombre, "Grupo Norte");
 });
 
 test("enlaceSeguro: solo http y https", () => {

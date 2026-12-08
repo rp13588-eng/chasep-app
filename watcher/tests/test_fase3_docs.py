@@ -28,6 +28,7 @@ IDS_FIJOS = {
     "tmr_ponentes": re.compile(r"^tmr_ponentes-%s-[A-Za-z0-9_.]+-(confirm|semana|jueves|flyer|lunes|zoom)$" % FECHA),
     "kof": re.compile(r"^kof-%s$" % FECHA),
     "avisos": re.compile(r"^avisos-[a-z]+-%s-\d{4}$" % FECHA),
+    "portal": re.compile(r"^portal-%s$" % FECHA),
     "otros": re.compile(r"^otros-[a-z]+-%s-\d{4}$" % FECHA),
 }
 
@@ -94,12 +95,26 @@ class TestDocsFase3(PruebaWatcher):
 
     def test_cada_tarea_trae_un_solo_bloque_para_su_prompt(self):
         for d in documentos():
-            if d.name in ("LEEME.md", "skill-whatsapp-chrome.md"):
-                continue
+            if d.name in ("LEEME.md", "skill-whatsapp-chrome.md", "portal.md"):
+                continue  # portal.md no es de una tarea: es un bloque que se agrega a dos (su prueba, abajo)
             with self.subTest(archivo=d.name):
                 [bloque] = bloques(d.read_text(encoding="utf-8"), "markdown")
                 self.assertTrue(bloque.startswith("## 📲 Tarjetas de esta tarea"), bloque[:60])
                 self.assertIn("📲 MODO APP", bloque)
+
+    def test_el_bloque_del_portal_va_entero_en_el_mensaje(self):
+        # Se pega tal cual en Workflow: trae el bloque dentro (nada que bajar de un link) y nombra las dos tareas.
+        texto = (DOCS / "portal.md").read_text(encoding="utf-8")
+        [mensaje] = bloques(texto, "text")
+        self.assertIn('## 🔐 Tarjeta "Entrar al portal"', mensaje)
+        for tarea in ("trig_015894voRXKt5YPDJqeK9o2T", "trig_01D3z4UH5P5QwgdVNyqFM4ec"):
+            self.assertIn(tarea, mensaje)
+        self.assertIn("`tipo`: portal.", mensaje)
+        self.assertNotIn("http", mensaje)
+        # El meta no lleva link, destinos ni pie: los pone la app.
+        [meta] = [json.loads(b) for b in bloques(texto, "json")]
+        self.assertEqual(sorted(meta), ["archivos", "fecha", "id", "kpi", "tipo", "titulo"])
+        self.assertEqual(meta["archivos"], [])
 
     def test_la_skill_no_crea_recordatorios_ni_usa_push(self):
         # Fase 2 (6-dic-2026): la app avisa sola en el iPhone y la Mac; ya no hay Recordatorio por tarjeta.

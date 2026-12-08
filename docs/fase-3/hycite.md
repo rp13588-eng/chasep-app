@@ -3,6 +3,7 @@
 - **Tarea:** "Reporte HyCite", `trig_01D3z4UH5P5QwgdVNyqFM4ec`.
 - **Horario:** días 1, 10 y 20 de cada mes, 10:49 CDMX. El día 1 hace la Parte A (cierre de mes, grupo "CHASEP interno") y la B; los días 10 y 20, solo la B.
 - **En 🖥 Workflow:** pega el bloque de abajo al inicio del prompt, tal cual. No quites ni cambies nada más.
+- **Desde el 8-dic-2026:** el aviso de login del portal (A3 b) y su recordatorio los sustituye la tarjeta "Entrar al portal" (bloque aparte, en [`portal.md`](portal.md), que se pega después de este).
 
 ```markdown
 ## 📲 Tarjetas de esta tarea · Fase 3 (6-dic-2026; manda sobre los pasos de WhatsApp de este prompt)
