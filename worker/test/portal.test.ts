@@ -101,6 +101,14 @@ describe("la tarjeta del portal se cierra sola", () => {
     expect((await detalle(`portal-${LUNES}`)).estado).toBe("por_reenviar");
   });
 
+  it("con reintento diario hay una por día: un solo corte las cierra todas", async () => {
+    const dias = ["2026-12-14", "2026-12-15", "2026-12-16"];
+    for (const d of dias) await portal(`portal-${d}`);
+    for (const d of dias) expect((await detalle(`portal-${d}`)).estado).toBe("por_reenviar");
+    await ingestar({ id: "chasep_interno-2026-12-16", tipo: "chasep_interno", titulo: "CHASEP interno" });
+    for (const d of dias) expect((await detalle(`portal-${d}`)).estado).toBe("reenviada");
+  });
+
   it("una del portal que llega después del corte nace pendiente", async () => {
     await ingestar({ tipo: "chasep_interno", titulo: "CHASEP interno" });
     await portal();

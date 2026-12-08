@@ -12,9 +12,9 @@ El texto completo para pegar está en [`portal.md`](portal.md), sección "En �
 
 Cómo se confirma: el lunes que falte la sesión llega la tarjeta "🔐 Entra al portal Hycite" con su aviso; al entrar y llegar el corte, queda como hecha sola.
 
-**19. Compras desde el corte del portal (antes del lunes 14-dic, 17:52)**
+**19. Compras desde el corte del portal y reintento toda la semana (antes del lunes 14-dic, 9:28)**
 
-Lo preparó la sesión "dashboards": `~/dashboards-chasep/pruebas/bloque-compras-portal-workflow.md` (prompt completo de Reporte Compras CHASEP, una línea del aviso de las 9:13 y una de CHASEP interno). Se pega completo en Workflow; con el paso 18 va en cualquier orden. Qué deja en la app: `compras.md`.
+Lo preparó la sesión "dashboards": `~/dashboards-chasep/pruebas/bloque-compras-portal-workflow.md` (prompt completo de Reporte Compras CHASEP, una línea del aviso de las 9:13, y horario y dos textos de CHASEP interno). Cambia el horario de dos tareas: CHASEP interno y Compras pasan a lunes a sábado (9:28 y 17:52). Ojo: desde el día en que se pega, a las 17:52 Compras publica el corte del portal que falte y deja su tarjeta real. Se pega completo en Workflow; con el paso 18 va en cualquier orden. Qué deja en la app: `compras.md`.
 
 ## 7-dic-2026: el HTML del dashboard junto con el PDF
 

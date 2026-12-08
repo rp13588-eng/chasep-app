@@ -100,6 +100,16 @@ describe("semáforo por tipo (leerEstado)", () => {
     expect(fila(await leerEstado(env.DB, cdmx("2026-12-09", "19:00")), "budget")).toMatchObject({ semaforo: "amarillo", llegada: isoCdmx("2026-12-09", "18:20") });
   });
 
+  it("reintento de la semana: lo que llega un miércoles cuenta, tarde, para el lunes; de martes a sábado no se espera nada", async () => {
+    for (const [tipo, hora] of [["compras", "17:52"], ["chasep_interno", "09:28"]] as const) {
+      const antes = fila(await leerEstado(env.DB, cdmx("2026-12-16", "08:00")), tipo);
+      expect(antes).toMatchObject({ semaforo: "rojo", llegada: null, esperada: isoCdmx("2026-12-14", hora), proxima: isoCdmx("2026-12-21", hora) });
+      await llego(tipo, `${tipo}-2026-12-16`, isoCdmx("2026-12-16", "18:05"));
+      const despues = fila(await leerEstado(env.DB, cdmx("2026-12-17", "08:00")), tipo);
+      expect(despues).toMatchObject({ semaforo: "amarillo", llegada: isoCdmx("2026-12-16", "18:05"), esperada: isoCdmx("2026-12-14", hora) });
+    }
+  });
+
   it("la primera llegada decide: una corrección días después no la vuelve tardía", async () => {
     await llego("budget", "budget-D-corregido", isoCdmx("2026-12-13", "17:10"), isoCdmx("2026-12-15", "09:00"));
     const f = fila(await leerEstado(env.DB, cdmx("2026-12-15", "12:00")), "budget");
