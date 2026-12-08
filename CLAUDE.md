@@ -16,6 +16,7 @@ PWA personal de Alejandro Sepúlveda (CHASEP 13588). Todo lo que sus tareas prog
 - **`PLAN.md`:** decisiones aprobadas, fases con casillas, estado y fechas clave. Léelo al empezar y sigue desde la primera casilla abierta. Si algo choca con el encargo, manda PLAN.md.
 - **`docs/ENCARGO.md`:** el prompt inicial completo, tal cual (3-dic-2026).
 - **`docs/CHASEP-Reportes-Paso-1.md`:** diagnóstico del Paso 1.
+- **[`docs/MAPA-REPORTES-CHASEP.md`](docs/MAPA-REPORTES-CHASEP.md):** mapa de todos los reportes (del chat 🖥 Workflow, 7-dic-2026): tarea, scripts, repo y dónde se cambia cada cosa. Léelo antes de tocar el formato, los filtros o los textos de un reporte. Solo está en esta Mac: no va a GitHub (el repo es público y el mapa trae un correo e ids de Drive).
 - **`~/chasep-app`:** carpeta del proyecto. Aquí viven el repo, `sync.log` y `estado/`.
 - **`~/Claude`:** solo lectura. Ahí no se escribe nada.
 

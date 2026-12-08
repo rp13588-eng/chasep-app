@@ -7,3 +7,5 @@ node_modules/
 __pycache__/
 *.pyc
 .claude/settings.local.json
+# Mapa de reportes: trae un correo e ids de Drive; el repo es público.
+docs/MAPA-REPORTES-CHASEP.md
