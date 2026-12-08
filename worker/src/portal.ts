@@ -18,20 +18,27 @@ export const CIERRAN_PORTAL = ["chasep_interno"];
 export const RECORDAR_MIN = [60, 180];
 
 /**
- * Para el lote de `POST /ingest` de un reporte de `CIERRAN_PORTAL`: marca como hechas las tarjetas del portal
- * que siguen pendientes. Primero el ✓ del destino y luego el estado, como hace `recalcularEstado`.
+ * Para el lote de `POST /ingest`: marca como hechas las tarjetas del portal que siguen pendientes. Primero el ✓
+ * del destino y luego el estado, como hace `recalcularEstado`. Dos casos, que quedan en `marcado_por`:
+ * - `corte`: llegó un reporte de `CIERRAN_PORTAL` (Alejandro ya entró). Cierra todas.
+ * - `portal`: llegó la tarjeta del portal de otro día (`menos`, que sigue pendiente). Con el reintento diario
+ *   (8-dic-2026) la de ayer ya no dice nada nuevo: queda una sola pendiente.
  */
-export function cerrarPortal(db: D1Database, ahora: string): D1PreparedStatement[] {
+export function cerrarPortal(
+  db: D1Database, ahora: string, por: "corte" | "portal" = "corte", menos: string | null = null,
+): D1PreparedStatement[] {
   return [
     db
       .prepare(
-        `UPDATE card_destinos SET marcado_en = ?1, marcado_por = 'corte'
-         WHERE marcado_en IS NULL AND card_id IN (SELECT id FROM cards WHERE tipo = ?2)`,
+        `UPDATE card_destinos SET marcado_en = ?1, marcado_por = ?3
+         WHERE marcado_en IS NULL AND card_id IN (SELECT id FROM cards WHERE tipo = ?2 AND id IS NOT ?4)`,
       )
-      .bind(ahora, TIPO_PORTAL),
+      .bind(ahora, TIPO_PORTAL, por, menos),
     db
-      .prepare("UPDATE cards SET estado = 'reenviada', cambio_tras_reenvio = NULL WHERE tipo = ?1 AND estado = 'por_reenviar'")
-      .bind(TIPO_PORTAL),
+      .prepare(
+        "UPDATE cards SET estado = 'reenviada', cambio_tras_reenvio = NULL WHERE tipo = ?1 AND estado = 'por_reenviar' AND id IS NOT ?2",
+      )
+      .bind(TIPO_PORTAL, menos),
   ];
 }
 

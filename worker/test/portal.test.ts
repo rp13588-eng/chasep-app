@@ -60,7 +60,7 @@ describe("tipo portal", () => {
     expect((await portal()).status).toBe(201);
     const d = await detalle(`portal-${LUNES}`);
     expect(d.estado).toBe("por_reenviar");
-    expect(d.destinos).toEqual([{ destino: "Portal Hycite", marcado_en: null }]);
+    expect(d.destinos).toEqual([{ destino: "Portal Hycite", marcado_en: null, marcado_por: null }]);
     expect(d.link).toBe(ATAJO);
     expect(d.pie).toBe("");
     expect(d.lista_archivos).toEqual([]);
@@ -101,12 +101,49 @@ describe("la tarjeta del portal se cierra sola", () => {
     expect((await detalle(`portal-${LUNES}`)).estado).toBe("por_reenviar");
   });
 
-  it("con reintento diario hay una por día: un solo corte las cierra todas", async () => {
+  it("la de un día nuevo cierra sola la del día anterior; el corte cierra la que queda", async () => {
     const dias = ["2026-12-14", "2026-12-15", "2026-12-16"];
     for (const d of dias) await portal(`portal-${d}`);
-    for (const d of dias) expect((await detalle(`portal-${d}`)).estado).toBe("por_reenviar");
+    expect((await detalle("portal-2026-12-14")).estado).toBe("reenviada");
+    const relevada = await detalle("portal-2026-12-15");
+    expect(relevada.estado).toBe("reenviada");
+    expect(relevada.destinos[0]).toMatchObject({ destino: "Portal Hycite", marcado_por: "portal" });
+    expect(relevada.destinos[0].marcado_en).not.toBeNull();
+    expect((await detalle("portal-2026-12-16")).estado).toBe("por_reenviar");
     await ingestar({ id: "chasep_interno-2026-12-16", tipo: "chasep_interno", titulo: "CHASEP interno" });
-    for (const d of dias) expect((await detalle(`portal-${d}`)).estado).toBe("reenviada");
+    const hecha = await detalle("portal-2026-12-16");
+    expect(hecha.estado).toBe("reenviada");
+    expect(hecha.destinos[0].marcado_por).toBe("corte");
+    // La que ya estaba cerrada conserva quién la cerró.
+    expect((await detalle("portal-2026-12-15")).destinos[0].marcado_por).toBe("portal");
+  });
+
+  it("la misma tarjeta que vuelve a llegar no cierra a la más nueva, y una importada no cierra nada", async () => {
+    await portal("portal-2026-12-14");
+    await portal("portal-2026-12-15");
+    await portal("portal-2026-12-14"); // la tarea no la reescribe, pero si pasara no debe cerrar la del martes
+    expect((await detalle("portal-2026-12-15")).estado).toBe("por_reenviar");
+    await ingestar({ id: "portal-2026-12-10", tipo: "portal", titulo: "🔐 Entra al portal Hycite", importado: true });
+    expect((await detalle("portal-2026-12-15")).estado).toBe("por_reenviar");
+  });
+
+  it("la relevada ya no recuerda; la nueva sí, a sus 60 min", async () => {
+    await portal("portal-2026-12-14");
+    await creadaA("portal-2026-12-14", cdmx("2026-12-14", "09:30"));
+    await portal("portal-2026-12-15");
+    await creadaA("portal-2026-12-15", cdmx("2026-12-15", "09:30"));
+    await env.DB.prepare("UPDATE cards SET recordatorios = 0 WHERE tipo = 'portal'").run();
+    expect(await recordarPortal(env, cdmx("2026-12-15", "10:30"))).toEqual(["portal-2026-12-15"]);
+  });
+
+  it("marcada a mano, el detalle dice que fue desde la app", async () => {
+    await portal();
+    const r = await pedir(`/cards/portal-${LUNES}`, {
+      method: "PATCH", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ destino: { nombre: "Portal Hycite", marcado: true } }),
+    });
+    expect(r.status).toBe(200);
+    expect((await detalle(`portal-${LUNES}`)).destinos[0].marcado_por).toBe("app");
   });
 
   it("una del portal que llega después del corte nace pendiente", async () => {

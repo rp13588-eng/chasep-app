@@ -52,7 +52,7 @@ type FilaDetalle = FilaResumen & {
 type Error400 = { error: string; campo: string };
 
 const SUBCONSULTAS = `
-  (SELECT json_group_array(json_object('destino', d.destino, 'marcado_en', d.marcado_en) ORDER BY d.orden)
+  (SELECT json_group_array(json_object('destino', d.destino, 'marcado_en', d.marcado_en, 'marcado_por', d.marcado_por) ORDER BY d.orden)
      FROM card_destinos d WHERE d.card_id = c.id) AS destinos,
   (SELECT json_group_array(a.nombre ORDER BY a.orden)
      FROM card_archivos a WHERE a.card_id = c.id) AS nombres`;

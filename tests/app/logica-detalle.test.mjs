@@ -112,6 +112,22 @@ test("tarjeta del portal: pendiente o hecha, nunca \"por reenviar\"", () => {
   assert.equal(textosMarca("Grupo Norte", "Hoy 18:50").nombre, "Grupo Norte");
 });
 
+test("seccionPortal: pendiente, ya entraste o cerrada por la tarjeta de otro día", async () => {
+  const { seccionPortal } = await import("../../app/js/logica.js");
+  const con = (estado, marcado_por) => ({
+    tipo: "portal", estado, destinos: [{ destino: "Portal Hycite", marcado_en: marcado_por ? "2026-12-15T15:30:00Z" : null, marcado_por }],
+  });
+  assert.deepEqual(seccionPortal(con("por_reenviar", null)),
+    { titulo: "Pendiente", nota: "Se marca sola cuando llega el corte. Mientras, sigue pendiente." });
+  assert.deepEqual(seccionPortal(con("reenviada", "corte")), { titulo: "Ya entraste", nota: null });
+  assert.deepEqual(seccionPortal(con("reenviada", "app")), { titulo: "Ya entraste", nota: null });
+  assert.deepEqual(seccionPortal(con("reenviada", "portal")),
+    { titulo: "Cerrada", nota: "La cerró la tarjeta del portal de un día después. La pendiente es la más nueva." });
+  // Una respuesta guardada de antes, sin `marcado_por`, se lee como hasta ahora.
+  assert.deepEqual(seccionPortal({ tipo: "portal", estado: "reenviada", destinos: [{ destino: "Portal Hycite", marcado_en: "2026-12-15T15:30:00Z" }] }),
+    { titulo: "Ya entraste", nota: null });
+});
+
 test("enlaceSeguro: solo http y https", () => {
   assert.equal(enlaceSeguro("https://ejemplo.github.io/tablero/"), "https://ejemplo.github.io/tablero/");
   assert.equal(enlaceSeguro("  http://ejemplo.com/a?b=1 "), "http://ejemplo.com/a?b=1");

@@ -168,6 +168,19 @@ export const TIPO_PORTAL = "portal";
 export const esPortal = (card) => card?.tipo === TIPO_PORTAL;
 export const TEXTO_PORTAL = "Entrar al portal";
 
+/**
+ * Título y nota de la sección del detalle de una tarjeta del portal. Una que cerró la tarjeta de otro día
+ * (`marcado_por` = `portal`) no dice "Ya entraste": nadie entró, solo quedó relevada.
+ */
+export function seccionPortal(card) {
+  if (card.estado !== "reenviada") return { titulo: "Pendiente", nota: "Se marca sola cuando llega el corte. Mientras, sigue pendiente." };
+  const marcados = card.destinos.filter((d) => d.marcado_en);
+  if (marcados.length > 0 && marcados.every((d) => d.marcado_por === "portal")) {
+    return { titulo: "Cerrada", nota: "La cerró la tarjeta del portal de un día después. La pendiente es la más nueva." };
+  }
+  return { titulo: "Ya entraste", nota: null };
+}
+
 /** Cómo se muestra un destino: el marcador del Worker se lee igual en la cuadrícula, el panel, la lista y el detalle. */
 export function nombreDestino(destino) {
   return destino === SIN_DESTINO ? "Eliges el grupo al reenviar" : destino;

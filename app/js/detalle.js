@@ -4,7 +4,7 @@
 import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { obtener } from "./sesion.js";
 import {
-  SIN_DESTINO, TEXTO_FALTA_MARCA, TEXTO_PORTAL, accionReenviar, enlaceDeApp, enlaceSeguro, esPortal, mismoPie, nombreTipo, partirKpi, precargaTras,
+  SIN_DESTINO, TEXTO_FALTA_MARCA, TEXTO_PORTAL, accionReenviar, enlaceDeApp, enlaceSeguro, esPortal, mismoPie, nombreTipo, partirKpi, precargaTras, seccionPortal,
   cambioTrasReenvio, etiquetaDocumentos, partesReenvio, pieConLinkVanessa, progresoDetalle, resumenArchivos, textoConfirmacion, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
@@ -424,7 +424,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
       marcaPendiente(card.id, d.destino), envioEnCurso(card.id, d.destino), [...partesEnviadas(card.id, d.destino, card.version_archivos)]]);
     const partes = partesReenvio(card.lista_archivos, excluir);
     const portal = esPortal(card);
-    const titulo = !portal ? "Destinos" : card.estado === "reenviada" ? "Ya entraste" : "Pendiente";
+    const seccion = portal ? seccionPortal(card) : { titulo: "Destinos", nota: null };
+    const titulo = seccion.titulo;
     const clave = JSON.stringify([oculto, progreso, filas, confirmando, [...marcando], accionDestino(),
       partes.separado, partes.imagenes.length, etiquetaDocumentos(partes.documentos), titulo]);
     repintar(destinos, clave, () => {
@@ -434,8 +435,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
         h("div", { class: "detalle-seccion-arriba" },
           h("h2", { class: "detalle-seccion-titulo" }, titulo),
           progreso ? h("span", { class: "detalle-progreso" }, progreso) : null),
-        portal && card.estado !== "reenviada"
-          ? h("p", { class: "texto-suave" }, "Se marca sola cuando llega el corte. Mientras, sigue pendiente.") : null,
+        seccion.nota ? h("p", { class: "texto-suave" }, seccion.nota) : null,
         card.destinos.map(filaDestino));
     });
   }

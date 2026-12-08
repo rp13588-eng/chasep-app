@@ -6,7 +6,7 @@ import { avisar } from "./notificar";
 import type { Motivo } from "./notificar";
 import { recalcularEstado } from "./estado";
 import { renderizarPie } from "./pie";
-import { CIERRAN_PORTAL, cerrarPortal } from "./portal";
+import { CIERRAN_PORTAL, TIPO_PORTAL, cerrarPortal } from "./portal";
 import type { EntradaIngest, Tipo } from "./tipos";
 import { asegurarToken } from "./vanessa";
 import { ahoraISO, igualesSeguro, nfc, tokenAleatorio } from "./util";
@@ -272,6 +272,8 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
   lote.push(recalcularEstado(db, e.id));
   // Llegó un reporte que solo sale con la sesión del portal: la tarjeta "Entrar al portal" pendiente queda hecha.
   if (!e.importado && CIERRAN_PORTAL.includes(tipo.id)) lote.push(...cerrarPortal(db, ahora));
+  // Llegó la tarjeta del portal de un día nuevo: la de antes, si seguía pendiente, se cierra sola.
+  if (!e.importado && !previa && tipo.id === TIPO_PORTAL) lote.push(...cerrarPortal(db, ahora, "portal", e.id));
   if (e.reemplaza.length > 0) {
     lote.push(
       db

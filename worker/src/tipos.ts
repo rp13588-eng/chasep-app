@@ -24,7 +24,8 @@ export type EntradaIngest = {
 };
 // 201 { id, creada: true } · 200 { id, creada: false } · 409 { error, faltan: string[] }
 
-export type Destino = { destino: string; marcado_en: string | null };
+/** `marcado_por`: `app` (a mano), `importacion`, `corte` (llegó el corte) o `portal` (la relevó la tarjeta del portal de otro día). */
+export type Destino = { destino: string; marcado_en: string | null; marcado_por: string | null };
 
 export type ResumenCard = {
   id: string;
