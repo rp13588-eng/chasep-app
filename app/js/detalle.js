@@ -1,7 +1,7 @@
 // Detalle de una tarjeta: encabezado, visor de archivos, pie editable, texto aparte, link y Reenviar por destino.
 // En ≥1024 px vive en el panel derecho (#detalle), junto a la bandeja; en el iPhone es una vista completa.
 // Cada cambio guardado se avisa con `chasep:tarjeta`, y la bandeja se actualiza.
-import { pedir, SinConexion, ErrorApi } from "./api.js";
+import { pedir, pedirPortal, SinConexion, ErrorApi } from "./api.js";
 import { obtener } from "./sesion.js";
 import {
   SIN_DESTINO, TEXTO_FALTA_MARCA, TEXTO_PORTAL, accionReenviar, enlaceDeApp, enlaceSeguro, esPortal, mismoPie, nombreTipo, partirKpi, precargaTras, seccionPortal,
@@ -398,7 +398,10 @@ export function vistaDetalle({ id, soloLectura = false }) {
     repintar(extra, JSON.stringify([card.texto_extra ?? "", link, app, textoApp]), () => {
       poner(extra,
         // Sin target: en el iPhone, un link de otra app abierto en pestaña nueva se queda en una página en blanco.
-        app ? h("a", { class: "boton boton-icono enlace-app", href: app.href }, icono(TRAZOS.abrir, 22), textoApp) : null,
+        // Un link de app (Jump o el atajo) es para entrar a la Mac mini: se le avisa además a la Mac, para que
+        // Chrome ya esté al frente en el portal al llegar.
+        app ? h("a", { class: "boton boton-icono enlace-app", href: app.href, onclick: () => pedirPortal() },
+          icono(TRAZOS.abrir, 22), textoApp) : null,
         card.texto_extra ? h("section", { class: "panel detalle-seccion", "aria-label": "Texto aparte" },
           h("div", { class: "detalle-seccion-arriba" },
             h("h2", { class: "detalle-seccion-titulo" }, "Texto aparte"),

@@ -49,3 +49,16 @@ export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false }
   if (!r.ok) throw new ErrorApi(r.status, datos);
   return datos;
 }
+
+/**
+ * "Entrar al portal": le pide a la Mac mini poner Chrome al frente en el portal Hycite (el watcher lee la orden
+ * en segundos). No se espera ni se avisa si falla: el botón abre Jump Desktop de todos modos, y `keepalive`
+ * deja salir la petición aunque la app se vaya al fondo en ese instante. La orden no lleva datos.
+ */
+export function pedirPortal() {
+  const s = obtener();
+  if (!s) return;
+  try {
+    fetch(`${API}/portal/abrir`, { method: "POST", headers: { Authorization: `Bearer ${s.token}` }, keepalive: true }).catch(() => {});
+  } catch { /* un navegador sin keepalive o sin red: el botón sigue su camino */ }
+}

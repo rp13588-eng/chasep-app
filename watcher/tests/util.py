@@ -12,6 +12,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -20,6 +21,7 @@ from constantes import ESTABILIDAD_S, MX  # noqa: E402
 from escaneo import escanear, olvidar_errores, sha256_de  # noqa: E402
 from estado import Estado  # noqa: E402
 from meta import reservados  # noqa: E402
+import portal  # noqa: E402
 from tipos import CARPETAS, clasificar, es_meta, rol_texto  # noqa: E402
 
 C = {c.clave: c for c in CARPETAS}
@@ -46,6 +48,16 @@ class PruebaWatcher(unittest.TestCase):
         self.addCleanup(self.estado.con.close)
         olvidar_errores()  # lo que otra prueba ya registró como ilegible no cuenta aquí
         self.addCleanup(olvidar_errores)
+        # Ninguna prueba abre Chrome de verdad: lo que el watcher habría abierto queda en `self.portal_abierto`.
+        self.portal_abierto: List[str] = []
+        falso = mock.patch.object(portal, "abrir_portal", side_effect=self._abrir_portal_falso)
+        falso.start()
+        self.addCleanup(falso.stop)
+        portal._falla_orden = None
+
+    def _abrir_portal_falso(self, *args, **kwargs) -> str:
+        self.portal_abierto.append("abierto")
+        return "pestaña de prueba"
 
     def carpetas(self, *claves: str) -> list:
         """Las carpetas de CARPETAS, con sus reglas, pero apuntando a la carpeta temporal."""

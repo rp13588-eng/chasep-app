@@ -22,6 +22,7 @@ from escaneo import error_una_vez, escanear, sha256_de, ya_no_falla
 from estado import Estado, Miembro, Pendiente
 from meta import reservados
 from miniaturas import miniatura
+import portal
 from tipos import clasificar, es_meta, rol_texto
 
 log = logging.getLogger("chasep")
@@ -184,6 +185,9 @@ def _enviar(estado: Estado, cliente: ClienteAPI, p: Pendiente) -> None:
                 _subir(cliente, mini_sha, mini[1], "image/png")
 
     cuerpo = payload(card_id, estado, mini_sha)
+    # La tarjeta "Entrar al portal": primero Chrome al frente en el portal de esta Mac; luego sale el aviso.
+    if cuerpo.get("tipo") == portal.TIPO_PORTAL and not cuerpo.get("importado"):
+        portal.al_ver_tarjeta(estado, card_id)
     try:
         cliente.ingest(cuerpo)
     except ErrorFaltan as faltan:

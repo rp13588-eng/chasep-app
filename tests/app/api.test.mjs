@@ -50,3 +50,27 @@ test("api: una respuesta sin cuerpo JSON sigue dando null (no es falta de conexi
   const { pedir } = await import("../../app/js/api.js");
   assert.equal(await pedir("/auth/salir", { metodo: "POST", sinBloqueo: true }), null);
 });
+
+test("pedirPortal: manda la orden con la sesión, sin datos y sin esperar; sin sesión no manda nada", async () => {
+  const { pedirPortal } = await import("../../app/js/api.js");
+  const llamadas = [];
+  globalThis.fetch = (url, op) => { llamadas.push([url, op]); return Promise.reject(new TypeError("sin red")); };
+  pedirPortal(); // sin sesión
+  assert.equal(llamadas.length, 0);
+
+  const original = globalThis.localStorage.getItem;
+  globalThis.localStorage.getItem = (k) => (k === "chasep.sesion" ? JSON.stringify({ token: "tok-de-prueba", expira: "9999-12-31T23:59:59.999Z" }) : null);
+  try {
+    assert.equal(pedirPortal(), undefined); // no devuelve una promesa que alguien tenga que esperar
+    await new Promise((r) => setImmediate(r)); // la falla de red no revienta ni queda sin atender
+  } finally {
+    globalThis.localStorage.getItem = original;
+  }
+  assert.equal(llamadas.length, 1);
+  const [url, op] = llamadas[0];
+  assert.match(url, /\/portal\/abrir$/);
+  assert.equal(op.method, "POST");
+  assert.equal(op.keepalive, true); // sale aunque la app se vaya al fondo al abrir Jump
+  assert.deepEqual(op.headers, { Authorization: "Bearer tok-de-prueba" });
+  assert.equal(op.body, undefined);
+});

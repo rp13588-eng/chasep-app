@@ -94,19 +94,30 @@ class ClienteAPI:
             raise ErrorRed("respuesta del Worker sin contenido (%d)" % estado)
         return respuesta
 
+    def orden_portal(self) -> dict:
+        """La orden de "abrir el portal" que dejó la app: `{"pedido": <hora ISO o None>, "hace_s": <segundos>}`.
+        Con un Worker que aún no tiene la ruta (404) no hay orden. Tiempo corto: se pregunta cada pocos segundos."""
+        estado, cuerpo = self._pedir("GET", "/ingest/portal", timeout=10)
+        if estado == 404:
+            return {}
+        if estado != 200:
+            self._fallar(estado, cuerpo)
+        return self._json(cuerpo)
+
     # ---------- por dentro ----------
 
-    def _pedir(self, metodo: str, ruta: str, cuerpo: Optional[bytes] = None, tipo: Optional[str] = None):
+    def _pedir(self, metodo: str, ruta: str, cuerpo: Optional[bytes] = None, tipo: Optional[str] = None,
+               timeout: Optional[int] = None):
         headers = {"Authorization": "Bearer " + self._token, "User-Agent": USER_AGENT}
         if tipo:
             headers["Content-Type"] = tipo
         if cuerpo is not None:
             headers["Content-Length"] = str(len(cuerpo))
         if self._https:
-            con = http.client.HTTPSConnection(self._host, self._puerto, timeout=self.timeout,
+            con = http.client.HTTPSConnection(self._host, self._puerto, timeout=timeout or self.timeout,
                                               context=ssl.create_default_context())
         else:
-            con = http.client.HTTPConnection(self._host, self._puerto, timeout=self.timeout)
+            con = http.client.HTTPConnection(self._host, self._puerto, timeout=timeout or self.timeout)
         try:
             con.request(metodo, self._prefijo + ruta, body=cuerpo, headers=headers)
             r = con.getresponse()

@@ -52,6 +52,7 @@ class ServidorFalso:
         self.guion_ingest: List[Tuple[int, dict]] = []        # respuestas de POST /ingest, en orden; luego 201
         self.guion_put: List[Tuple[int, dict]] = []           # ídem para PUT /ingest/archivos/:sha
         self.guion_head: List[int] = []                       # ídem para HEAD
+        self.orden_portal: Optional[dict] = {"pedido": None, "hace_s": None}   # GET /ingest/portal; None = 404
         servidor = self
         self.recibidas_en = threading.Lock()
 
@@ -83,6 +84,12 @@ class ServidorFalso:
                 if servidor.guion_head:
                     return self._responder(servidor.guion_head.pop(0))
                 self._responder(200 if self.path.rsplit("/", 1)[-1] in servidor.archivos else 404)
+
+            def do_GET(self):
+                self._registrar()
+                if self.path == "/ingest/portal" and servidor.orden_portal is not None:
+                    return self._responder(200, servidor.orden_portal)
+                self._responder(404, {"error": "no existe"})
 
             def do_PUT(self):
                 cuerpo = self._registrar()

@@ -43,6 +43,7 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
   - Espera 30 s tras el último cambio de una tarjeta antes de mandarla (`ESPERA_ENVIO_S`).
   - Al agrupar, van primero los sueltos con fecha en el nombre, luego los reservados por un meta y al final los sueltos sin fecha.
   - Una tarjeta ya reenviada que recibe un SHA nuevo vuelve a "por reenviar" con "Cambió después de reenviar" (PLAN.md, decisión 10).
+  - Chrome al frente en el portal (`watcher/portal.py`, 8-dic-2026): antes de mandar una tarjeta `portal` y cuando la app lo pide, trae al frente la pestaña de `distributors.hycite.com` (sin recargarla) o abre una en el perfil `Default`. La dirección y el perfil van fijos ahí. Pide a macOS, una vez, permiso para controlar Google Chrome; sin él abre una pestaña nueva cada vez.
 
 ## Rutas del Worker
 - `GET /salud`: sin sesión; responde `{ ok: true }`.
@@ -55,10 +56,11 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 - `/auth/*`: passkeys (alta con código, entrada, salir) y `POST /auth/alta-codigo`, que pide el código de un equipo nuevo.
 - `GET /auth/sesiones` y `DELETE /auth/sesiones/:id`: las sesiones abiertas (equipo, último uso) y cerrar una. Equipo recordado (7-dic-2026): una sesión no vence sola (`expira` = `9999-12-31…`) y la app entra directo, sin Face ID / Touch ID, mientras la tenga guardada; se cierra desde Ajustes › Dispositivos.
 - `GET /f/:token`: archivos.
+- `POST /portal/abrir` (sesión) y `GET /ingest/portal` (token de ingesta): la orden de "abrir el portal". La app la deja al tocar "Entrar al portal" y el watcher la lee cada 5 s para poner Chrome al frente en el portal de la Mac mini. Es solo una hora: no lleva dirección ni comando.
 - `GET /estado`: una fila por tipo con su última tarjeta, la corrida esperada, la próxima y el semáforo (Fase 4).
 - `PUT /horarios`: el horario esperado de cada tipo (`{ tipos: [{ tipo, vigilar, cada, dias, horas, tolerancia?, excepto? }] }`); un tipo que no venga queda sin horario. `tolerancia`: minutos que se espera antes de dar la falta (30 si no viene; CHASEP interno y HyCite, 120). `excepto`: en un horario por semana, días del mes en que no corre (CHASEP interno: `[1]`). Un horario que cambia (o al que se le enciende "Vigilar") cuenta desde ese momento: su corrida anterior queda en gris y no avisa. Entre dos horas del mismo tipo debe caber su tolerancia más una hora.
-- Cron `*/10 * * * *`: cada disparo revisa los reportes que no llegaron ("⚠️ No llegó <reporte>", una vez por corrida) y recuerda la tarjeta del portal si sigue pendiente (a los 60 min y a las 3 h); el del minuto 0 corre además el resumen de las 7:00.
-- Fase 2, aún no existen: `POST /subscribe`, `GET` y `POST /q/:token` (página de Vanessa) y el cron `0 13 * * *` (aviso de las 7:00 CDMX).
+- Cron `*/10 * * * *`: cada disparo revisa los reportes que no llegaron ("⚠️ No llegó <reporte>", una vez por corrida) y recuerda la tarjeta del portal si sigue pendiente (a los 60 min y a las 3 h); el del minuto 0 corre además el resumen de las 6:00 (sale en la primera hora después del silencio).
+- Fase 2: `POST /subscribe`, `GET` y `POST /q/:token` (página de Vanessa).
 
 ## Contrato `<envío>.meta.json`
 ```json
@@ -128,4 +130,5 @@ tail -f ~/chasep-app/sync.log
 - **Un equipo vuelve a pedir Face ID / Touch ID:** se le cerró la sesión (Ajustes › Dispositivos › "Sesiones abiertas", o "Cerrar sesión") o el Worker ya no la reconoce (401). Mira `select substr(token_hash,1,16), equipo, creado, ultimo_uso from sesiones`. La sesión local vive en `localStorage` (`chasep.sesion`).
 - **Las imágenes llegan a WhatsApp como archivo:** una tarjeta con imágenes y PDF se reenvía en dos hojas ("Reenviar imágenes" y "Reenviar PDF"); si aun así llegan como archivo, enciende Ajustes › Reenviar › "Mandar las imágenes como JPEG" (se guarda por equipo). Respaldo: "Guardar imágenes en Fotos" en el detalle. Lo ya compartido de cada destino vive en `localStorage` (`chasep.partes-enviadas`).
 - **La tarjeta del portal no se cerró sola (o se cerró antes de tiempo):** solo la cierra un `/ingest` de tipo `chasep_interno` que no sea importación. `select c.id, c.estado, c.recordatorios, d.marcado_en, d.marcado_por from cards c join card_destinos d on d.card_id = c.id where c.tipo = 'portal' order by c.creado desc limit 5` (`marcado_por`: `corte`, `app` o `portal`, que es la que cerró la tarjeta de un día después). Si el botón no abre nada, falta en el iPhone el atajo `Entrar al portal` (`docs/fase-3/portal.md`).
-- **No llega el push (Fase 2):** usa "Enviar aviso de prueba" en Ajustes › Dispositivos y revisa el horario de silencio (22:00–7:00).
+- **Al entrar por Jump, Chrome no está al frente en el portal:** `grep PORTAL ~/chasep-app/sync.log`. `PORTAL orden de la app: pestaña al frente` o `pestaña nueva (…)` dice qué hizo; `sin permiso para controlar Chrome` es el permiso de macOS (Ajustes del Sistema › Privacidad y seguridad › Automatización); si no hay línea, la orden no llegó (¿sesión de la app?, ¿watcher corriendo?). Una orden de más de 2 min no se corre.
+- **No llega el push (Fase 2):** usa "Enviar aviso de prueba" en Ajustes › Dispositivos y revisa el horario de silencio (22:00–6:00).

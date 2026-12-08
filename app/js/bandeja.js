@@ -1,7 +1,7 @@
 // Bandeja: mosaico (diseño A) o lista por día (diseño B), filtros, contador, badge y "Cargar más".
 // Se recarga al volver a la app, cada 60 s mientras se ve y cuando una tarjeta cambia (`chasep:tarjeta`).
 // En ≥1024 px vive en el panel izquierdo y la tarjeta elegida se marca con aria-current.
-import { pedir, SinConexion } from "./api.js";
+import { pedir, pedirPortal, SinConexion } from "./api.js";
 import { analizar, ir, irABuscar } from "./rutas.js";
 import { obtener } from "./sesion.js";
 import {
@@ -229,7 +229,10 @@ export function vistaBandeja({ soloLectura = false } = {}) {
 
   /** La tarjeta del portal en el panel: no se reenvía, lleva el botón para entrar (sin target: abre otra app). */
   function botonesPortal(c) {
-    const entrar = h("a", { class: "boton boton-enlace", href: rutaTarjeta(c.id) }, icono(TRAZOS.abrir, 18), h("span", {}, TEXTO_PORTAL));
+    // Solo cuando el botón ya abre Jump (trae el link del detalle) se le avisa a la Mac mini; si todavía lleva a la tarjeta, no.
+    const entrar = h("a", { class: "boton boton-enlace", href: rutaTarjeta(c.id),
+      onclick: () => { if (entrar.getAttribute("href") !== rutaTarjeta(c.id)) pedirPortal(); } },
+    icono(TRAZOS.abrir, 18), h("span", {}, TEXTO_PORTAL));
     botonesPanel = { card: c, entrar };
     return h("div", { class: "panel-botones" }, entrar);
   }

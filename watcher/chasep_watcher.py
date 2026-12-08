@@ -17,6 +17,7 @@ from typing import Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ciclo as _ciclo  # noqa: E402
+import portal  # noqa: E402
 from cliente import ClienteAPI, leer_token  # noqa: E402
 from constantes import API_BASE, CICLO_S, ESTADO_DB, SYNC_LOG  # noqa: E402
 from estado import Estado  # noqa: E402
@@ -80,8 +81,28 @@ def esperar_token(parar, leer=leer_token, pausa: float = ESPERA_TOKEN_S):
     return None
 
 
+def esperar(parar, pausa: float, orden=None, cada: float = portal.ORDEN_S) -> bool:
+    """La pausa entre dos ciclos. Con `orden`, la reparte en tramos de `cada` s y la llama antes de cada tramo:
+    así la orden de "abrir el portal" se atiende en segundos sin escanear las carpetas más seguido. Devuelve
+    True si se pidió parar. Una falla de `orden` se registra y la pausa sigue."""
+    if orden is None:
+        return parar.wait(pausa)
+    restante = pausa
+    while True:
+        try:
+            orden()
+        except Exception as error:
+            log.error("ERROR portal: %s", error, exc_info=True)
+        tramo = min(cada, restante)
+        if parar.wait(tramo):
+            return True
+        restante -= tramo
+        if restante <= 0:
+            return False
+
+
 def bucle(estado: Estado, cliente: ClienteAPI, carpetas, parar, pausa: float = CICLO_S,
-          reloj=time.time) -> None:
+          reloj=time.time, orden=None) -> None:
     """Un ciclo y luego `pausa` s, hasta que `parar` se active. Una excepción se registra (con su traceback) y
     el bucle sigue; la misma falla repetida no vuelve a llenar el registro mientras no cambie."""
     sin_importacion, ultima = False, None
@@ -100,7 +121,7 @@ def bucle(estado: Estado, cliente: ClienteAPI, carpetas, parar, pausa: float = C
             if este != ultima:
                 log.error("ERROR ciclo: %s", error, exc_info=True)
                 ultima = este
-        if parar.wait(pausa):
+        if esperar(parar, pausa, orden):
             return
 
 
@@ -129,7 +150,8 @@ def main() -> int:
         token = esperar_token(parar)
         estado = abrir_estado(parar, ESTADO_DB) if token is not None else None
         if estado is not None:
-            bucle(estado, ClienteAPI(API_BASE, token), VIGILADAS, parar)
+            cliente = ClienteAPI(API_BASE, token)
+            bucle(estado, cliente, VIGILADAS, parar, orden=lambda: portal.revisar_orden(cliente, estado))
     except KeyboardInterrupt:
         pass
     finally:
