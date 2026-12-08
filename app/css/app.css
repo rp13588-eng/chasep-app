@@ -344,6 +344,7 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
 .detalle-extra { display: flex; flex-direction: column; gap: 12px; }
 .texto-aparte { margin: 0; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .enlace-dashboard { text-decoration: none; }
+.enlace-app { text-decoration: none; width: 100%; height: 60px; font-size: 18px; }
 
 /* Destinos: Reenviar a cada uno o ✓ con la hora */
 .fila-destino { display: flex; align-items: center; gap: 10px; }

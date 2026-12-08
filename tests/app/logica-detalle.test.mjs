@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   SIN_DESTINO, nombreDestino, pieTarjeta, textoDestinos, textoRespaldo, textoFechaHora, progresoDetalle,
-  clasificarArchivo, visorArchivos, enlaceSeguro, mismoPie, archivosAReenviar,
+  clasificarArchivo, visorArchivos, enlaceSeguro, enlaceDeApp, mismoPie, archivosAReenviar,
 } from "../../app/js/logica.js";
 
 // 3-dic-2026 19:00 en CDMX (UTC-6)
@@ -74,6 +74,17 @@ test("visorArchivos: imágenes en tira; la miniatura va con el primer PDF solo s
   ]);
   assert.deepEqual(visorArchivos({ miniatura: null, lista_archivos: [a("a.pdf", "application/pdf")] }).filas[0].miniatura, null);
   assert.deepEqual(visorArchivos({}), { imagenes: [], filas: [] });
+});
+
+test("enlaceDeApp: solo los esquemas de la lista (Jump Desktop)", () => {
+  assert.deepEqual(enlaceDeApp("jump://"), { href: "jump://", texto: "Abrir Jump Desktop" });
+  assert.deepEqual(enlaceDeApp(" jump://?host=equipo.local&protocol=fluid "),
+    { href: "jump://?host=equipo.local&protocol=fluid", texto: "Abrir Jump Desktop" });
+  for (const no of ["https://ejemplo.com/", "javascript:alert(1)", "data:text/html,hola", "tel:5555", "sms:1", "otra://x", "jump", "", null]) {
+    assert.equal(enlaceDeApp(no), null, String(no));
+  }
+  // Un link de app no es un dashboard: no sale el botón "Abrir dashboard".
+  assert.equal(enlaceSeguro("jump://?host=equipo.local"), null);
 });
 
 test("enlaceSeguro: solo http y https", () => {

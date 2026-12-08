@@ -390,6 +390,19 @@ export function enlaceSeguro(link) {
   }
 }
 
+/** Esquemas que abren otra app del equipo. Lista cerrada: lo que no esté aquí no se muestra como botón. */
+const APPS = { "jump:": "Abrir Jump Desktop" };
+
+/** El link de la tarjeta si abre una app permitida (hoy solo Jump Desktop, `jump://…`): `{ href, texto }` o null. */
+export function enlaceDeApp(link) {
+  try {
+    const u = new URL(String(link ?? "").trim());
+    return Object.hasOwn(APPS, u.protocol) ? { href: u.href, texto: APPS[u.protocol] } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** ¿Es el mismo pie? Se compara en NFC, como lo guarda el Worker. */
 export function mismoPie(a, b) {
   return String(a ?? "").normalize("NFC") === String(b ?? "").normalize("NFC");

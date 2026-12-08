@@ -4,7 +4,7 @@
 import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { obtener } from "./sesion.js";
 import {
-  SIN_DESTINO, TEXTO_FALTA_MARCA, accionReenviar, enlaceSeguro, mismoPie, nombreTipo, partirKpi, precargaTras,
+  SIN_DESTINO, TEXTO_FALTA_MARCA, accionReenviar, enlaceDeApp, enlaceSeguro, mismoPie, nombreTipo, partirKpi, precargaTras,
   cambioTrasReenvio, etiquetaDocumentos, partesReenvio, pieConLinkVanessa, progresoDetalle, resumenArchivos, textoConfirmacion, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
@@ -391,8 +391,11 @@ export function vistaDetalle({ id, soloLectura = false }) {
 
   function pintarExtra() {
     const link = enlaceSeguro(card.link);
-    repintar(extra, JSON.stringify([card.texto_extra ?? "", link]), () => {
+    const app = enlaceDeApp(card.link);
+    repintar(extra, JSON.stringify([card.texto_extra ?? "", link, app]), () => {
       poner(extra,
+        // Sin target: en el iPhone, un link de otra app abierto en pestaña nueva se queda en una página en blanco.
+        app ? h("a", { class: "boton boton-icono enlace-app", href: app.href }, icono(TRAZOS.abrir, 22), app.texto) : null,
         card.texto_extra ? h("section", { class: "panel detalle-seccion", "aria-label": "Texto aparte" },
           h("div", { class: "detalle-seccion-arriba" },
             h("h2", { class: "detalle-seccion-titulo" }, "Texto aparte"),
