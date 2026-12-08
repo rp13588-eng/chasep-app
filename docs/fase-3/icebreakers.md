@@ -20,7 +20,7 @@ Esta tarea ya no usa WhatsApp. Cada corte nuevo queda como una tarjeta en la app
   - `pie`: el mensaje del Paso 7 tal cual (el texto de `ice.py summary`, la línea en blanco y la línea "Filtros: …"), sin la línea "🔎 *Dashboard:* …". La app agrega el link al final.
   - `link`: "https://rp13588-eng.github.io/reportes-chasep/p/icebreakers/" (el dashboard no acepta filtros en la URL).
   - `kpi`: "CHASEP <n> · MEJAB <n> · año <n>", lo mismo de la respuesta final.
-- **Paso 8 · IDs sin clasificar:** en vez de Claude Report, deja la tarjeta de aviso `avisos-icebreakers-<AAAA-MM-DD-HHMM>`, como dice la skill, con el mismo texto sin el "🤖 " y con Recordatorio. Para no repetirlo, revisa con `ls` las carpetas avisos-icebreakers-* de los últimos 7 días: si el meta de alguna ya trae el mismo texto, no lo dejes otra vez.
+- **Paso 8 · IDs sin clasificar:** en vez de Claude Report, deja la tarjeta de aviso `avisos-icebreakers-<AAAA-MM-DD-HHMM>`, como dice la skill, con el mismo texto sin el "🤖 ". Para no repetirlo, revisa con `ls` las carpetas avisos-icebreakers-* de los últimos 7 días: si el meta de alguna ya trae el mismo texto, no lo dejes otra vez.
 - **Paso 8 · fallas:** en vez de Claude Report y Gmail, deja la tarjeta de aviso `avisos-icebreakers-<AAAA-MM-DD-HHMM>` con el texto "⚠️ *Icebreakers no salió completo*: <motivo>". Si en la misma corrida hay varios avisos, van juntos en una sola tarjeta de aviso, separados por una línea en blanco. El PushNotification del QR ya no aplica.
 - **Bitácora:** el evento "envio" va con destino "App → Icebreakers".
 ```

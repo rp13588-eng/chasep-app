@@ -32,7 +32,7 @@ Esta tarea ya no usa WhatsApp. Cada mensaje que iba a un ponente, a CHASEP GLOBA
   - `id`: `tmr_resumen-<AAAA-MM-DD>`; `tipo`: tmr_resumen; `titulo`: "🎙️ TMR · Resumen · <DD-mmm>".
   - `destinos`: ["CHASEP GLOBAL"]; `archivos`: el PDF del resumen; `pie`: el pie del paso 5, tal cual.
   - Registra "resumen_grupo" con detail "En la app; Alejandro lo reenvía". El aviso a Claude Report ya no va.
-- **Lo que iba con PushNotification** (pedir saludo, WhatsApp, flyer o Plaud; fallas): deja la tarjeta de aviso `avisos-tmr-<AAAA-MM-DD-HHMM>` con el mismo texto, con su Recordatorio, como dice la skill, y además el SendUserMessage de siempre si el prompt lo pide. Registra los kinds igual (pide_saludo, alerta_contacto, pide_flyer, pide_flyer_grupo, pide_plaud, falla_<kind>). PushNotification solo si la Mac mini no responde (Paso 0). Si en la misma corrida hay varios avisos, van juntos en una sola tarjeta de aviso, separados por una línea en blanco.
+- **Lo que iba con PushNotification** (pedir saludo, WhatsApp, flyer o Plaud; fallas): deja la tarjeta de aviso `avisos-tmr-<AAAA-MM-DD-HHMM>` con el mismo texto, como dice la skill, y además el SendUserMessage de siempre si el prompt lo pide. Registra los kinds igual (pide_saludo, alerta_contacto, pide_flyer, pide_flyer_grupo, pide_plaud, falla_<kind>). PushNotification solo si la Mac mini no responde (Paso 0). Si en la misma corrida hay varios avisos, van juntos en una sola tarjeta de aviso, separados por una línea en blanco.
 - **Sin `link`** en las tarjetas: la app ya pone el botón "Abrir dashboard" del Centro de control.
 - **Bitácora:** cada tarjeta es un evento "envio" con destino "App → <destino>".
 ```

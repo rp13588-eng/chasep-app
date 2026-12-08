@@ -30,7 +30,7 @@ Esta tarea ya no usa WhatsApp. Cada parte deja su tarjeta en la app CHASEP Repor
   - `link`: "https://rp13588-eng.github.io/reportes-chasep/p/crecimiento-hycite/" (no acepta filtros en la URL).
   - `kpi`: "CHASEP + MEJAB año a la fecha: <±x%>", la línea "• CHASEP + MEJAB" del summary.
 - **Avisos** (lo que iba a Claude Report o PushNotification): deja la tarjeta de aviso `avisos-hycite-<AAAA-MM-DD-HHMM>`, como dice la skill, con el mismo texto sin "🤖 ":
-  - A3 b) (login del portal): el aviso "🔐 *Cierre de mes Hycite*: …" tal cual, con su Recordatorio. La ventana en la Mac (A3 a) sigue igual. A los 60 min, el recordatorio de A3 c) es otro aviso.
+  - A3 b) (login del portal): el aviso "🔐 *Cierre de mes Hycite*: …" tal cual. La ventana en la Mac (A3 a) sigue igual. A los 60 min, el recordatorio de A3 c) es otro aviso.
   - A7 (sin permiso de push), B4 a B6 (fallas) y B8 (fallas): "⚠️ *Reporte HyCite no salió completo*\nMotivo: <motivo>".
   - Ya no mandes la línea "📊 Enviado Reporte HyCite…" de B8, ni la PushNotification de A10 ni el correo de respaldo: las tarjetas ya están en la app.
   - PushNotification solo si la Mac mini no responde (Paso 0) o para el permiso de carpeta en la Mac, como ya dice el prompt.
