@@ -2,7 +2,7 @@
 
 - **Tarea:** "Corte budget domingo y miércoles", `trig_01PbrVHebAQVbd7mGMuv2QKN`.
 - **Horario:** domingo (letra D) y miércoles (letra X), 17:05 CDMX.
-- **En 🖥 Workflow:** pega el bloque de abajo al inicio del prompt, tal cual. No quites ni cambies nada más.
+- **En 🖥 Workflow:** el de abajo es el bloque vigente de la tarea, tal cual (lo confirmó Workflow el 8-dic-2026). No hay nada que pegar.
 
 ```markdown
 ## 📲 Tarjetas de esta tarea · Fase 3 (6-dic-2026; manda sobre los pasos de WhatsApp de este prompt)
