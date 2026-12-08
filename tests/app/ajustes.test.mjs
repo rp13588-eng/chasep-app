@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
 // DOM de juguete: lo justo para `h()`, `icono()` y la vista de Ajustes.
 globalThis.Node = class {};
@@ -54,6 +55,45 @@ test("ajustes: en solo lectura y sin copia, Reintentar da señal (el texto cambi
   buscar(vista, (n) => n.etiqueta === "button" && texto(n) === "Reintentar")[0].oyentes.click[0]();
   await esperar();
   assert.equal(mensaje(vista), "Sin conexión y sin copia guardada de los ajustes. Sigue igual (intento 2).");
+});
+
+// --- Ajustes › Portal Hycite: el botón fijo, para cuando no hay tarjeta del portal ---
+
+const botonPortal = (vista) => buscar(vista, (n) => n.etiqueta === "a" && /\benlace-app\b/.test(n.className))[0];
+
+test("ajustes: \"Entrar al portal\" va arriba de todo, lleva el atajo del Worker y le avisa a la Mac", async () => {
+  const llamadas = [];
+  globalThis.fetch = async (url, op) => { llamadas.push([String(url), op?.method ?? "GET"]); return new Response(JSON.stringify(config), { status: 200 }); };
+  const vista = vistaAjustes();
+  await esperar();
+  const boton = botonPortal(vista);
+  assert.equal(texto(boton), "Entrar al portal");
+  assert.equal(boton.attrs.href, "shortcuts://run-shortcut?name=Entrar%20al%20portal");
+  assert.equal(boton.attrs.target, undefined); // en el iPhone, un link de otra app en pestaña nueva se queda en blanco
+  const worker = await readFile(new URL("../../worker/src/dashboards.ts", import.meta.url), "utf8");
+  assert.equal(boton.attrs.href, /portal:\s*"([^"]+)"/.exec(worker)[1], "el mismo atajo que pone el Worker en la tarjeta del portal");
+  // Va antes que "Tipos de envío": es lo primero que se ve al abrir Ajustes.
+  const orden = buscar(vista, (n) => n.etiqueta === "h2").map(texto);
+  assert.ok(orden.indexOf("Portal Hycite") === 0 && orden.includes("Tipos de envío"), orden.join(" | "));
+  // Tocar manda la orden (sin cuerpo) y no cambia nada más.
+  llamadas.length = 0;
+  boton.oyentes.click[0]();
+  await esperar();
+  assert.deepEqual(llamadas.map(([u, m]) => [new URL(u).pathname, m]), [["/portal/abrir", "POST"]]);
+});
+
+test("ajustes: \"Entrar al portal\" sigue ahí si los ajustes no cargan, y sin conexión dice lo que no hará", async () => {
+  globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  const vista = vistaAjustes({ soloLectura: true });
+  await esperar();
+  assert.equal(texto(botonPortal(vista)), "Entrar al portal");
+  const [panel] = buscar(vista, (n) => n.attrs?.["aria-label"] === "Portal Hycite");
+  assert.match(texto(panel), /Sin conexión: el atajo sí abre, pero la Mac mini no recibe el aviso/);
+
+  globalThis.fetch = async () => new Response(JSON.stringify(config), { status: 200 });
+  const conRed = vistaAjustes();
+  await esperar();
+  assert.doesNotMatch(texto(buscar(conRed, (n) => n.attrs?.["aria-label"] === "Portal Hycite")[0]), /Sin conexión/);
 });
 
 // --- Ajustes › Horarios ---

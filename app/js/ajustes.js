@@ -1,13 +1,14 @@
-// Ajustes: por tipo (nombre, destinos, pie y aviso), horario de silencio, reenvío, horarios, dispositivos y cerrar sesión.
+// Ajustes: entrar al portal, por tipo (nombre, destinos, pie y aviso), horario de silencio, reenvío, horarios, dispositivos y cerrar sesión.
 // Lee `GET /config` y guarda con `PUT /config`; el servidor valida y, si algo no cuadra, responde 400 con el `campo`.
 // Los horarios van aparte: se leen de `GET /estado` y se guardan con `PUT /horarios` (panelHorarios).
 // Los tipos no se agregan ni se quitan. Sin conexión (solo lectura) se ven los valores y nada se puede cambiar.
-import { pedir, SinConexion, ErrorApi } from "./api.js";
+import { pedir, pedirPortal, SinConexion, ErrorApi } from "./api.js";
 import { cerrar, marcarSalidaManual } from "./sesion.js";
 import { ir } from "./rutas.js";
 import {
   agregarDestino, quitarDestino, cuerpoConfig, hayCambiosConfig, ubicarErrorConfig, textoErrorCarga, textoErrorConfig, salirDeSesion, VARIABLES_PIE, MAX_DESTINO,
   MAX_NOMBRE_TIPO, borradorHorario, leerBorradorHorario, ubicarErrorHorarios, textoHorario, textoTolerancia, TOLERANCIAS, TOLERANCIA_MIN, TIPO_PORTAL,
+  TEXTO_PORTAL, ATAJO_PORTAL,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { mensajePanel } from "./lista.js";
@@ -16,6 +17,7 @@ import { imagenesJpeg, ponerImagenesJpeg } from "./reenviar.js";
 
 const SOLO_LECTURA = "Sin conexión: solo lectura";
 const CERRAR = ["M6 6l12 12", "M18 6L6 18"];
+const ABRIR = ["M14 4h6v6", "M20 4l-9 9", "M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"];
 // Los botones de los días van de domingo (0) a sábado (6), como los guarda el Worker.
 const DIAS = [["D", "Domingo"], ["L", "Lunes"], ["M", "Martes"], ["X", "Miércoles"], ["J", "Jueves"], ["V", "Viernes"], ["S", "Sábado"]];
 
@@ -496,6 +498,19 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       errorCampo("silencio"));
   }
 
+  /**
+   * "Entrar al portal" sin depender de que haya tarjeta del portal: corre el atajo de iOS (sin target: abre otra
+   * app) y le avisa a la Mac mini para que Chrome ya esté al frente en el portal. No guarda nada.
+   */
+  function panelPortal() {
+    return h("section", { class: "panel panel-portal", "aria-label": "Portal Hycite" },
+      h("h2", { class: "seccion-titulo" }, "Portal Hycite"),
+      h("a", { class: "boton boton-icono enlace-app", href: ATAJO_PORTAL, onclick: () => pedirPortal() }, icono(ABRIR, 22), TEXTO_PORTAL),
+      h("p", { class: "ayuda-pie" }, soloLectura
+        ? "Sin conexión: el atajo sí abre, pero la Mac mini no recibe el aviso de poner Chrome al frente."
+        : "Abre la Mac mini y deja Chrome al frente en el portal. Sirve aunque no haya una tarjeta pendiente."));
+  }
+
   /** Se guarda en este equipo y al instante (no pasa por "Guardar"): por eso también vale sin conexión. */
   function panelReenvio() {
     return h("section", { class: "panel panel-reenvio", "aria-label": "Reenviar" },
@@ -518,12 +533,14 @@ export function vistaAjustes({ soloLectura = false } = {}) {
     if (error) {
       // El texto cambia con cada Reintentar (también en solo lectura): así se nota que volvió a intentar.
       return contenido.replaceChildren(
+        panelPortal(),
         mensajePanel(textoErrorCarga("los ajustes", error instanceof SinConexion, reintentos), { alReintentar: reintentar }),
         sesion);
     }
     botonGuardar = h("button", { class: "boton", type: "button", onclick: guardar });
     contenido.replaceChildren(...[
       soloLectura ? h("p", { class: "nota" }, "Sin conexión · solo lectura. Los ajustes se ven, pero no se pueden cambiar.") : null,
+      panelPortal(),
       h("h2", { class: "seccion-titulo seccion-fuera" }, "Tipos de envío"),
       borrador.tipos.map(panelTipo),
       panelSilencio(borrador.silencio),

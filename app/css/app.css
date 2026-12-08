@@ -482,6 +482,7 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
 .interruptor:disabled { opacity: 0.55; cursor: default; }
 .interruptor:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
 .panel-silencio { display: flex; flex-direction: column; gap: 12px; }
+.panel-portal { display: flex; flex-direction: column; gap: 12px; }
 .filas-hora { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .barra-guardar { display: flex; flex-direction: column; gap: 8px; }
 .boton-salir { background: var(--panel); color: var(--rojo); border: 1px solid var(--linea); }

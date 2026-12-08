@@ -167,6 +167,11 @@ export const SIN_DESTINO = "Elegir al reenviar";
 export const TIPO_PORTAL = "portal";
 export const esPortal = (card) => card?.tipo === TIPO_PORTAL;
 export const TEXTO_PORTAL = "Entrar al portal";
+/**
+ * El atajo de iOS que abre la Mac mini: el mismo que el Worker pone en la tarjeta del portal (`ATAJOS.portal` en
+ * worker/src/dashboards.ts). Va aquí también para el botón fijo de Ajustes, que no depende de que haya tarjeta.
+ */
+export const ATAJO_PORTAL = "shortcuts://run-shortcut?name=Entrar%20al%20portal";
 
 /**
  * Título y nota de la sección del detalle de una tarjeta del portal. Una que cerró la tarjeta de otro día
