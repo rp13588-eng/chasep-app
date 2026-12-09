@@ -277,7 +277,8 @@ tarjetas.post("/cards/:id/vanessa", async (c) => {
 
 const MAX_PIE = 4000;
 
-type Cambios = { pie?: string; visto?: true; destino?: { nombre: string; marcado: boolean }; version?: number };
+/** `aMano`: la marca ✓ se puso con "Marcar como enviado", sin compartir nada desde la app. */
+type Cambios = { pie?: string; visto?: true; destino?: { nombre: string; marcado: boolean; aMano: boolean }; version?: number };
 
 /** Revisa el cuerpo de PATCH; devuelve los cambios o el primer campo que no cuadra. */
 function validarPatch(v: unknown): Cambios | Error400 {
@@ -296,7 +297,10 @@ function validarPatch(v: unknown): Cambios | Error400 {
     if (!esObjeto(v.destino)) return mal("destino");
     if (typeof v.destino.nombre !== "string") return mal("destino.nombre");
     if (typeof v.destino.marcado !== "boolean") return mal("destino.marcado");
-    cambios.destino = { nombre: nfc(v.destino.nombre), marcado: v.destino.marcado };
+    // `a_mano` solo acompaña a una marca: quitarla no lleva cómo se puso.
+    const aMano = v.destino.a_mano;
+    if (aMano !== undefined && (typeof aMano !== "boolean" || !v.destino.marcado)) return mal("destino.a_mano");
+    cambios.destino = { nombre: nfc(v.destino.nombre), marcado: v.destino.marcado, aMano: aMano === true };
   }
   if (v.version_archivos !== undefined) {
     // Solo acompaña a una marca ✓: al quitarla, o sin destino, nunca se pide versión.
@@ -371,8 +375,8 @@ tarjetas.patch("/cards/:id", async (c) => {
   if (cambios.destino) {
     lote.push(
       con(
-        "UPDATE card_destinos SET marcado_en = ?3, marcado_por = 'app' WHERE card_id = ?1 AND destino = ?2",
-        id, cambios.destino.nombre, cambios.destino.marcado ? ahora : null,
+        "UPDATE card_destinos SET marcado_en = ?3, marcado_por = ?4 WHERE card_id = ?1 AND destino = ?2",
+        id, cambios.destino.nombre, cambios.destino.marcado ? ahora : null, cambios.destino.aMano ? "mano" : "app",
       ),
     );
   }

@@ -284,11 +284,72 @@ export function marcarReenviado(card, destino) {
   return marcarEnviado(card.id, destino, versionDe(card));
 }
 
+/**
+ * "Marcar como enviado": pone el ✓ de un destino sin compartir nada desde la app (ya salió por otro lado, o no
+ * hace falta). Queda como marcado a mano y "Quitar marca" lo deshace. No deja marca pendiente: si el PATCH
+ * falla, no se compartió nada que haya que recordar.
+ */
+export function marcarAMano(card, destino) {
+  const envio = claveEnvio(card.id, destino);
+  if (marcandoEnvio.has(envio) || marcaPendiente(card.id, destino)) return Promise.resolve(null);
+  cambiarEnvio(envio, true);
+  return marcarConResultado(card.id, destino, true, versionDe(card), "✓ Marcado a mano", true)
+    .then((r) => {
+      if (r.detalle) refrescarBadge();
+      return r.detalle;
+    }).finally(() => cambiarEnvio(envio, false));
+}
+
+/**
+ * El contador del icono, al día tras una marca a mano aunque la Bandeja no esté en pantalla (en el iPhone el
+ * detalle la tapa, y ahí no hay hoja de compartir de la que volver). Si falla, la Bandeja lo pone al volver.
+ */
+async function refrescarBadge() {
+  try {
+    const r = await pedir("/cards?vista=bandeja&filtro=por_reenviar&limite=1");
+    if (Number.isInteger(r?.por_reenviar)) navigator.setAppBadge?.(r.por_reenviar)?.catch(() => {});
+  } catch { /* sin red o sin Badging API */ }
+}
+
+/**
+ * "Marcar todo como enviado": lo mismo para cada destino que falta, uno tras otro, con un solo aviso al final.
+ * Los que ya se compartieron y esperan su marca no se tocan (esa marca se guarda sola). Se detiene en el primer
+ * fallo. → cuántos quedaron marcados.
+ */
+export async function marcarTodoAMano(card) {
+  const faltan = card.destinos.filter((d) => !d.marcado_en && !marcaPendiente(card.id, d.destino) && !marcandoEnvio.has(claveEnvio(card.id, d.destino)));
+  let hechos = 0;
+  let fallo = null;
+  for (const { destino } of faltan) {
+    const envio = claveEnvio(card.id, destino);
+    cambiarEnvio(envio, true);
+    const { error } = await pedirMarca(card.id, destino, true, versionDe(card), true);
+    cambiarEnvio(envio, false);
+    if (error) {
+      fallo = error;
+      break;
+    }
+    hechos++;
+  }
+  if (hechos > 0) refrescarBadge();
+  if (!fallo) {
+    if (hechos > 0) aviso(hechos === 1 ? "✓ Marcado a mano" : `✓ ${hechos} destinos marcados a mano`);
+  } else if (esCambioDeVersion(fallo)) {
+    aviso(TEXTO_CAMBIO_A_MANO);
+    await traerTarjetaNueva(card.id);
+  } else {
+    const resto = hechos > 0 ? `: se marcaron ${hechos} de ${faltan.length}` : "";
+    aviso(fallo instanceof SinConexion ? `Sin conexión${resto || ": no se guardó la marca"}` : `No se pudo guardar la marca${resto}`);
+  }
+  return hechos;
+}
+
 /** La versión de archivos de una tarjeta (entero ≥ 1), o `undefined` si no la trae (una copia vieja en caché). */
 const versionValida = (v) => (Number.isInteger(v) && v >= 1 ? v : undefined);
 const versionDe = (card) => versionValida(card?.version_archivos);
 
 const TEXTO_CAMBIO = "La tarjeta cambió después de compartir. Revísala y reenvíala.";
+const TEXTO_CAMBIO_A_MANO = "La tarjeta cambió: llegaron archivos nuevos. Revísala antes de marcarla.";
 const esCambioDeVersion = (e) => e instanceof ErrorApi && e.estado === 409 && e.cuerpo?.campo === "version_archivos";
 
 /** Tras un 409 de versión: pide la tarjeta nueva y la manda a las vistas (`chasep:tarjeta`). Si falla, nada más. */
@@ -309,12 +370,12 @@ export async function marcar(id, destino, marcado, version, textoHecho = "✓ Ma
 }
 
 /** Como `marcar`, pero dice también si el servidor rechazó la marca por una versión vieja (`cambio`). */
-async function marcarConResultado(id, destino, marcado, version, textoHecho = "✓ Marcado como reenviado") {
-  const { detalle, error } = await pedirMarca(id, destino, marcado, version);
+async function marcarConResultado(id, destino, marcado, version, textoHecho = "✓ Marcado como reenviado", aMano = false) {
+  const { detalle, error } = await pedirMarca(id, destino, marcado, version, aMano);
   const cambio = Boolean(marcado && esCambioDeVersion(error));
   if (detalle) aviso(marcado ? textoHecho : "Marca quitada");
   else if (cambio) {
-    aviso(TEXTO_CAMBIO);
+    aviso(aMano ? TEXTO_CAMBIO_A_MANO : TEXTO_CAMBIO);
     await traerTarjetaNueva(id);
   } else aviso(error instanceof SinConexion ? "Sin conexión: no se guardó la marca" : "No se pudo guardar la marca");
   return { detalle: detalle ?? null, cambio };
@@ -325,9 +386,11 @@ async function marcarConResultado(id, destino, marcado, version, textoHecho = "�
  * destino. Quitar la marca lo borra antes de salir: el ✓ solo se ofrece cuando el servidor ya la tiene, así que
  * no se pierde nada, y si el PATCH falla la marca sigue en el servidor pero un reintento no la vuelve a mandar.
  */
-async function pedirMarca(id, destino, marcado, version) {
+async function pedirMarca(id, destino, marcado, version, aMano = false) {
   if (!marcado) quitarPendiente(id, destino);
   const cuerpo = { destino: { nombre: destino, marcado } };
+  // "Marcar como enviado": el servidor guarda que la marca se puso a mano, sin compartir nada.
+  if (marcado && aMano) cuerpo.destino.a_mano = true;
   // Quitar una marca nunca lleva versión (el servidor responde 400).
   if (marcado && versionValida(version)) cuerpo.version_archivos = version;
   try {

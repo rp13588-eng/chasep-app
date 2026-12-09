@@ -111,3 +111,20 @@ test("filaLista: un aviso sin kpi muestra su resumen (las primeras líneas del p
   assert.deepEqual(resumen.map(texto), ["🎙️ Nueva nota: Planeación brindis\n5 acciones listas para revisar"]);
   for (const f of otras) assert.equal(buscar(f, (n) => n.className === "resumen-aviso").length, 0);
 });
+
+test("filaLista (Historial): una tarjeta marcada a mano lo dice a la vista y al lector de pantalla", () => {
+  const hecho = (destino, por) => ({ destino, marcado_en: "2026-12-02T23:00:00Z", marcado_por: por });
+  const mano = { ...cards[1], id: "m", destinos: [hecho("Grupo Norte", "mano")] };
+  const mixta = { ...cards[1], id: "x", destinos: [hecho("Grupo Norte", "app"), hecho("Grupo Sur", "mano")] };
+  const app = { ...cards[1], id: "p", destinos: [hecho("Grupo Norte", "app")] };
+  const lista = listaPorDia([mano, mixta, app], { ahora });
+  const [fMano, fMixta, fApp] = buscar(lista, (n) => n.etiqueta === "a");
+  const sub = (f) => texto(buscar(f, (n) => n.className === "fila-sub")[0]);
+  const lectores = (f) => buscar(f, (n) => n.className === "sr").map(texto);
+  assert.equal(sub(fMano), "Marcado a mano · Para Grupo Norte");
+  assert.ok(lectores(fMano).includes("Marcado a mano"));
+  assert.equal(sub(fMixta), "1 a mano · Para Grupo Norte, Grupo Sur");
+  assert.ok(lectores(fMixta).includes("Reenviado"));
+  assert.equal(sub(fApp), "Para Grupo Norte");
+  assert.ok(lectores(fApp).includes("Reenviado"));
+});

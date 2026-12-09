@@ -293,3 +293,19 @@ test("linkDeAviso: solo en avisos, y nunca si la tarjeta ya trae su link", () =>
   assert.equal(linkDeAviso({ estado: "aviso", pie: null }), null);
   assert.equal(linkDeAviso(null), null);
 });
+
+test("textosMarca: un destino marcado a mano lo dice en su etiqueta; sin grupo, también en el nombre", async () => {
+  const { textosMarca } = await import("../../app/js/logica.js");
+  assert.deepEqual(textosMarca("Grupo Norte", "Hoy 18:50", false, true), {
+    nombre: "Grupo Norte",
+    etiqueta: "Grupo Norte, marcado a mano, Hoy 18:50. Quitar la marca",
+    pregunta: "¿Quitar la marca de Grupo Norte? Volverá a quedar por reenviar.",
+  });
+  assert.deepEqual(textosMarca(SIN_DESTINO, "Hoy 18:38", false, true), {
+    nombre: "Marcado a mano",
+    etiqueta: "Marcado a mano, Hoy 18:38. Quitar la marca",
+    pregunta: "¿Quitar la marca de este envío? Volverá a quedar por reenviar.",
+  });
+  // La del portal no cambia: su marca a mano es "Marcar como hecha".
+  assert.equal(textosMarca("Portal Hycite", "Hoy 18:50", true, true).nombre, "Hecha");
+});

@@ -11,7 +11,7 @@ import { h, icono, aviso } from "./ui.js";
 import { etiquetaCambio } from "./lista.js";
 import {
   precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto, copiarTextoDiferido, envioEnCurso, guardarMarcaPendiente, marcaPendiente,
-  guardarImagenes, marcarReenviado, partesEnviadas,
+  guardarImagenes, marcarReenviado, marcarAMano, marcarTodoAMano, partesEnviadas,
 } from "./reenviar.js";
 
 const ESPERA_PIE_MS = 1000;
@@ -161,6 +161,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
   let clavePrecarga = null;
   let precargando = false;
   let confirmando = null; // destino con "¿Quitar la marca?" abierto
+  let confirmandoTodo = false; // "¿Marcar los N destinos que faltan…?" abierto
+  let marcandoTodo = false; // "Marcar todo como enviado" en curso
   const marcando = new Set(); // destinos con un PATCH en curso
   const excluir = new Set(); // los .html con "Incluir al reenviar" apagado (al abrir la tarjeta van todos)
   let vivo = true;
@@ -428,13 +430,13 @@ export function vistaDetalle({ id, soloLectura = false }) {
     // Los tipos de solo lectura (avisos) no tienen Reenviar ni destinos.
     const oculto = card.estado === "aviso" || !card.destinos.length;
     const progreso = progresoDetalle(card);
-    const filas = card.destinos.map((d) => [d.destino, d.marcado_en && textoFechaHora(d.marcado_en),
+    const filas = card.destinos.map((d) => [d.destino, d.marcado_en && textoFechaHora(d.marcado_en), d.marcado_por,
       marcaPendiente(card.id, d.destino), envioEnCurso(card.id, d.destino), [...partesEnviadas(card.id, d.destino, card.version_archivos)]]);
     const partes = partesReenvio(card.lista_archivos, excluir);
     const portal = esPortal(card);
     const seccion = portal ? seccionPortal(card) : { titulo: "Destinos", nota: null };
     const titulo = seccion.titulo;
-    const clave = JSON.stringify([oculto, progreso, filas, confirmando, [...marcando], accionDestino(),
+    const clave = JSON.stringify([oculto, progreso, filas, confirmando, confirmandoTodo, marcandoTodo, [...marcando], accionDestino(),
       partes.separado, partes.imagenes.length, etiquetaDocumentos(partes.documentos), titulo]);
     repintar(destinos, clave, () => {
       destinos.hidden = oculto;
@@ -444,8 +446,63 @@ export function vistaDetalle({ id, soloLectura = false }) {
           h("h2", { class: "detalle-seccion-titulo" }, titulo),
           progreso ? h("span", { class: "detalle-progreso" }, progreso) : null),
         seccion.nota ? h("p", { class: "texto-suave" }, seccion.nota) : null,
-        card.destinos.map(filaDestino));
+        card.destinos.map(filaDestino),
+        filaTodo());
     });
+  }
+
+  /** El botón chico "Marcar como enviado" de un destino pendiente: pone el ✓ sin compartir nada. */
+  function botonMarcarEnviado(d, ocupado, alPulsar = () => marcarSinCompartir(d.destino)) {
+    const boton = h("button", {
+      class: "boton-chico", type: "button", disabled: soloLectura || ocupado || marcandoTodo, onclick: alPulsar,
+    }, icono(TRAZOS.check, 16), "Marcar como enviado");
+    if (soloLectura) boton.title = SOLO_LECTURA;
+    return boton;
+  }
+
+  function marcarSinCompartir(destino) {
+    if (soloLectura || marcandoTodo || marcando.has(destino)) return;
+    envioOcupado(marcando, destino, () => marcarAMano(card, destino), () => { if (vivo) pintarDestinos(); });
+  }
+
+  /** Con dos o más destinos por marcar: "Marcar todo como enviado", que pregunta antes (son varias marcas de un toque). */
+  function filaTodo() {
+    const faltan = card.destinos.filter((d) => !d.marcado_en && !marcaPendiente(card.id, d.destino)).length;
+    if (esPortal(card) || faltan < 2) {
+      confirmandoTodo = false;
+      return null;
+    }
+    const ocupado = marcandoTodo || card.destinos.some((d) => marcando.has(d.destino) || envioEnCurso(card.id, d.destino));
+    if (confirmandoTodo && !soloLectura) {
+      return h("div", { class: "fila-destino confirmar", role: "group", "aria-label": "Marcar todo como enviado" },
+        h("p", { class: "confirmar-texto" }, `¿Marcar los ${faltan} destinos que faltan como enviados? No se comparte nada.`),
+        h("div", { class: "confirmar-botones" },
+          h("button", { class: "boton", type: "button", disabled: ocupado, onclick: marcarTodo }, "Marcar todo"),
+          h("button", { class: "boton boton-claro", type: "button", onclick: () => confirmarTodo(false) }, "Cancelar")));
+    }
+    const boton = h("button", {
+      class: "boton-chico", type: "button", disabled: soloLectura || ocupado, onclick: () => confirmarTodo(true),
+    }, icono(TRAZOS.check, 16), marcandoTodo ? "Guardando…" : "Marcar todo como enviado");
+    if (soloLectura) boton.title = SOLO_LECTURA;
+    return h("div", { class: "fila-destino fila-todo" }, boton);
+  }
+
+  function confirmarTodo(abrir) {
+    if (soloLectura || marcandoTodo) return;
+    confirmandoTodo = abrir;
+    pintarDestinos();
+    // Como en "Quitar marca": el foco va a "Cancelar" (lo seguro) y, al cancelar, regresa al botón.
+    destinos.querySelectorAll(".fila-destino").item?.(card.destinos.length)?.querySelector(abrir ? ".boton-claro" : ".boton-chico")?.focus();
+  }
+
+  async function marcarTodo() {
+    if (soloLectura || marcandoTodo) return;
+    confirmandoTodo = false;
+    marcandoTodo = true;
+    pintarDestinos();
+    await marcarTodoAMano(card); // cada marca guardada llega con `chasep:tarjeta`
+    marcandoTodo = false;
+    if (vivo) pintarDestinos();
   }
 
   /** La del portal no se reenvía: su fila pendiente solo ofrece marcarla a mano (por si el corte no llega). */
@@ -470,7 +527,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
     // Mientras va un envío o reintento de este destino, ni el ✓ ni «Quitar marca» responden: se cruzarían.
     const ocupado = marcando.has(d.destino) || envioEnCurso(card.id, d.destino);
     const cuando = d.marcado_en ? textoFechaHora(d.marcado_en) : "";
-    const textos = textosMarca(d.destino, cuando, esPortal(card));
+    const aMano = d.marcado_por === "mano" && !esPortal(card);
+    const textos = textosMarca(d.destino, cuando, esPortal(card), aMano);
     if (d.marcado_en && confirmando === d.destino) {
       return h("div", { class: "fila-destino confirmar", role: "group", "aria-label": "Quitar la marca" },
         h("p", { class: "confirmar-texto" }, textos.pregunta),
@@ -484,7 +542,12 @@ export function vistaDetalle({ id, soloLectura = false }) {
         "aria-label": textos.etiqueta, onclick: () => confirmar(d.destino),
       }, icono(TRAZOS.check, 16), cuando);
       if (soloLectura) boton.title = SOLO_LECTURA;
-      return h("div", { class: "fila-destino hecho" }, h("span", { class: "destino-nombre" }, textos.nombre), boton);
+      // Marcado a mano: debajo del grupo lo dice (sin grupo, el nombre ya es "Marcado a mano").
+      const nombre = h("span", { class: "destino-nombre" }, textos.nombre);
+      return h("div", { class: "fila-destino hecho" },
+        aMano && d.destino !== SIN_DESTINO
+          ? h("span", { class: "destino-textos" }, nombre, h("span", { class: "destino-estado" }, "Marcado a mano")) : nombre,
+        boton);
     }
     if (esPortal(card)) return filaPortal(d, ocupado);
     if (marcaPendiente(card.id, d.destino)) return filaFaltaMarca(d, ocupado);
@@ -497,12 +560,13 @@ export function vistaDetalle({ id, soloLectura = false }) {
     }, icono(TRAZOS.reenviar, 18),
     h("span", {}, preparando ? "Preparando archivos…" : d.destino === SIN_DESTINO ? "Reenviar" : `Reenviar a ${d.destino}`));
     if (soloLectura) boton.title = SOLO_LECTURA;
-    return h("div", { class: "fila-destino" }, boton);
+    return h("div", { class: "fila-destino fila-partes" }, boton, botonMarcarEnviado(d, ocupado));
   }
 
   /**
    * Imágenes y PDF van en dos hojas de compartir: juntas, WhatsApp manda las imágenes como archivo y no como foto.
-   * El destino se marca solo cuando ya salieron las dos; con una, "Marcar como reenviado" lo cierra a mano.
+   * El destino se marca solo cuando ya salieron las dos. "Marcar como enviado" lo cierra antes: con una parte ya
+   * compartida cuenta como reenviado desde la app; sin ninguna, como marcado a mano.
    */
   function filaPartes(d, ocupado, partes) {
     const preparando = !soloLectura && accionDestino() === "esperar";
@@ -521,12 +585,10 @@ export function vistaDetalle({ id, soloLectura = false }) {
       h("div", { class: "partes-botones" },
         boton("imagenes", TRAZOS.imagen, n === 1 ? "Reenviar imagen" : `Reenviar imágenes (${n})`, "Imágenes enviadas"),
         boton("documentos", TRAZOS.reenviar, etiquetaDocumentos(partes.documentos), "PDF enviado")),
-      hechas.size ? h("button", {
-        class: "boton-chico", type: "button", disabled: soloLectura || ocupado, onclick: () => marcarAMano(d.destino),
-      }, icono(TRAZOS.check, 16), "Marcar como reenviado") : null);
+      botonMarcarEnviado(d, ocupado, () => (hechas.size ? cerrarConUnaParte(d.destino) : marcarSinCompartir(d.destino))));
   }
 
-  function marcarAMano(destino) {
+  function cerrarConUnaParte(destino) {
     if (soloLectura || marcando.has(destino)) return;
     envioOcupado(marcando, destino, () => marcarReenviado(card, destino), () => { if (vivo) pintarDestinos(); });
   }

@@ -24,7 +24,11 @@ export type EntradaIngest = {
 };
 // 201 { id, creada: true } · 200 { id, creada: false } · 409 { error, faltan: string[] }
 
-/** `marcado_por`: `app` (a mano), `importacion`, `corte` (llegó el corte) o `portal` (la relevó la tarjeta del portal de otro día). */
+/**
+ * `marcado_por`: `app` (se compartió desde la app, o "Marcar como hecha" en la del portal), `mano` ("Marcar como
+ * enviado": el ✓ sin compartir nada), `importacion`, `corte` (llegó el corte) o `portal` (la relevó la tarjeta del
+ * portal de otro día).
+ */
 export type Destino = { destino: string; marcado_en: string | null; marcado_por: string | null };
 
 export type ResumenCard = {

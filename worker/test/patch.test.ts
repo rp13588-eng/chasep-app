@@ -56,6 +56,33 @@ describe("PATCH /cards/:id", () => {
     expect(d.destinos[0].marcado_en).not.toBeNull();
   });
 
+  it("a_mano: la marca queda como 'mano' (sin compartir); sin él, 'app'; solo vale al marcar", async () => {
+    const m = marca("mano");
+    await ingestar({ id: m, titulo: m, destinos: ["G1", "G2"] });
+    const d1 = (await (await patch(m, { destino: { nombre: "G1", marcado: true, a_mano: true } })).json()) as DetalleCard;
+    expect(d1.destinos[0]).toMatchObject({ destino: "G1", marcado_por: "mano" });
+    expect(d1.destinos[0].marcado_en).not.toBeNull();
+    expect(d1.estado).toBe("por_reenviar");
+    const d2 = (await (await patch(m, { destino: { nombre: "G2", marcado: true } })).json()) as DetalleCard;
+    expect(d2.destinos[1]).toMatchObject({ destino: "G2", marcado_por: "app" });
+    expect(d2.estado).toBe("reenviada");
+    // La lista (Historial) también dice cómo se marcó cada destino.
+    const lista = (await (await pedir(`/cards?q=${m}`, { headers: { Authorization: `Bearer ${token}` } })).json()) as {
+      cards: { id: string; destinos: { destino: string; marcado_por: string | null }[] }[];
+    };
+    expect(lista.cards.find((c) => c.id === m)!.destinos.map((x) => x.marcado_por)).toEqual(["mano", "app"]);
+    // "Quitar marca" la deshace igual que cualquier otra.
+    const d3 = (await (await patch(m, { destino: { nombre: "G1", marcado: false } })).json()) as DetalleCard;
+    expect(d3.destinos[0].marcado_en).toBeNull();
+    expect(d3.estado).toBe("por_reenviar");
+    // a_mano solo acompaña a una marca, y es un booleano.
+    for (const malo of [{ nombre: "G1", marcado: false, a_mano: true }, { nombre: "G1", marcado: true, a_mano: "si" }]) {
+      const r = await patch(m, { destino: malo });
+      expect(r.status).toBe(400);
+      expect(await r.json()).toMatchObject({ campo: "destino.a_mano" });
+    }
+  });
+
   it("PATCH visto pone visto_en y nuevo pasa a false", async () => {
     const m = marca("visto");
     await ingestar({ id: m, titulo: m, destinos: ["G1"] });

@@ -197,3 +197,27 @@ test("accionReenviar: una tarjeta con imágenes y PDF se reenvía desde el detal
   assert.equal(accionReenviar({ destinos: 1, detalle: "listo", precarga, separado: false }), "compartir");
   assert.equal(accionReenviar({ destinos: 1, detalle: "cargando", precarga: null, separado: false }), "esperar");
 });
+
+import { marcasAMano, textoAMano, progresoDestinos as progresoConMano } from "../../app/js/logica.js";
+
+test("marcado a mano: la tarjeta del mosaico y el progreso dicen cómo se marcó", () => {
+  const hecho = (destino, por) => ({ destino, marcado_en: "2026-12-01T02:00:00Z", marcado_por: por });
+  const todas = card("m1", "2026-12-01T00:46:00Z", "reenviada", { destinos: [hecho("A", "mano"), hecho("B", "mano")] });
+  const una = card("m2", "2026-12-01T00:46:00Z", "reenviada", { destinos: [hecho("A", "app"), hecho("B", "mano"), hecho("C", "app")] });
+  const ninguna = card("m3", "2026-12-01T00:46:00Z", "reenviada", { destinos: [hecho("A", "app")] });
+  assert.deepEqual(marcasAMano(todas), { aMano: 2, todas: true });
+  assert.deepEqual(marcasAMano(una), { aMano: 1, todas: false });
+  assert.deepEqual(marcasAMano(ninguna), { aMano: 0, todas: false });
+  assert.deepEqual([todas, una, ninguna].map(textoAMano), ["Marcado a mano", "1 a mano", ""]);
+  assert.equal(pieTarjeta(todas, ahora).texto, "Marcado a mano");
+  assert.equal(pieTarjeta(una, ahora).texto, "Reenviado · 1 a mano");
+  assert.equal(pieTarjeta(ninguna, ahora).texto, "Reenviado");
+  assert.equal(pieTarjeta(todas, ahora).estado, "reenviado");
+  assert.equal(progresoConMano(todas).texto, "✓ Marcado a mano");
+  assert.equal(progresoConMano(una).texto, "✓ Reenviado");
+  // Una pendiente con un destino a mano todavía no dice nada: sigue en "1 de 2".
+  const parcial = card("m4", "2026-12-01T00:46:00Z", "por_reenviar", { destinos: [hecho("A", "mano"), { destino: "B", marcado_en: null }] });
+  assert.equal(pieTarjeta(parcial, ahora).texto, "1 de 2");
+  // La del portal marcada a mano sigue diciendo "Hecha".
+  assert.equal(pieTarjeta({ ...todas, tipo: "portal" }, ahora).texto, "Hecha");
+});

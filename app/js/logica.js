@@ -57,13 +57,29 @@ export function agruparPorDia(cards, ahora = new Date()) {
   return grupos;
 }
 
-/** "1 de 3", "✓ Reenviado" (todos marcados) o "" (ninguno, o un solo destino pendiente). */
+/**
+ * Cuántos destinos ya marcados se marcaron a mano ("Marcar como enviado": el ✓ sin compartir nada desde la app;
+ * `marcado_por` = `mano`) y si son todos los marcados.
+ */
+export function marcasAMano(card) {
+  const marcados = (card.destinos ?? []).filter((d) => d.marcado_en);
+  const aMano = marcados.filter((d) => d.marcado_por === "mano").length;
+  return { aMano, todas: aMano > 0 && aMano === marcados.length };
+}
+
+/** "Marcado a mano" (todos los marcados), "2 a mano" (algunos) o "" (ninguno): lo que dice el Historial. */
+export function textoAMano(card) {
+  const { aMano, todas } = marcasAMano(card);
+  return todas ? "Marcado a mano" : aMano > 0 ? `${aMano} a mano` : "";
+}
+
+/** "1 de 3", "✓ Reenviado" o "✓ Marcado a mano" (todos marcados) o "" (ninguno, o un solo destino pendiente). */
 export function progresoDestinos(card) {
   const destinos = card.destinos ?? [];
   const total = destinos.length;
   const hechos = destinos.filter((d) => d.marcado_en).length;
   let texto = "";
-  if (total > 0 && hechos === total) texto = "✓ Reenviado";
+  if (total > 0 && hechos === total) texto = marcasAMano(card).todas ? "✓ Marcado a mano" : "✓ Reenviado";
   else if (hechos > 0) texto = `${hechos} de ${total}`;
   return { hechos, total, texto };
 }
@@ -195,13 +211,16 @@ export function nombreDestino(destino) {
  * Textos de la fila de un destino ya reenviado en el detalle (`cuando`: "Hoy 18:38"). La fila sin grupo
  * (SIN_DESTINO) no tiene un nombre que repetir: dice "Reenviado" con su fecha y pregunta por "este envío".
  */
-export function textosMarca(destino, cuando, portal = false) {
+export function textosMarca(destino, cuando, portal = false, aMano = false) {
   if (portal) return { nombre: "Hecha", etiqueta: `Hecha, ${cuando}. Quitar la marca`, pregunta: "¿Quitar la marca? Volverá a quedar pendiente." };
   const vuelve = "Volverá a quedar por reenviar.";
   if (destino === SIN_DESTINO) {
-    return { nombre: "Reenviado", etiqueta: `Reenviado, ${cuando}. Quitar la marca`, pregunta: `¿Quitar la marca de este envío? ${vuelve}` };
+    const nombre = aMano ? "Marcado a mano" : "Reenviado";
+    return { nombre, etiqueta: `${nombre}, ${cuando}. Quitar la marca`, pregunta: `¿Quitar la marca de este envío? ${vuelve}` };
   }
-  return { nombre: destino, etiqueta: `Reenviado a ${destino}, ${cuando}. Quitar la marca`, pregunta: `¿Quitar la marca de ${destino}? ${vuelve}` };
+  // Marcado a mano ("Marcar como enviado"): la app no vio salir el envío, así que no dice "Reenviado a".
+  const etiqueta = aMano ? `${destino}, marcado a mano, ${cuando}. Quitar la marca` : `Reenviado a ${destino}, ${cuando}. Quitar la marca`;
+  return { nombre: destino, etiqueta, pregunta: `¿Quitar la marca de ${destino}? ${vuelve}` };
 }
 
 /** Ya se compartió, pero la marca ✓ no se guardó (sin señal, un 5xx o la sesión vencida): se reintenta sola. */
@@ -253,7 +272,9 @@ export function pieTarjeta(card, ahora = new Date()) {
   const p = progresoDestinos(card);
   if (p.total > 0 && p.hechos === p.total) {
     const ultima = destinos.map((d) => d.marcado_en).sort().at(-1);
-    return { estado: "reenviado", texto: esPortal(card) ? "Hecha" : "Reenviado", cuando: textoDia(ultima, ahora) };
+    const mano = marcasAMano(card);
+    const texto = esPortal(card) ? "Hecha" : mano.todas ? "Marcado a mano" : mano.aMano > 0 ? `Reenviado · ${mano.aMano} a mano` : "Reenviado";
+    return { estado: "reenviado", texto, cuando: textoDia(ultima, ahora) };
   }
   if (esPortal(card)) return { estado: "pendiente", texto: "Pendiente", cuando };
   if (p.hechos > 0) return { estado: "parcial", texto: p.texto, cuando };

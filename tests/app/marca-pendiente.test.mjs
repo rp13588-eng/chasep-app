@@ -484,3 +484,107 @@ test("bandeja: con `cambiadas` vacío, ausente o recargado sin elementos no hay 
   assert.equal(conClase(vista, "aviso-cambiadas").length, 0, "sin el campo: sin bloque");
   salir(vista, "chasep:envio");
 });
+
+// --- "Marcar como enviado": el ✓ sin compartir nada (8-dic-2026) ---
+
+/** Un servidor de juguete para una tarjeta: el PATCH marca o desmarca el destino y dice cómo (`mano` o `app`). */
+function servidorDe(d) {
+  let actual = d;
+  responder = ({ ruta, metodo, cuerpo }) => {
+    if (ruta !== `/cards/${d.id}`) return null;
+    if (metodo === "PATCH" && cuerpo?.destino) {
+      const { nombre, marcado, a_mano } = cuerpo.destino;
+      const destinos = actual.destinos.map((x) => (x.destino !== nombre ? x
+        : { ...x, marcado_en: marcado ? "2026-12-04T23:10:00Z" : null, marcado_por: a_mano ? "mano" : "app" }));
+      actual = { ...actual, destinos, estado: destinos.every((x) => x.marcado_en) ? "reenviada" : "por_reenviar" };
+    }
+    return actual;
+  };
+}
+const botonCon = (n, t) => buscar(n, (x) => x.etiqueta === "button" && texto(x) === t);
+
+test("detalle: «Marcar como enviado» está en cada destino pendiente, pone el ✓ sin compartir y queda «Marcado a mano»", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  empezar();
+  servidorDe(detalle("m1", "Grupo Uno"));
+  const vista = vistaDetalle({ id: "m1" });
+  await esperar();
+
+  const [fila] = filasDestino(vista);
+  assert.equal(buscar(fila, (n) => texto(n) === "Reenviar a Grupo Uno").length > 0, true, "Reenviar sigue ahí");
+  const [boton] = botonCon(fila, "Marcar como enviado");
+  assert.ok(boton, "el botón está siempre, sin haber compartido nada");
+  assert.equal(desactivado(boton), false);
+  assert.equal(botonCon(vista, "Marcar todo como enviado").length, 0, "con un solo destino no hay «Marcar todo»");
+
+  boton.oyentes.click[0]();
+  boton.oyentes.click[0](); // un segundo toque mientras guarda no manda otra marca
+  await esperar();
+  assert.equal(compartidas, 0, "no abre la hoja de compartir");
+  assert.deepEqual(marcasPedidas(), [{ ruta: "/cards/m1", cuerpo: { destino: { nombre: "Grupo Uno", marcado: true, a_mano: true } } }]);
+  const [hecha] = filasDestino(vista);
+  assert.equal(hecha.className, "fila-destino hecho");
+  assert.equal(texto(conClase(hecha, "destino-nombre")[0]), "Grupo Uno");
+  assert.equal(texto(conClase(hecha, "destino-estado")[0]), "Marcado a mano");
+  assert.match(conClase(hecha, "boton-marca")[0].attrs["aria-label"], /^Grupo Uno, marcado a mano, .+\. Quitar la marca$/);
+  assert.doesNotMatch(almacenLocal.get(CLAVE_PENDIENTES) ?? "", /"m1"/, "una marca a mano no deja pendiente");
+
+  // «Quitar marca» la deshace como cualquier otra.
+  conClase(hecha, "boton-marca")[0].oyentes.click[0]();
+  botonCon(vista, "Quitar marca")[0].oyentes.click[0]();
+  await esperar();
+  assert.deepEqual(marcasPedidas().at(-1), { ruta: "/cards/m1", cuerpo: { destino: { nombre: "Grupo Uno", marcado: false } } });
+  assert.equal(botonCon(filasDestino(vista)[0], "Marcar como enviado").length, 1, "vuelve a quedar por reenviar");
+  salir(vista, "hashchange");
+});
+
+test("detalle: «Marcar todo como enviado» pide confirmar y marca solo los destinos que faltan, todos a mano", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  empezar();
+  const base = detalle("m2", "G1");
+  servidorDe({ ...base, destinos: [
+    { destino: "G1", marcado_en: "2026-12-04T23:00:00Z", marcado_por: "app" },
+    { destino: "G2", marcado_en: null, marcado_por: null }, { destino: "G3", marcado_en: null, marcado_por: null }] });
+  const vista = vistaDetalle({ id: "m2" });
+  await esperar();
+
+  const [todo] = botonCon(vista, "Marcar todo como enviado");
+  assert.ok(todo, "con varios destinos pendientes hay «Marcar todo»");
+  todo.oyentes.click[0]();
+  assert.equal(marcasPedidas().length, 0, "primero pregunta");
+  assert.equal(texto(conClase(vista, "confirmar-texto")[0]), "¿Marcar los 2 destinos que faltan como enviados? No se comparte nada.");
+  botonCon(vista, "Cancelar")[0].oyentes.click[0]();
+  assert.equal(marcasPedidas().length, 0);
+  assert.equal(conClase(vista, "confirmar-texto").length, 0);
+
+  botonCon(vista, "Marcar todo como enviado")[0].oyentes.click[0]();
+  botonCon(vista, "Marcar todo")[0].oyentes.click[0]();
+  await esperar();
+  assert.equal(compartidas, 0);
+  assert.deepEqual(marcasPedidas(), ["G2", "G3"].map((nombre) => ({ ruta: "/cards/m2", cuerpo: { destino: { nombre, marcado: true, a_mano: true } } })));
+  const filas = filasDestino(vista);
+  assert.deepEqual(filas.map((f) => f.className), ["fila-destino hecho", "fila-destino hecho", "fila-destino hecho"]);
+  assert.deepEqual(filas.map((f) => conClase(f, "destino-estado").map(texto)), [[], ["Marcado a mano"], ["Marcado a mano"]], "el que se reenvió desde la app no dice «a mano»");
+  assert.equal(botonCon(vista, "Marcar todo como enviado").length, 0, "ya no falta ninguno");
+  salir(vista, "hashchange");
+});
+
+test("detalle: con un solo destino pendiente de varios no hay «Marcar todo»; la del portal no ofrece «Marcar como enviado»", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  empezar();
+  const base = detalle("m3", "G1");
+  servidorDe({ ...base, destinos: [{ destino: "G1", marcado_en: "2026-12-04T23:00:00Z", marcado_por: "app" }, { destino: "G2", marcado_en: null, marcado_por: null }] });
+  const vista = vistaDetalle({ id: "m3" });
+  await esperar();
+  assert.equal(botonCon(vista, "Marcar todo como enviado").length, 0);
+  assert.equal(botonCon(vista, "Marcar como enviado").length, 1);
+  salir(vista, "hashchange");
+
+  empezar();
+  servidorDe({ ...detalle("m4", "Portal Hycite"), tipo: "portal" });
+  const portal = vistaDetalle({ id: "m4" });
+  await esperar();
+  assert.equal(botonCon(portal, "Marcar como enviado").length, 0);
+  assert.equal(botonCon(portal, "Marcar como hecha").length, 1);
+  salir(portal, "hashchange");
+});

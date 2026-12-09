@@ -1,6 +1,8 @@
 // Piezas compartidas por la Bandeja y el Historial: lista por día, filas, "Cargar más" y mensajes.
 // No importa la red ni las demás vistas: solo arma nodos con los datos que recibe.
-import { agruparPorDia, progresoDestinos, textoDestinos, textoHora, textoFecha, nombreTipo, cambioTrasReenvio, esPortal } from "./logica.js";
+import {
+  agruparPorDia, progresoDestinos, textoDestinos, textoHora, textoFecha, nombreTipo, cambioTrasReenvio, esPortal, marcasAMano, textoAMano,
+} from "./logica.js";
 import { h, icono } from "./ui.js";
 
 export const TRAZOS_LISTA = {
@@ -41,7 +43,10 @@ export function listaPorDia(cards, { tipos = null, ahora = new Date() } = {}) {
 function filaLista(c, tipos) {
   const p = progresoDestinos(c);
   const parcial = p.hechos > 0 && p.hechos < p.total ? p.texto : "";
-  const sub = [parcial, textoDestinos(c, "Para")].filter(Boolean).join(" · ");
+  // Ya reenviada: si algún destino se marcó a mano ("Marcar como enviado"), el Historial lo dice. Va primero:
+  // el renglón se corta a una línea y los nombres de los grupos son largos.
+  const aMano = c.estado === "reenviada" && !esPortal(c) ? textoAMano(c) : "";
+  const sub = [aMano, parcial, textoDestinos(c, "Para")].filter(Boolean).join(" · ");
   const pendiente = c.estado === "por_reenviar";
   return h("a", { class: `fila${pendiente ? " pendiente" : ""}${c.roja ? " roja" : ""}`, href: rutaTarjeta(c.id), "data-id": c.id },
     c.miniatura ? miniatura(c, 48)
@@ -59,7 +64,7 @@ function filaLista(c, tipos) {
       c.resumen ? h("span", { class: "resumen-aviso" }, c.resumen) : null),
     h("span", { class: "fila-lado" },
       h("span", { class: "fila-hora" }, textoHora(c.fecha)),
-      c.estado === "reenviada" ? [h("span", { class: "verde" }, icono(TRAZOS_LISTA.check, 16)), h("span", { class: "sr" }, esPortal(c) ? "Hecha" : "Reenviado")] : null,
+      c.estado === "reenviada" ? [h("span", { class: "verde" }, icono(TRAZOS_LISTA.check, 16)), h("span", { class: "sr" }, esPortal(c) ? "Hecha" : marcasAMano(c).todas ? "Marcado a mano" : "Reenviado")] : null,
       pendiente ? [h("span", { class: "punto" }), h("span", { class: "sr" },
         esPortal(c) ? (c.roja ? "Atrasada, pendiente" : "Pendiente") : c.roja ? "Atrasada, por reenviar" : "Por reenviar")] : null));
 }
