@@ -4,7 +4,7 @@
 import { pedir, pedirPortal, SinConexion, ErrorApi } from "./api.js";
 import { obtener } from "./sesion.js";
 import {
-  SIN_DESTINO, TEXTO_FALTA_MARCA, TEXTO_PORTAL, accionReenviar, enlaceDeApp, enlaceSeguro, esPortal, mismoPie, nombreTipo, partirKpi, precargaTras, seccionPortal,
+  SIN_DESTINO, TEXTO_FALTA_MARCA, TEXTO_PORTAL, accionReenviar, enlaceDeApp, enlaceSeguro, esPortal, linkDeAviso, mismoPie, nombreTipo, partirKpi, precargaTras, seccionPortal,
   cambioTrasReenvio, etiquetaDocumentos, partesReenvio, pieConLinkVanessa, progresoDetalle, resumenArchivos, textoConfirmacion, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
@@ -395,7 +395,9 @@ export function vistaDetalle({ id, soloLectura = false }) {
     const link = enlaceSeguro(card.link);
     const app = enlaceDeApp(card.link);
     const textoApp = app && esPortal(card) ? TEXTO_PORTAL : app?.texto;
-    repintar(extra, JSON.stringify([card.texto_extra ?? "", link, app, textoApp]), () => {
+    // Un aviso sin `link` (Plaud): el link viene escrito en su pie; aquí sale como botón, no solo como texto.
+    const linkAviso = linkDeAviso(card);
+    repintar(extra, JSON.stringify([card.texto_extra ?? "", link, app, textoApp, linkAviso]), () => {
       poner(extra,
         // Sin target: en el iPhone, un link de otra app abierto en pestaña nueva se queda en una página en blanco.
         // Un link de app (Jump o el atajo) es para entrar a la Mac mini: se le avisa además a la Mac, para que
@@ -408,7 +410,10 @@ export function vistaDetalle({ id, soloLectura = false }) {
             h("button", { class: "boton-chico", type: "button", onclick: copiarExtra }, icono(TRAZOS.copiar, 16), "Copiar")),
           h("p", { class: "texto-aparte" }, card.texto_extra)) : null,
         link ? h("a", { class: "boton boton-claro boton-icono enlace-dashboard", href: link, target: "_blank", rel: "noopener" },
-          icono(TRAZOS.abrir, 18), "Abrir dashboard") : null);
+          icono(TRAZOS.abrir, 18), "Abrir dashboard") : null,
+        // En azul: un aviso no tiene Reenviar, así que abrir su link es lo principal de la tarjeta.
+        linkAviso ? h("a", { class: "boton boton-icono enlace-dashboard", href: linkAviso, target: "_blank", rel: "noopener" },
+          icono(TRAZOS.abrir, 18), "Abrir link") : null);
       extra.hidden = extra.childElementCount === 0;
     });
   }

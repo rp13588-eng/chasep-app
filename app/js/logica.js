@@ -419,6 +419,17 @@ export function enlaceSeguro(link) {
   }
 }
 
+/**
+ * El link de un aviso que no trae `link`: el primero http(s) escrito en su pie (los avisos lo llevan ahí, como
+ * "👉 https://…"), sin la puntuación ni las marcas de WhatsApp que lo cierran. Solo en avisos: en las demás
+ * tarjetas el pie es lo que se reenvía. null si no hay.
+ */
+export function linkDeAviso(card) {
+  if (card?.estado !== "aviso" || enlaceSeguro(card.link)) return null;
+  const m = /https?:\/\/[^\s<>"']+/.exec(String(card.pie ?? ""));
+  return m ? enlaceSeguro(m[0].replace(/[.,;:!?)\]*_~]+$/, "")) : null;
+}
+
 /** Esquemas que abren otra app del equipo. Lista cerrada: lo que no esté aquí no se muestra como botón. */
 const APPS = { "jump:": "Abrir Jump Desktop", "shortcuts:": "Abrir atajo" };
 

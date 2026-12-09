@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   SIN_DESTINO, nombreDestino, pieTarjeta, textoDestinos, textoRespaldo, textoFechaHora, progresoDetalle,
-  clasificarArchivo, visorArchivos, enlaceSeguro, enlaceDeApp, mismoPie, archivosAReenviar, esPortal, textosMarca,
+  clasificarArchivo, visorArchivos, enlaceSeguro, enlaceDeApp, linkDeAviso, mismoPie, archivosAReenviar, esPortal, textosMarca,
 } from "../../app/js/logica.js";
 
 // 3-dic-2026 19:00 en CDMX (UTC-6)
@@ -272,4 +272,24 @@ test("pieConLinkVanessa: cambia la línea del link viejo por el nuevo", () => {
 test("pieConLinkVanessa: si el pie no trae link, lo agrega al final", () => {
   assert.equal(pieConLinkVanessa("Vane, te comparto…\n", "https://w.dev/q/n"), "Vane, te comparto…\n\nConfírmame aquí: https://w.dev/q/n");
   assert.equal(pieConLinkVanessa("", "https://w.dev/q/n"), "Confírmame aquí: https://w.dev/q/n");
+});
+
+test("linkDeAviso: el primer link http(s) del pie de un aviso que no trae link", () => {
+  const plaud = { estado: "aviso", link: null,
+    pie: "🎙️ *Nueva nota:* Planeación brindis\n5 acciones listas para revisar\n👉 https://claude.ai/artifact/WtyCrr5Hm" };
+  assert.equal(linkDeAviso(plaud), "https://claude.ai/artifact/WtyCrr5Hm");
+  // Sin la puntuación ni las marcas de WhatsApp que lo cierran; con dos, el primero.
+  assert.equal(linkDeAviso({ estado: "aviso", pie: "Mira (https://ejemplo.com/a?b=1). Y luego https://otro.com" }), "https://ejemplo.com/a?b=1");
+  assert.equal(linkDeAviso({ estado: "aviso", pie: "*https://ejemplo.com/x*" }), "https://ejemplo.com/x");
+});
+
+test("linkDeAviso: solo en avisos, y nunca si la tarjeta ya trae su link", () => {
+  const pie = "Texto https://ejemplo.com/a";
+  assert.equal(linkDeAviso({ estado: "por_reenviar", pie }), null); // ahí el pie es lo que se reenvía: su link no es un botón
+  assert.equal(linkDeAviso({ estado: "reenviada", pie }), null);
+  assert.equal(linkDeAviso({ estado: "aviso", link: "https://tablero.com/", pie }), null); // ya sale "Abrir dashboard"
+  assert.equal(linkDeAviso({ estado: "aviso", pie: "sin link" }), null);
+  assert.equal(linkDeAviso({ estado: "aviso", pie: "javascript:alert(1) ftp://x.com" }), null);
+  assert.equal(linkDeAviso({ estado: "aviso", pie: null }), null);
+  assert.equal(linkDeAviso(null), null);
 });
