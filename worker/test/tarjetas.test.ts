@@ -203,3 +203,27 @@ describe("GET /cards y GET /cards/:id", () => {
     }
   });
 });
+
+describe("resumen de un aviso sin kpi", () => {
+  const PIE = "🎙️ *Nueva nota:* Planeación brindis\n5 acciones listas para revisar\n👉 https://claude.ai/artifact/abc123";
+  const RESUMEN = "🎙️ Nueva nota: Planeación brindis\n5 acciones listas para revisar";
+
+  it("un aviso sin kpi trae en la lista y en el detalle las primeras líneas de su pie", async () => {
+    const m = marca("aviso");
+    const id = `avisos-${m}`;
+    expect((await ingestar({ id, tipo: "avisos", titulo: `Plaud ${m}`, pie: PIE })).status).toBe(201);
+    const { cards } = await lista(`q=${m}&filtro=avisos`);
+    expect(cards.map((c) => [c.id, c.estado, c.kpi, c.resumen])).toEqual([[id, "aviso", null, RESUMEN]]);
+    const detalle = (await (await get(`/cards/${id}`)).json()) as DetalleCard;
+    expect(detalle.resumen).toBe(RESUMEN);
+    expect(detalle.pie).toBe(PIE); // el pie completo sigue igual en el detalle
+  });
+
+  it("un aviso con kpi y una tarjeta que se reenvía no llevan resumen", async () => {
+    const m = marca("sinresumen");
+    await ingestar({ id: `avisos-${m}`, tipo: "avisos", titulo: `Aviso ${m}`, pie: PIE, kpi: "Ya resumido" });
+    await ingestar({ id: `budget-${m}`, tipo: "budget", titulo: `Budget ${m}`, pie: PIE, destinos: ["Grupo Prueba"] });
+    const { cards } = await lista(`q=${m}`);
+    expect(cards.map((c) => [c.tipo, c.resumen]).sort()).toEqual([["avisos", null], ["budget", null]]);
+  });
+});

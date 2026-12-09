@@ -227,6 +227,8 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
 .tarjeta-kpi { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; }
 .kpi-principal { font-family: var(--fuente-titulo); font-weight: 600; font-size: 22px; line-height: 1.1; overflow-wrap: anywhere; }
 .kpi-resto { font-size: 12px; color: var(--plata); }
+/* El texto de un aviso sin kpi, en la tarjeta y en la fila: sus saltos de línea cuentan y se corta a 4 renglones. */
+.resumen-aviso { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; white-space: pre-line; font-size: 13px; line-height: 1.35; color: var(--navy); overflow-wrap: anywhere; }
 .pie-tarjeta { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: auto; padding-top: 4px; font-size: 12px; color: var(--plata); }
 .pie-texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pie-cuando { flex-shrink: 0; white-space: nowrap; }

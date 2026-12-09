@@ -280,6 +280,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
       kpi ? h("span", { class: "tarjeta-kpi" },
         h("span", { class: "kpi-principal" }, kpi.principal),
         kpi.resto ? h("span", { class: "kpi-resto" }, kpi.resto) : null) : null,
+      c.resumen ? h("span", { class: "resumen-aviso" }, c.resumen) : null,
       h("span", { class: `pie-tarjeta pie-${pie.estado}` },
         pie.estado === "reenviado" ? icono(TRAZOS.check, 14) : null,
         c.roja ? h("span", { class: "sr" }, "Atrasada: ") : null,

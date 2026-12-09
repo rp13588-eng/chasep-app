@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resumenDeLas7 } from "../src/notificar";
+import { cuerpoAviso, resumenDeLas7 } from "../src/notificar";
 import { enSilencio } from "../src/silencio";
 import { ingestar, pedir, sesionDePrueba, subirArchivo, suscripcionDePrueba } from "./ayudas";
 
@@ -189,5 +189,21 @@ describe("resumenDeLas7", () => {
     await env.DB.prepare("UPDATE cards SET estado = 'reenviada'").run();
     await resumenDeLas7(env, Date.parse("2026-12-07T13:00:00Z"));
     expect(llamadas).toHaveLength(0);
+  });
+});
+
+describe("cuerpoAviso: lo que dice el push debajo del título", () => {
+  const PIE = "🎙️ *Nueva nota:* brindis\n5 acciones\n👉 https://claude.ai/artifact/abc123";
+  const aviso = { id: "x", tipo: "avisos", titulo: "Plaud", kpi: null as string | null, estado: "aviso", pie: PIE };
+  it("el kpi manda; sin kpi, un aviso lleva las primeras líneas de su pie", () => {
+    expect(cuerpoAviso({ ...aviso, kpi: "92%" }, "nueva")).toBe("92%");
+    expect(cuerpoAviso(aviso, "nueva")).toBe("🎙️ Nueva nota: brindis\n5 acciones");
+    expect(cuerpoAviso({ ...aviso, pie: "👉 https://claude.ai/artifact/abc123" }, "nueva")).toBe("");
+  });
+  it("una tarjeta que se reenvía no usa su pie: sigue vacío, o dice que cambió", () => {
+    const budget = { ...aviso, tipo: "budget", estado: "por_reenviar" };
+    expect(cuerpoAviso(budget, "nueva")).toBe("");
+    expect(cuerpoAviso(budget, "cambio")).toBe("Cambió después de reenviar");
+    expect(cuerpoAviso({ id: "x", tipo: "budget", titulo: "t", kpi: null }, "nueva")).toBe("");
   });
 });

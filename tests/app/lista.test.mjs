@@ -101,3 +101,13 @@ test("avisoCambiadas: la sección se nombra por su h2, sin aria-label repetido",
   assert.equal(bloque.attrs["aria-label"], undefined);
   assert.equal(texto(buscar(bloque, (n) => n.etiqueta === "h2")[0]), "Cambiaron después de reenviarse");
 });
+
+test("filaLista: un aviso sin kpi muestra su resumen (las primeras líneas del pie); las demás filas no", () => {
+  const aviso = { id: "av", tipo: "avisos", titulo: "🎙️ Plaud · Brindis", fecha: "2026-12-03T22:00:00Z", estado: "aviso", roja: false, kpi: null,
+    resumen: "🎙️ Nueva nota: Planeación brindis\n5 acciones listas para revisar", miniatura: null, destinos: [] };
+  const lista = listaPorDia([aviso, ...cards], { tipos: [], ahora });
+  const [filaAviso, ...otras] = buscar(lista, (n) => n.etiqueta === "a");
+  const resumen = buscar(filaAviso, (n) => n.className === "resumen-aviso");
+  assert.deepEqual(resumen.map(texto), ["🎙️ Nueva nota: Planeación brindis\n5 acciones listas para revisar"]);
+  for (const f of otras) assert.equal(buscar(f, (n) => n.className === "resumen-aviso").length, 0);
+});

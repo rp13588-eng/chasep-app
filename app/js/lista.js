@@ -54,7 +54,9 @@ function filaLista(c, tipos) {
       h("span", { class: "fila-titulo" }, c.titulo),
       cambioTrasReenvio(c) ? etiquetaCambio() : null,
       sub ? h("span", { class: "fila-sub" }, sub) : null,
-      c.kpi ? h("span", { class: "fila-kpi" }, c.kpi) : null),
+      c.kpi ? h("span", { class: "fila-kpi" }, c.kpi) : null,
+      // Un aviso sin kpi: el Worker manda las primeras líneas de su pie, para leerlo sin abrir la tarjeta.
+      c.resumen ? h("span", { class: "resumen-aviso" }, c.resumen) : null),
     h("span", { class: "fila-lado" },
       h("span", { class: "fila-hora" }, textoHora(c.fecha)),
       c.estado === "reenviada" ? [h("span", { class: "verde" }, icono(TRAZOS_LISTA.check, 16)), h("span", { class: "sr" }, esPortal(c) ? "Hecha" : "Reenviado")] : null,

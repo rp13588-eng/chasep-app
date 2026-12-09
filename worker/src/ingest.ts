@@ -311,9 +311,9 @@ ingest.post("/ingest", async (c) => {
 
   // Aviso: solo al crearse (si no viene ya reenviada ni importada) o cuando cambió tras reenviarse.
   const despues = await db
-    .prepare("SELECT tipo, titulo, kpi, cambio_tras_reenvio FROM cards WHERE id = ?")
+    .prepare("SELECT tipo, titulo, kpi, cambio_tras_reenvio, estado, pie FROM cards WHERE id = ?")
     .bind(e.id)
-    .first<{ tipo: string; titulo: string; kpi: string | null; cambio_tras_reenvio: string | null }>();
+    .first<{ tipo: string; titulo: string; kpi: string | null; cambio_tras_reenvio: string | null; estado: string; pie: string }>();
   // Estado (Fase 4): cada envío que llega, nuevo o repetido, queda anotado con su hora. La importación no cuenta.
   // Si esto falla, la tarjeta ya está guardada: se registra y la ingesta responde igual.
   if (despues && !e.importado) {
@@ -328,6 +328,7 @@ ingest.post("/ingest", async (c) => {
   if (despues && previa && despues.cambio_tras_reenvio && despues.cambio_tras_reenvio !== previa.cambio_tras_reenvio) motivo = "cambio";
   if (despues && motivo) {
     // Una falla del push nunca tumba la ingesta: el watcher no debe reintentar por eso.
+    // Con `estado` y `pie`: un aviso sin `kpi` lleva en el push las primeras líneas de su pie (cuerpoAviso).
     const envio = avisar(c.env, config, { id: e.id, ...despues }, motivo).catch((err) => console.error("aviso", e.id, err));
     try {
       c.executionCtx.waitUntil(envio);

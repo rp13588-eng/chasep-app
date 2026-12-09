@@ -34,6 +34,7 @@ export type ResumenCard = {
   fecha: string;
   creado: string;
   kpi: string | null;
+  resumen: string | null; // solo en un aviso sin `kpi`: las primeras líneas de su pie, para la bandeja (pie.ts)
   estado: "por_reenviar" | "reenviada" | "aviso";
   en_bandeja: boolean;
   nuevo: boolean;

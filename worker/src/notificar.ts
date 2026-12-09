@@ -2,6 +2,7 @@
 // Sin rutas ni sesión: ingest lo importa y así no se cierra el ciclo auth → ingest → avisos → auth.
 import { leerConfig } from "./config";
 import { consultaLlegada, desdeDe, leerHorarios, proximaCorrida, toleranciaMs, ultimaCorrida } from "./horarios";
+import { resumenAviso } from "./pie";
 import { enSilencio, minutoCdmx, primeraHoraTrasSilencio } from "./silencio";
 import type { Config } from "./tipos";
 import { ahoraISO } from "./util";
@@ -54,7 +55,16 @@ export async function enviarATodos(env: Cloudflare.Env, datos: DatosAviso): Prom
 const MS_DIA = 86_400_000;
 
 export type Motivo = "nueva" | "cambio";
-export type CardAviso = { id: string; tipo: string; titulo: string; kpi: string | null };
+export type CardAviso = { id: string; tipo: string; titulo: string; kpi: string | null; estado?: string; pie?: string | null };
+
+/**
+ * Lo que dice el push debajo del título: el `kpi`; si no hay y es un aviso (`estado` = `aviso`), las primeras
+ * líneas de su pie (pie.ts). Sin eso, un aviso llegaba solo con el título.
+ */
+export function cuerpoAviso(card: CardAviso, motivo: Motivo): string {
+  const resumen = card.estado === "aviso" ? resumenAviso(card.pie ?? null) : null;
+  return card.kpi ?? resumen ?? (motivo === "cambio" ? "Cambió después de reenviar" : "");
+}
 
 /**
  * Aviso de una tarjeta nueva o que cambió tras reenviarse. Respeta el switch del tipo; en silencio
@@ -72,7 +82,7 @@ export async function avisar(env: Cloudflare.Env, config: Config, card: CardAvis
   const badge = await contarPorReenviar(env.DB);
   return enviarATodos(env, {
     titulo: motivo === "cambio" ? `🔄 ${card.titulo}` : card.titulo,
-    cuerpo: card.kpi ?? (motivo === "cambio" ? "Cambió después de reenviar" : ""),
+    cuerpo: cuerpoAviso(card, motivo),
     url: `#/tarjeta/${encodeURIComponent(card.id)}`,
     badge,
     tag: card.id,

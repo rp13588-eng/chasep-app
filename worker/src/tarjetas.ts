@@ -3,6 +3,7 @@ import { linkDe, pieConDashboard } from "./dashboards";
 import { exigirSesion } from "./auth";
 import { textoBusqueda } from "./busqueda";
 import { recalcularEstado } from "./estado";
+import { resumenAviso } from "./pie";
 import type { Cambiada, DetalleCard, Destino, ResumenCard } from "./tipos";
 import { aBase64Url, ahoraISO, deBase64Url, nfc, plegar } from "./util";
 import { esObjeto } from "./validar-ingest";
@@ -34,6 +35,7 @@ type FilaResumen = {
   cambio_tras_reenvio: string | null;
   destinos: string;
   nombres: string;
+  pie_aviso: string | null;
 };
 
 type FilaDetalle = FilaResumen & {
@@ -55,7 +57,8 @@ const SUBCONSULTAS = `
   (SELECT json_group_array(json_object('destino', d.destino, 'marcado_en', d.marcado_en, 'marcado_por', d.marcado_por) ORDER BY d.orden)
      FROM card_destinos d WHERE d.card_id = c.id) AS destinos,
   (SELECT json_group_array(a.nombre ORDER BY a.orden)
-     FROM card_archivos a WHERE a.card_id = c.id) AS nombres`;
+     FROM card_archivos a WHERE a.card_id = c.id) AS nombres,
+  CASE WHEN c.estado = 'aviso' AND c.kpi IS NULL THEN c.pie END AS pie_aviso`;
 
 /** Extensión en mayúsculas; sin extensión cuenta como `OTROS`. */
 function extension(nombre: string): string {
@@ -77,6 +80,7 @@ function resumen(f: FilaResumen, origen: string, ahora: number): ResumenCard {
     fecha: f.fecha,
     creado: f.creado,
     kpi: f.kpi,
+    resumen: resumenAviso(f.pie_aviso),
     estado: f.estado,
     en_bandeja: f.en_bandeja === 1,
     nuevo: f.visto_en === null,
