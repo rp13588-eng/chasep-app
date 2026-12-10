@@ -245,6 +245,9 @@ class TestPayload(PruebaEnvio):
         self.assertEqual(p["generado"], "2026-12-09T17:03:00-06:00")  # primer_tiempo
         self.assertEqual((p["pie"], p["texto_extra"], p["kpi"], p["link"], p["confirmacion"]),
                          ("Pie", "Extra", "K", "https://example.com", True))
+        self.assertIsNone(p["link_boton"])  # null: "Abrir dashboard"
+        con_boton = self.tarjeta("x-3", link="https://example.com/rec", link_boton="Ver grabación")
+        self.assertEqual(payload(con_boton, self.estado)["link_boton"], "Ver grabación")
         self.assertEqual(p["variables"], {"fecha": "9 de diciembre"})
         self.assertEqual(p["reemplaza"], ["viejo-1"])
         self.assertIsNone(payload(self.tarjeta("x-2"), self.estado)["pie"])  # null: el Worker usa la plantilla

@@ -25,7 +25,7 @@ const marca = (s: string) => `zz${s}${crypto.randomUUID().slice(0, 8).replace(/-
 describe("GET y PUT /config", () => {
   it("GET /config trae los 18 tipos con budget primero y silencio 22:00–07:00", async () => {
     const c = await leer();
-    expect(c.tipos).toHaveLength(19);
+    expect(c.tipos).toHaveLength(20);
     expect(c.tipos[0].id).toBe("budget");
     expect(c.silencio).toEqual({ activo: true, inicio: "22:00", fin: "07:00" });
     expect(c.actualizado).toMatch(/Z$/);

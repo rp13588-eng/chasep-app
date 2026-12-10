@@ -309,3 +309,14 @@ test("textosMarca: un destino marcado a mano lo dice en su etiqueta; sin grupo, 
   // La del portal no cambia: su marca a mano es "Marcar como hecha".
   assert.equal(textosMarca("Portal Hycite", "Hoy 18:50", true, true).nombre, "Hecha");
 });
+
+import { textoBotonLink } from "../../app/js/logica.js";
+
+test("textoBotonLink: el link_boton del meta manda; sin él, «Abrir dashboard»", () => {
+  assert.equal(textoBotonLink({ link: "https://a.com/", link_boton: "Ver grabación" }), "Ver grabación");
+  assert.equal(textoBotonLink({ link: "https://a.com/", link_boton: "  Ver grabación " }), "Ver grabación");
+  for (const sin of [undefined, null, "", "   ", 7]) {
+    assert.equal(textoBotonLink({ link: "https://a.com/", link_boton: sin }), "Abrir dashboard");
+  }
+  assert.equal(textoBotonLink(null), "Abrir dashboard");
+});

@@ -281,7 +281,7 @@ def asignar_meta(listo: Listo, estado: Estado, ahora: float) -> Optional[str]:
     tiempos = [listo.tiempo] + [m.tiempo for m in estado.miembros(meta.id)]
     datos.update(titulo=meta.titulo, fecha=_iso(meta.fecha), generado=_iso(_local(min(tiempos))),
                  variables=variables, destinos=list(meta.destinos) if meta.destinos else None, kpi=meta.kpi,
-                 link=meta.link, confirmacion=meta.confirmacion,
+                 link=meta.link, link_boton=meta.link_boton, confirmacion=meta.confirmacion,
                  reemplaza=sorted(set(datos.get("reemplaza") or []) | reemplaza),
                  archivos_meta=nombradas)  # lo que este meta maneja: lo demás de la tarjeta no lo toca
     # Un caption.txt o whatsapp.txt pudo llenarlos; el meta solo los cambia si los trae.

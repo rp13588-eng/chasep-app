@@ -100,6 +100,8 @@ function normalizar(e: EntradaIngest): Entrada {
     pie: e.pie ?? null,
     texto_extra: e.texto_extra ?? null,
     link: e.link ?? null,
+    // En blanco cuenta como que no viene.
+    link_boton: e.link_boton?.trim() ? nfc(e.link_boton.trim()) : null,
     kpi: e.kpi ?? null,
     destinos: e.destinos ? [...new Set(e.destinos.map(nfc))] : null,
     confirmacion: e.confirmacion ?? false,
@@ -185,7 +187,7 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
     lote.push(
       db
         .prepare(
-          `UPDATE cards SET titulo = ?2, fecha = ?3, kpi = ?4, link = ?5, texto_extra = COALESCE(?6, texto_extra),
+          `UPDATE cards SET titulo = ?2, fecha = ?3, kpi = ?4, link = ?5, link_boton = ?15, texto_extra = COALESCE(?6, texto_extra),
              confirmacion = ?7,
              miniatura_token = CASE WHEN miniatura_sha IS ?8 AND miniatura_token IS NOT NULL THEN miniatura_token ELSE ?9 END,
              miniatura_sha = ?8,
@@ -202,7 +204,7 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
            WHERE id = ?1`,
         )
         .bind(e.id, e.titulo, e.fecha, e.kpi, e.link, e.texto_extra, e.confirmacion ? 1 : 0, e.miniatura, miniaturaToken,
-          e.pie, busqueda, ahora, cambioSha ? 1 : 0, filas),
+          e.pie, busqueda, ahora, cambioSha ? 1 : 0, filas, e.link_boton),
       // Todavía con las filas de card_archivos de antes (el DELETE y el INSERT vienen después): "agrega"
       // da lo mismo que en el UPDATE de arriba. Las dos marcas se quitan solo si la tarjeta agrega.
       db
@@ -225,11 +227,11 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
     lote.push(
       db
         .prepare(
-          `INSERT INTO cards (id, tipo, titulo, fecha, generado, pie, texto_extra, link, kpi, confirmacion, estado,
+          `INSERT INTO cards (id, tipo, titulo, fecha, generado, pie, texto_extra, link, link_boton, kpi, confirmacion, estado,
              en_bandeja, visto_en, miniatura_sha, miniatura_token, importado, busqueda, creado, actualizado)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'por_reenviar', ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'por_reenviar', ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(e.id, tipo.id, e.titulo, e.fecha, e.generado, pie, textoExtra, e.link, e.kpi, e.confirmacion ? 1 : 0,
+        .bind(e.id, tipo.id, e.titulo, e.fecha, e.generado, pie, textoExtra, e.link, e.link_boton, e.kpi, e.confirmacion ? 1 : 0,
           e.en_bandeja ? 1 : 0, e.reenviada ? ahora : null, e.miniatura, miniaturaToken, e.importado ? 1 : 0,
           busqueda, ahora, ahora),
     );

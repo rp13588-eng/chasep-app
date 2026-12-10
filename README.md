@@ -37,7 +37,7 @@ Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archi
 | Campo | Qué es |
 |---|---|
 | `id` | Obligatorio. Mismo `id` = misma tarjeta: un meta nuevo o un archivo reescrito la actualizan, no crean otra. Empieza con letra o número; después, solo letras sin acentos ni ñ, números, `_`, `.` y `-` (máximo 128). |
-| `tipo` | Obligatorio. Uno de los 19 de abajo. |
+| `tipo` | Obligatorio. Uno de los 20 de abajo. |
 | `titulo` | Obligatorio. Hasta 200 caracteres. |
 | `fecha` | Obligatorio. ISO con zona, por ejemplo `2026-12-09T17:05:00-06:00`. |
 | `archivos` | Obligatorio. Nombres de los archivos de la misma carpeta. `[]` para un envío de solo texto. Hasta 60. |
@@ -45,6 +45,7 @@ Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archi
 | `pie` | Opcional. El texto que se copia al reenviar. Si falta, `caption.txt` o la plantilla del tipo. |
 | `texto_extra`, `kpi` | Opcionales. |
 | `link` | Opcional. El link exacto del dashboard del corte. No va en el pie: la app agrega "🔎 Dashboard interactivo: <link>" al final del pie sugerido y el botón "Abrir dashboard". Si falta, se usa el del tipo (`worker/src/dashboards.ts`). |
+| `link_boton` | Opcional. El texto del botón del `link` en vez de "Abrir dashboard" (por ejemplo "Ver grabación"); hasta 40 caracteres. Con él, el pie sugerido **no** lleva la línea "🔎 Dashboard interactivo": el pie trae el link a su modo. |
 | `confirmacion` | Opcional. `true` agrega el link `/q/<token>` para Vanessa (Fase 2). |
 
 **HTML:** si la tarea genera un `.html` del reporte, va en `archivos`, después del PDF. Se arma con `tools/autocontenido.py` (un solo archivo que abre sin internet). En la app va con el PDF ("Reenviar PDF") y lleva la casilla "Incluir al reenviar", encendida.
@@ -55,7 +56,7 @@ Una tarea que quiere controlar su tarjeta deja un `.meta.json` junto a sus archi
 
 ### Un ejemplo por tipo
 
-**Seis tipos sin regla de nombre:** `tmr_recordatorio`, `tmr_ponentes`, `kof`, `portal` y `avisos` no tienen ningún patrón en `watcher/tipos.py`: el watcher solo los crea desde un `.meta.json` (con `"archivos": []` si son solo texto), nunca por el nombre de un archivo. `otros` sí se arma sin meta: un archivo de una carpeta de salida que no encaja en ningún tipo cae en `otros`, se junta con otro `otros` que haya llegado a menos de 10 min, y si no, toma la hora de llegada del archivo (`otros-AAAAMMDD-HHMM`, como en el ejemplo). El `id` de estos seis en los ejemplos (`tipo-clave`) es una propuesta: las tareas de la Fase 3 fijan el suyo.
+**Siete tipos sin regla de nombre:** `tmr_recordatorio`, `tmr_ponentes`, `kof`, `portal`, `zoom` y `avisos` no tienen ningún patrón en `watcher/tipos.py`: el watcher solo los crea desde un `.meta.json` (con `"archivos": []` si son solo texto), nunca por el nombre de un archivo. `otros` sí se arma sin meta: un archivo de una carpeta de salida que no encaja en ningún tipo cae en `otros`, se junta con otro `otros` que haya llegado a menos de 10 min, y si no, toma la hora de llegada del archivo (`otros-AAAAMMDD-HHMM`, como en el ejemplo). El `id` de estos siete en los ejemplos (`tipo-clave`) es una propuesta: las tareas de la Fase 3 fijan el suyo.
 
 **budget**
 
@@ -340,6 +341,26 @@ No se reenvía: es una pendiente para Alejandro. La deja la tarea cuando el port
   "fecha": "2026-12-14T09:30:00-06:00",
   "archivos": [],
   "kpi": "Para CHASEP interno y Compras · ya está abierto en la Mac mini"
+}
+```
+
+**zoom**
+
+Una grabación de Zoom con su minuta. Sin destinos fijos: "Reenviar" abre la hoja de compartir con el PDF y el pie copiado, eliges a quién, y la tarjeta queda reenviada. El botón del link dice lo que traiga `link_boton`.
+
+```json
+{
+  "id": "zoom-2026-12-08-0902",
+  "tipo": "zoom",
+  "titulo": "📹 Conexión TMR · Ponente: tema · 08-dic",
+  "fecha": "2026-12-08T10:08:30-06:00",
+  "destinos": [],
+  "archivos": [
+    "Minuta_2026-12-08_TMR_Ponente.pdf"
+  ],
+  "pie": "Conexión TMR · Ponente: tema · 08-dic\nGrabación: https://zoom.example/rec/share/abc",
+  "link": "https://zoom.example/rec/share/abc",
+  "link_boton": "Ver grabación"
 }
 ```
 

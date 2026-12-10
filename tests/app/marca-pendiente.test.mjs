@@ -361,6 +361,30 @@ const CAMBIO = "2026-12-04T22:30:00Z";
 const ETIQUETA = "Cambió después de reenviar";
 const etiquetas = (vista) => conClase(vista, "etiqueta-cambio");
 
+test("detalle: una grabación de Zoom sin destinos trae «Reenviar» y su botón dice el link_boton", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  empezar();
+  const LINK = "https://example.com/rec/share/abc";
+  const d = { ...detalle("z1", SIN_DESTINO), tipo: "zoom", link: LINK, link_boton: "Ver grabación" };
+  responder = ({ ruta }) => (ruta === "/cards/z1" ? d : null);
+  let vista = vistaDetalle({ id: "z1" });
+  await esperar();
+  const [boton] = buscar(vista, (x) => x.className?.split?.(" ").includes("enlace-dashboard"));
+  assert.equal(texto(boton), "Ver grabación");
+  assert.equal(boton.attrs.href, LINK);
+  const [fila] = filasDestino(vista);
+  assert.match(texto(fila), /^Reenviar/);
+  assert.doesNotMatch(texto(fila), /Reenviar a /);
+  salir(vista, "hashchange");
+
+  const sinTexto = { ...d, id: "z2", link_boton: null };
+  responder = ({ ruta }) => (ruta === "/cards/z2" ? sinTexto : null);
+  vista = vistaDetalle({ id: "z2" });
+  await esperar();
+  assert.equal(texto(buscar(vista, (x) => x.className?.split?.(" ").includes("enlace-dashboard"))[0]), "Abrir dashboard");
+  salir(vista, "hashchange");
+});
+
 test("detalle: una tarjeta por reenviar que cambió muestra la etiqueta y la línea; sin cambio, no", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   empezar();

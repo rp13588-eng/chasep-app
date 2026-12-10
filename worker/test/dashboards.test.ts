@@ -121,4 +121,76 @@ describe("GET /cards/:id con dashboard", () => {
     expect(d.link).toBeNull();
     expect(d.pie).toBe("📊 Corte");
   });
+  it("sin link_boton el botón es el de siempre (null)", async () => {
+    const d = await detalle(await nueva({ tipo: "compras", pie: "Corte" }));
+    expect(d.link_boton).toBeNull();
+  });
+});
+
+describe("link_boton (grabaciones de Zoom)", () => {
+  let token: string;
+  beforeAll(async () => {
+    token = await sesionDePrueba();
+  });
+  const detalle = async (id: string) =>
+    (await (await pedir(`/cards/${id}`, { headers: { Authorization: `Bearer ${token}` } })).json()) as DetalleCard;
+  const GRABACION = "https://zoom.example/rec/share/abc";
+  const PIE = `Conexión TMR · 08-dic\nGrabación: ${GRABACION}`;
+
+  it("el tipo zoom no tiene destinos: queda \"Elegir al reenviar\", por reenviar", async () => {
+    const id = `zoom-${crypto.randomUUID()}`;
+    expect((await ingestar({ id, tipo: "zoom", destinos: [], pie: PIE, link: GRABACION, link_boton: "Ver grabación" })).status).toBe(201);
+    const d = await detalle(id);
+    expect(d.tipo).toBe("zoom");
+    expect(d.estado).toBe("por_reenviar");
+    expect(d.destinos.map((x) => x.destino)).toEqual(["Elegir al reenviar"]);
+  });
+
+  it("con link_boton: el texto llega al detalle y el pie no lleva la línea del dashboard", async () => {
+    const id = `zoom-${crypto.randomUUID()}`;
+    expect((await ingestar({ id, tipo: "zoom", pie: PIE, link: GRABACION, link_boton: "  Ver grabación " })).status).toBe(201);
+    const d = await detalle(id);
+    expect(d.link).toBe(GRABACION);
+    expect(d.link_boton).toBe("Ver grabación");
+    expect(d.pie).toBe(PIE);
+  });
+
+  it("sin link_boton, el mismo link sí lleva la línea del dashboard", async () => {
+    const id = `zoom-${crypto.randomUUID()}`;
+    expect((await ingestar({ id, tipo: "zoom", pie: "Conexión TMR", link: GRABACION })).status).toBe(201);
+    const d = await detalle(id);
+    expect(d.link_boton).toBeNull();
+    expect(d.pie).toBe(`Conexión TMR\n\n${linea(GRABACION)}`);
+  });
+
+  it("un link_boton en blanco cuenta como que no viene", async () => {
+    const id = `zoom-${crypto.randomUUID()}`;
+    expect((await ingestar({ id, tipo: "zoom", pie: "Conexión TMR", link: GRABACION, link_boton: "   " })).status).toBe(201);
+    expect((await detalle(id)).link_boton).toBeNull();
+  });
+
+  it("sin link no hay botón: link_boton sale null", async () => {
+    const id = `zoom-${crypto.randomUUID()}`;
+    expect((await ingestar({ id, tipo: "zoom", pie: "Conexión TMR", link_boton: "Ver grabación" })).status).toBe(201);
+    const d = await detalle(id);
+    expect(d.link).toBeNull();
+    expect(d.link_boton).toBeNull();
+  });
+
+  it("al actualizar la tarjeta, el link_boton nuevo manda (y si ya no viene, se quita)", async () => {
+    const id = `zoom-${crypto.randomUUID()}`;
+    expect((await ingestar({ id, tipo: "zoom", pie: "Conexión TMR", link: GRABACION, link_boton: "Ver grabación" })).status).toBe(201);
+    expect((await ingestar({ id, tipo: "zoom", pie: "Conexión TMR", link: GRABACION, link_boton: "Ver la sesión" })).status).toBe(200);
+    expect((await detalle(id)).link_boton).toBe("Ver la sesión");
+    expect((await ingestar({ id, tipo: "zoom", pie: "Conexión TMR", link: GRABACION })).status).toBe(200);
+    expect((await detalle(id)).link_boton).toBeNull();
+  });
+
+  it("rechaza un link_boton que no es texto o pasa de 40 caracteres", async () => {
+    for (const malo of [7, true, ["Ver"], "x".repeat(41)]) {
+      const r = await ingestar({ id: `zoom-${crypto.randomUUID()}`, tipo: "zoom", link_boton: malo as unknown as string });
+      expect(r.status).toBe(400);
+      expect(((await r.json()) as { campo: string }).campo).toBe("link_boton");
+    }
+  });
 });

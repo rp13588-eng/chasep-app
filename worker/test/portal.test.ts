@@ -50,10 +50,13 @@ describe("tipo portal", () => {
   it("está en la config: se marca como hecha (no es de solo lectura) y va antes de los avisos", async () => {
     const c = await (await pedir("/config", { headers: auth })).json<Config>();
     const ids = c.tipos.map((t) => t.id);
-    expect(ids.indexOf("portal")).toBe(ids.indexOf("avisos") - 1);
+    // El portal (0008) y luego las grabaciones de Zoom (0009), las dos justo antes de los avisos.
+    expect(ids.slice(ids.indexOf("portal"), ids.indexOf("avisos") + 1)).toEqual(["portal", "zoom", "avisos"]);
     expect(ids.at(-1)).toBe("otros");
     expect(c.tipos.find((t) => t.id === "portal")).toEqual(
       { id: "portal", nombre: "Entrar al portal", destinos: ["Portal Hycite"], pie: "", aviso: true, solo_lectura: false });
+    expect(c.tipos.find((t) => t.id === "zoom")).toEqual(
+      { id: "zoom", nombre: "Grabaciones Zoom", destinos: [], pie: "", aviso: true, solo_lectura: false });
   });
 
   it("llega sin archivos ni link: queda pendiente, avisa y trae el atajo sin línea en el pie", async () => {

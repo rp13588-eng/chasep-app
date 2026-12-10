@@ -440,6 +440,12 @@ export function enlaceSeguro(link) {
   }
 }
 
+/** El texto del botón del link: el `link_boton` del meta ("Ver grabación") o, si no trae, "Abrir dashboard". */
+export function textoBotonLink(card) {
+  const propio = typeof card?.link_boton === "string" ? card.link_boton.trim() : "";
+  return propio || "Abrir dashboard";
+}
+
 /**
  * El link de un aviso que no trae `link`: el primero http(s) escrito en su pie (los avisos lo llevan ahí, como
  * "👉 https://…"), sin la puntuación ni las marcas de WhatsApp que lo cierran. Solo en avisos: en las demás

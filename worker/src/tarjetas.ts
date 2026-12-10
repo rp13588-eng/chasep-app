@@ -43,6 +43,7 @@ type FilaDetalle = FilaResumen & {
   pie_editado: number;
   texto_extra: string | null;
   link: string | null;
+  link_boton: string | null;
   confirmacion: number;
   actualizado: string;
   confirmado_en: string | null;
@@ -101,7 +102,7 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
     db
       .prepare(
         `SELECT c.id, c.tipo, c.titulo, c.fecha, c.creado, c.kpi, c.estado, c.en_bandeja, c.visto_en,
-                c.miniatura_token, c.pie, c.pie_editado, c.texto_extra, c.link, c.confirmacion,
+                c.miniatura_token, c.pie, c.pie_editado, c.texto_extra, c.link, c.link_boton, c.confirmacion,
                 c.generado, c.actualizado, c.version_archivos, c.cambio_tras_reenvio,
                 c.confirmado_en, c.confirmacion_resultado, c.confirmacion_comentario,
                 (SELECT token FROM confirmaciones k WHERE k.card_id = c.id AND k.version_archivos = c.version_archivos)
@@ -124,7 +125,8 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
   const dashboard = linkDe(f.tipo, f.link);
   const editado = f.pie_editado === 1;
   const linkConfirmacion = f.confirmacion === 1 && f.token_confirmacion ? `${origen}/q/${f.token_confirmacion}` : null;
-  let pie = !editado && dashboard.enPie ? pieConDashboard(f.pie, dashboard.link) : f.pie;
+  // Con `link_boton` el link no es un dashboard (p. ej. una grabación): el pie ya lo trae a su modo.
+  let pie = !editado && dashboard.enPie && !f.link_boton ? pieConDashboard(f.pie, dashboard.link) : f.pie;
   if (!editado && linkConfirmacion) pie = `${pie.trimEnd()}\n\n${LINEA_CONFIRMACION}${linkConfirmacion}`.trimStart();
   // Un pie editado conserva su texto, pero el link de Vanessa siempre es el de la versión actual:
   // tras una corrección, el viejo ya no sirve.
@@ -135,6 +137,7 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
     pie_editado: editado,
     texto_extra: f.texto_extra,
     link: dashboard.link,
+    link_boton: dashboard.link ? f.link_boton : null,
     confirmacion: f.confirmacion === 1,
     generado: f.generado,
     actualizado: f.actualizado,

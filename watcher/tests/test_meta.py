@@ -252,6 +252,30 @@ class TestMeta(PruebaWatcher):
         with self.assertRaises(MetaInvalido):
             leer_meta(self.escribir_meta(self.tmp / "largo.meta.json", meta_budget(titulo="📊" * 101), None))
 
+    def test_link_boton(self):
+        def leer(nombre, **cambios):
+            return leer_meta(self.escribir_meta(self.tmp / ("%s.meta.json" % nombre), meta_budget(**cambios), None))
+        self.assertIsNone(leer("sin").link_boton)
+        self.assertEqual(leer("con", link_boton="  Ver grabación ").link_boton, "Ver grabación")
+        self.assertIsNone(leer("blanco", link_boton="   ").link_boton)  # en blanco = no viene
+        self.assertIsNone(leer("nulo", link_boton=None).link_boton)
+        self.assertEqual(leer("tope", link_boton="📹" * 20).link_boton, "📹" * 20)  # 40 unidades UTF-16
+        for nombre, malo in (("largo", "📹" * 21), ("numero", 7), ("lista", ["Ver"])):
+            with self.assertRaises(MetaInvalido):
+                leer(nombre, link_boton=malo)
+
+    def test_link_boton_llega_a_la_tarjeta(self):
+        pdf = self.escribir(self.salida.ruta / "Minuta.pdf", b"pdf", ts(2026, 12, 8, 10, 0))
+        ruta = self.escribir_meta(self.salida.ruta / "zoom.meta.json", {
+            "id": "zoom-2026-12-08-0902", "tipo": "zoom", "titulo": "Conexión TMR", "fecha": "2026-12-08T10:08:00-06:00",
+            "destinos": [], "archivos": ["Minuta.pdf"], "pie": "Grabación: https://example.com/rec",
+            "link": "https://example.com/rec", "link_boton": "Ver grabación"}, ts(2026, 12, 8, 10, 1))
+        ahora = ts(2026, 12, 8, 10, 2)
+        self.assertEqual(asignar_meta(self.listo_de(ruta, ahora), self.estado, ahora), "zoom-2026-12-08-0902")
+        datos = self.estado.tarjeta("zoom-2026-12-08-0902").datos
+        self.assertEqual((datos["link"], datos["link_boton"]), ("https://example.com/rec", "Ver grabación"))
+        self.assertTrue(pdf.exists())
+
     def test_leer_meta_lee_el_contrato_completo(self):
         texto = "﻿" + json.dumps(meta_budget(fecha="2026-12-09T23:05:00Z"), ensure_ascii=False)
         m = leer_meta(self.escribir(self.tmp / "completo.meta.json", texto.encode("utf-8")))

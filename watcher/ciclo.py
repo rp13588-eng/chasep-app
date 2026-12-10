@@ -84,6 +84,7 @@ def payload(card_id: str, estado: Estado, miniatura_sha: Optional[str] = None) -
         "archivos": [{"nombre": m.nombre, "sha256": m.sha256, "mime": m.mime, "bytes": m.bytes}
                      for m in _ordenar(estado.miembros(card_id))],
         "pie": d.get("pie"), "texto_extra": d.get("texto_extra"), "link": d.get("link"), "kpi": d.get("kpi"),
+        "link_boton": d.get("link_boton"),
         "destinos": list(destinos) if destinos else None, "confirmacion": bool(d.get("confirmacion")),
         "variables": dict(d.get("variables") or {}), "reemplaza": list(d.get("reemplaza") or []),
     }

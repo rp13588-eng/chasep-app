@@ -16,6 +16,7 @@ from tipos import Carpeta, es_meta
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")  # el mismo que valida POST /ingest
 MAX_ARCHIVOS = 60
 MAX_TITULO = 200  # en unidades UTF-16, como String.length en el Worker
+MAX_LINK_BOTON = 40  # el mismo tope que valida POST /ingest
 
 
 class MetaInvalido(ValueError):
@@ -33,6 +34,7 @@ class Meta:
     pie: Optional[str] = None           # None = caption.txt o la plantilla del tipo
     texto_extra: Optional[str] = None
     link: Optional[str] = None
+    link_boton: Optional[str] = None     # texto del botón del link ("Ver grabación"); None = "Abrir dashboard"
     kpi: Optional[str] = None
     confirmacion: bool = False
 
@@ -112,6 +114,11 @@ def _validar(crudo: bytes) -> Meta:
         raise MetaInvalido("titulo inválido")
     if "archivos" not in d:
         raise MetaInvalido("faltan los archivos")
+    link_boton = _texto_opcional(d, "link_boton")
+    if link_boton is not None:
+        link_boton = link_boton.strip() or None  # en blanco = no viene
+    if link_boton is not None and len(link_boton.encode("utf-16-le", "surrogatepass")) // 2 > MAX_LINK_BOTON:
+        raise MetaInvalido("link_boton inválido: más de %d caracteres" % MAX_LINK_BOTON)
     confirmacion = d.get("confirmacion", False)
     if confirmacion is None:
         confirmacion = False
@@ -121,7 +128,7 @@ def _validar(crudo: bytes) -> Meta:
         id=d["id"], tipo=d["tipo"], titulo=titulo, fecha=_fecha(d.get("fecha")), archivos=_archivos(d["archivos"]),
         destinos=_destinos(d.get("destinos")), pie=_texto_opcional(d, "pie"),
         texto_extra=_texto_opcional(d, "texto_extra"), link=_texto_opcional(d, "link"), kpi=_texto_opcional(d, "kpi"),
-        confirmacion=confirmacion,
+        link_boton=link_boton, confirmacion=confirmacion,
     )
 
 

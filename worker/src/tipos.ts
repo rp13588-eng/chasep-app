@@ -13,6 +13,7 @@ export type EntradaIngest = {
   pie?: string | null; // null → plantilla del tipo con `variables`
   texto_extra?: string | null;
   link?: string | null;
+  link_boton?: string | null; // texto del botón del link ("Ver grabación"); con él, el pie no lleva la línea del dashboard
   kpi?: string | null;
   destinos?: string[] | null; // null → destinos del tipo (solo al crear)
   confirmacion?: boolean;
@@ -58,6 +59,8 @@ export type DetalleCard = ResumenCard & {
   pie_editado: boolean;
   texto_extra: string | null;
   link: string | null;
+  /** Texto del botón del link; null = "Abrir dashboard". */
+  link_boton: string | null;
   confirmacion: boolean;
   generado: string;
   actualizado: string;

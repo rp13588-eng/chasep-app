@@ -2,6 +2,7 @@ import type { ArchivoIngest } from "./tipos";
 import { nfc } from "./util";
 
 const MAX_ARCHIVOS = 60;
+const MAX_LINK_BOTON = 40; // cabe en el botón del detalle
 export const SHA_VALIDO = /^[0-9a-f]{64}$/;
 const ID_VALIDO = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const FECHA_CON_ZONA = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -20,6 +21,7 @@ export type Entrada = {
   pie: string | null;
   texto_extra: string | null;
   link: string | null;
+  link_boton: string | null;
   kpi: string | null;
   destinos: string[] | null;
   confirmacion: boolean;
@@ -61,6 +63,8 @@ export function validar(e: Record<string, unknown>): Fallo | null {
   for (const campo of ["pie", "texto_extra", "link", "kpi"]) {
     if (!falta(e[campo]) && !esTexto(e[campo])) return mal(campo);
   }
+  const boton = e.link_boton;
+  if (!falta(boton) && !(esTexto(boton) && boton.trim().length <= MAX_LINK_BOTON)) return mal("link_boton");
   const d = e.destinos;
   if (!falta(d) && !(Array.isArray(d) && d.every((x) => esTexto(x) && x.length > 0))) return mal("destinos");
   for (const campo of ["confirmacion", "importado", "en_bandeja"]) {
