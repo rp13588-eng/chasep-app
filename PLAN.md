@@ -459,6 +459,9 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
   - Lista de Trabajo aprobada por Alejandro el 12-dic ("Va así"): está en `estado/correo-trabajo.json` (fuera del repo) y se carga en D1 al publicar. Las direcciones salieron de vistas previas de Gmail: revisarlas contra correos reales al conectar.
   - Al publicar: Alejandro hace antes los pasos de `docs/correo/google-cloud.md` (proyecto, cliente OAuth y `wrangler secret put`). Luego migración 0011, Worker, app y la lista de Trabajo en D1.
 - [ ] **2. Acciones por correo:** Leer aquí (imágenes de internet bloqueadas hasta "Mostrar imágenes"; no marca leído), Abrir en Gmail, Marcar leído, Pendiente (estrella) y Archivar (con confirmación).
+  - Hecha en la rama `correo` (12-dic-2026), sin publicar. Probada con Gmail simulado (pruebas del Worker y vista previa en celular y Mac).
+  - Leer aquí: `#/correo/<id>`. El cuerpo lo sirve el Worker (`GET /correo/ver/:id`, firma de 15 min) dentro de un iframe, con su propia CSP: sin scripts, formularios ni imágenes de internet hasta "Mostrar imágenes". Adjuntos: solo nombre y tamaño ("se abren en Gmail"). Leer no lo marca leído.
+  - Marcar leído / no leído y Archivar actúan sobre la conversación; Pendiente pone la estrella al correo abierto y "Quitar de Pendientes" la quita de toda la conversación. Archivar pregunta antes y deja "Deshacer" 8 s (lo regresa al Recibidos).
 - [ ] **3. En bloque:** en Publicidad y Avisos, seleccionar varios y archivar o mandar a la papelera, con confirmación y "Deshacer". "Darme de baja" abre el correo en Gmail.
 - [ ] **4. Responder:** escribe, toca Enviar, ve a quién va, el asunto y el texto completo, y solo se envía al confirmar.
 

@@ -71,7 +71,7 @@ function entrarSoloLectura() {
 function crearVista(ruta) {
   if (ruta.nombre === "bloqueo") return vistaBloqueo({ alEntrar: entrar, alSoloLectura: entrarSoloLectura });
   if (ruta.nombre === "alta") return vistaAlta({ alEntrar: entrar });
-  if (ruta.nombre === "correo") return vistaCorreo({ soloLectura });
+  if (ruta.nombre === "correo") return vistaCorreo({ soloLectura, id: ruta.id });
   if (ruta.nombre === "historial") return vistaHistorial();
   if (ruta.nombre === "estado") return vistaEstado({ soloLectura });
   return vistaAjustes({ soloLectura });
@@ -82,6 +82,7 @@ function crearVista(ruta) {
 // (app.css); en el iPhone, uno a la vez.
 const MAC = "(min-width: 1024px)";
 const ENLISTA = new Set(["bandeja", "tarjeta", "reporte"]);
+let correoVivo = null; // la vista del Correo que se ve, para abrir y cerrar correos sin rehacerla
 let paneles = null; // { raiz, lista, detalle, bandeja, reporte: { grupo, nodo } | null }
 const scrolls = new Map(); // dónde se dejó cada lista en el iPhone ("bandeja" o "reporte:<grupo>")
 
@@ -145,8 +146,13 @@ function mostrar(ruta) {
   if (!publica && !obtener() && !soloLectura) return ir("#/bloqueo");
   document.title = `${ruta.nombre === "reporte" ? ruta.id : TITULOS[ruta.nombre]} · CHASEP Reportes`;
   if (ENLISTA.has(ruta.nombre)) mostrarPaneles(ruta);
-  else {
-    principal.replaceChildren(crearVista(ruta));
+  else if (ruta.nombre === "correo" && correoVivo?.isConnected) {
+    // Entre la lista del correo y un correo abierto la vista se conserva (sección, filtros y dónde iba la lista).
+    correoVivo.mostrarRuta(ruta.id);
+  } else {
+    const vista = crearVista(ruta);
+    correoVivo = ruta.nombre === "correo" ? vista : null;
+    principal.replaceChildren(vista);
     window.scrollTo(0, 0);
   }
   barra.hidden = publica;

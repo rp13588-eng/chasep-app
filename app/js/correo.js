@@ -1,11 +1,16 @@
-// Correo (12-dic-2026, parte 1: conectar Gmail y bandeja de solo lectura). Pestaña aparte de los reportes.
-// Cuatro secciones (Trabajo, Pendientes, Publicidad, Avisos) y filtros de 7 / 30 días y "Solo no leídos". En esta parte
-// la app solo lee: no marca leído, no archiva y no envía nada. La sección y los filtros se recuerdan mientras la app
-// esté abierta. Se recarga al volver a la app y cada 2 min mientras se ve.
+// Correo (12-dic-2026). Pestaña aparte de los reportes. Parte 1: conectar Gmail y cuatro secciones (Trabajo,
+// Pendientes, Publicidad, Avisos) con filtros de 7 / 30 días y "Solo no leídos". Parte 2: abrir un correo (#/correo/<id>)
+// sin marcarlo leído, con Abrir en Gmail, Marcar leído, Pendiente (estrella) y Archivar (pregunta antes, con Deshacer).
+// El cuerpo va en un iframe que sirve el Worker con su propia CSP: sin scripts y sin imágenes de internet hasta pedirlas.
+// La sección y los filtros se recuerdan mientras la app esté abierta. Se recarga al volver a la app y cada 2 min mientras se ve.
 import { pedir, ErrorApi, SinConexion } from "./api.js";
+import { API } from "./config.js";
+import { ir } from "./rutas.js";
 import { obtener } from "./sesion.js";
-import { textoFecha, textoErrorCarga, controlPintado } from "./logica.js";
-import { SECCIONES_CORREO, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto } from "./correo-logica.js";
+import { textoFecha, textoFechaHora, textoErrorCarga, controlPintado } from "./logica.js";
+import {
+  SECCIONES_CORREO, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo,
+} from "./correo-logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { botonCargarMas, mensajePanel } from "./lista.js";
 
@@ -13,6 +18,10 @@ const RECARGA_MS = 120000;
 const VIDA_LINK_MS = 9 * 60000; // el state de Google vale 10 min
 const ESTRELLA = ["M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"];
 const SOBRE = ["M3 6h18v12H3z", "M3 7l9 6 9-6"];
+const REGRESAR = ["M15 6l-6 6 6 6"];
+const ABRIR = ["M14 4h6v6", "M20 4l-9 9", "M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"];
+const ARCHIVAR = ["M3 5h18v4H3z", "M5 9v10h14V9", "M10 13h4"];
+const CLIP = ["M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"];
 
 // Se conservan al cambiar de pestaña (la vista se vuelve a crear).
 const filtros = { seccion: "trabajo", dias: 7, noLeidos: false };
@@ -62,7 +71,7 @@ function panelConectar({ configurado, soloLectura }) {
 }
 
 function filaCorreo(m, { seccion, ahora }) {
-  return h("div", { class: `fila fila-correo${m.no_leido ? " no-leido" : ""}`, "data-id": m.id },
+  return h("a", { class: `fila fila-correo${m.no_leido ? " no-leido" : ""}`, href: rutaCorreo(m.id), "data-id": m.id },
     h("div", { class: "fila-textos" },
       h("div", { class: "fila-arriba" },
         h("span", { class: "fila-titulo", title: m.de.correo }, m.de.nombre),
@@ -74,7 +83,16 @@ function filaCorreo(m, { seccion, ahora }) {
       m.no_leido ? h("span", { class: "punto", "aria-label": "Sin leer" }) : null));
 }
 
-export function vistaCorreo({ soloLectura = false } = {}) {
+/** Aviso abajo con un botón (Deshacer). Se quita solo a los 8 s o al tocar el botón. */
+function avisoConAccion(texto, boton, alPulsar) {
+  document.querySelector(".aviso")?.remove();
+  const el = h("div", { class: "aviso aviso-accion", role: "status" }, h("span", {}, texto),
+    h("button", { class: "aviso-boton", type: "button", onclick: () => { el.remove(); alPulsar(); } }, boton));
+  document.body.append(el);
+  setTimeout(() => el.remove(), 8000);
+}
+
+export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   let estado = null; // GET /correo/estado
   let mensajes = [];
   let siguiente = null;
@@ -84,7 +102,18 @@ export function vistaCorreo({ soloLectura = false } = {}) {
   let error = null;
   let reintentos = 0;
   let turno = 0;
+  let scrollLista = 0;
+  let listaVieja = false; // algo cambió desde el lector: al regresar, la lista se recarga
   const pintado = controlPintado();
+
+  // El correo abierto (lector).
+  let abierto = null; // id
+  let detalle = null;
+  let errorLector = null;
+  let imagenes = false;
+  let confirmandoArchivar = false;
+  let ocupado = false;
+  let turnoLector = 0;
 
   const subtitulo = h("span", { class: "subtitulo" }, " ");
   const chipsSeccion = SECCIONES_CORREO.map((s) =>
@@ -96,13 +125,15 @@ export function vistaCorreo({ soloLectura = false } = {}) {
     h("div", { class: "filtros", role: "group", "aria-label": "Sección" }, chipsSeccion),
     h("div", { class: "filtros filtros-correo", role: "group", "aria-label": "Filtros" }, chip7, chip30, chipNoLeidos));
   const contenido = h("div", { class: "correo-contenido" });
-  const vista = h("section", { class: "vista correo" },
+  const lista = h("div", { class: "correo-lista" },
     h("header", { class: "encabezado" },
       h("span", { class: "marca" }, "CHASEP REPORTES"),
       h("h1", { class: "titulo" }, "Correo"),
       subtitulo),
     controles,
     contenido);
+  const lector = h("div", { class: "correo-lector", hidden: true });
+  const vista = h("section", { class: "vista correo" }, lista, lector);
 
   async function cargar({ mas = false } = {}) {
     if (mas && (!siguiente || cargandoMas)) return;
@@ -188,19 +219,187 @@ export function vistaCorreo({ soloLectura = false } = {}) {
     contenido.replaceChildren(...dibujarContenido(new Date()));
   }
 
+  // --- Lector: un correo abierto. Leerlo no lo marca como leído; los botones sí cambian Gmail.
+
+  function actualizarEnLista(cambio) {
+    const m = mensajes.find((x) => x.hilo === detalle?.hilo);
+    if (m) Object.assign(m, cambio);
+    listaVieja = true;
+  }
+
+  async function abrir(idCorreo, { conImagenes = false } = {}) {
+    const t = ++turnoLector;
+    if (abierto !== idCorreo) {
+      if (lector.hidden) scrollLista = window.scrollY;
+      abierto = idCorreo;
+      detalle = null;
+      imagenes = false;
+      confirmandoArchivar = false;
+      lista.hidden = true;
+      lector.hidden = false;
+      window.scrollTo(0, 0);
+    }
+    errorLector = null;
+    pintarLector();
+    try {
+      const d = await pedir(`/correo/mensajes/${encodeURIComponent(idCorreo)}`);
+      if (t !== turnoLector) return;
+      detalle = d;
+      imagenes = conImagenes;
+    } catch (err) {
+      if (t !== turnoLector) return;
+      if (err instanceof ErrorApi && err.estado === 409) {
+        estado = { ...estado, conectado: false, correo: null };
+        ir("#/correo");
+        return;
+      }
+      errorLector = err;
+    }
+    pintarLector();
+  }
+
+  function cerrar() {
+    turnoLector++;
+    abierto = null;
+    detalle = null;
+    lector.hidden = true;
+    lista.hidden = false;
+    lector.replaceChildren();
+    window.scrollTo(0, scrollLista);
+    if (listaVieja) { listaVieja = false; pintar(); cargar(); }
+  }
+
+  async function cambiar(cuerpo, alTerminar) {
+    if (ocupado || !detalle) return false;
+    ocupado = true;
+    pintarLector();
+    try {
+      await pedir(`/correo/hilos/${encodeURIComponent(detalle.hilo)}`, { metodo: "PATCH", cuerpo });
+      alTerminar();
+      return true;
+    } catch (err) {
+      aviso(err instanceof SinConexion ? "Sin conexión: no se cambió nada" : err instanceof ErrorApi && err.estado === 404 ? "Ese correo ya no existe en Gmail" : "Gmail no respondió: no se cambió nada");
+      return false;
+    } finally {
+      ocupado = false;
+      pintarLector();
+    }
+  }
+
+  const alternarLeido = () => {
+    const leido = detalle.no_leido;
+    cambiar({ leido }, () => {
+      detalle.no_leido = !leido;
+      actualizarEnLista({ no_leido: !leido });
+      aviso(leido ? "Marcado como leído" : "Marcado como no leído");
+    });
+  };
+
+  const alternarPendiente = () => {
+    const poner = !detalle.estrella;
+    cambiar(poner ? { estrella: true, mensaje: detalle.id } : { estrella: false }, () => {
+      detalle.estrella = poner;
+      actualizarEnLista({ estrella: poner });
+      aviso(poner ? "Agregado a Pendientes" : "Quitado de Pendientes");
+    });
+  };
+
+  async function archivar() {
+    const hilo = detalle.hilo;
+    const ok = await cambiar({ recibidos: false }, () => {});
+    if (!ok) return;
+    if (filtros.seccion !== "pendientes") mensajes = mensajes.filter((m) => m.hilo !== hilo);
+    listaVieja = true;
+    ir("#/correo");
+    avisoConAccion("Conversación archivada", "Deshacer", async () => {
+      try {
+        await pedir(`/correo/hilos/${encodeURIComponent(hilo)}`, { metodo: "PATCH", cuerpo: { recibidos: true } });
+        aviso("Regresó al Recibidos");
+      } catch {
+        aviso("No se pudo deshacer: búscalo en Gmail, en Todos");
+      }
+      cargar();
+    });
+  }
+
+  function botonesLector() {
+    const d = detalle;
+    const sinCambios = soloLectura || ocupado;
+    const botones = h("div", { class: "correo-acciones" },
+      h("a", { class: "boton-chico", href: enlaceGmail(estado?.correo, d.hilo), target: "_blank", rel: "noopener" }, icono(ABRIR, 16), "Abrir en Gmail"),
+      h("button", { class: "boton-chico", type: "button", disabled: sinCambios, onclick: alternarLeido }, d.no_leido ? "Marcar leído" : "Marcar no leído"),
+      h("button", { class: `boton-chico${d.estrella ? " activo" : ""}`, type: "button", disabled: sinCambios, "aria-pressed": String(d.estrella), onclick: alternarPendiente },
+        icono(ESTRELLA, 16), d.estrella ? "Quitar de Pendientes" : "Pendiente"),
+      d.en_recibidos
+        ? h("button", { class: "boton-chico", type: "button", disabled: sinCambios, onclick: () => { confirmandoArchivar = true; pintarLector(); } }, icono(ARCHIVAR, 16), "Archivar")
+        : null);
+    if (!confirmandoArchivar) return botones;
+    return [botones, h("div", { class: "fila-destino confirmar", role: "group", "aria-label": "Archivar" },
+      h("p", { class: "hoja-texto" }, "¿Archivar esta conversación? Sale del Recibidos; sigue en Gmail, en Todos."),
+      h("div", { class: "hoja-botones" },
+        h("button", { class: "boton", type: "button", disabled: ocupado, onclick: archivar }, "Sí, archivar"),
+        h("button", { class: "boton boton-claro", type: "button", onclick: () => { confirmandoArchivar = false; pintarLector(); } }, "Cancelar")))];
+  }
+
+  function pintarLector() {
+    if (lector.hidden) return;
+    const regresar = h("a", { class: "regresar", href: "#/correo", "aria-label": "Regresar al correo" }, icono(REGRESAR, 18), "Correo");
+    if (!detalle) {
+      const texto = !errorLector ? "Cargando…"
+        : errorLector instanceof SinConexion ? "Sin conexión: no se pudo abrir el correo."
+          : errorLector instanceof ErrorApi && errorLector.estado === 404 ? "Ese correo ya no existe en Gmail." : "No se pudo abrir el correo.";
+      return lector.replaceChildren(regresar, mensajePanel(texto, errorLector ? { alReintentar: () => abrir(abierto) } : {}));
+    }
+    const d = detalle;
+    // El aislamiento va en la respuesta del Worker (CSP con `sandbox`, sin scripts ni formularios); con el atributo
+    // `sandbox` en el iframe, el navegador de la vista previa ni siquiera pedía la página.
+    const cuerpo = h("iframe", {
+      class: "correo-cuerpo",
+      src: `${API}${d.ver}${imagenes ? "&imagenes=1" : ""}`,
+      referrerpolicy: "no-referrer",
+      title: "Contenido del correo",
+    });
+    lector.replaceChildren(
+      regresar,
+      h("article", { class: "panel correo-detalle" },
+        h("h1", { class: "correo-titulo" }, d.asunto),
+        h("p", { class: "correo-de" }, h("strong", {}, d.de.nombre), d.de.nombre !== d.de.correo ? ` <${d.de.correo}>` : null),
+        d.para ? h("p", { class: "correo-para" }, `Para: ${d.para}`) : null,
+        d.cc ? h("p", { class: "correo-para" }, `Cc: ${d.cc}`) : null,
+        h("p", { class: "correo-para" }, textoFechaHora(d.fecha)),
+        botonesLector(),
+        d.adjuntos.length
+          ? h("ul", { class: "correo-adjuntos", "aria-label": "Adjuntos" },
+            d.adjuntos.map((a) => h("li", {}, icono(CLIP, 14), h("span", { class: "correo-adjunto-nombre" }, a.nombre), h("span", { class: "correo-adjunto-tamano" }, textoTamano(a.tamano)))),
+            h("li", { class: "correo-adjuntos-nota" }, "Los adjuntos se abren en Gmail."))
+          : null,
+        d.imagenes_remotas && !imagenes
+          ? h("div", { class: "correo-imagenes" },
+            h("span", {}, "Imágenes bloqueadas: así el remitente no sabe que lo abriste."),
+            h("button", { class: "boton-chico", type: "button", onclick: () => abrir(d.id, { conImagenes: true }) }, "Mostrar imágenes"))
+          : null),
+      cuerpo);
+  }
+
+  vista.mostrarRuta = (idCorreo) => {
+    if (idCorreo) abrir(idCorreo);
+    else if (abierto) cerrar();
+  };
+
   const seVe = () => !document.hidden && vista.isConnected;
   const reloj = setInterval(() => {
     if (!vista.isConnected) return limpiar();
-    if (seVe() && !cargandoMas) cargar();
+    if (seVe() && !cargandoMas && !abierto) cargar();
   }, RECARGA_MS);
   // Al volver de la ventana de Google (o de otra app) se revisa el estado: así aparece la bandeja recién conectada.
   function alVolver() {
     if (!vista.isConnected) return limpiar();
-    if (seVe() && !cargandoMas && obtener()) cargar();
+    if (seVe() && !cargandoMas && !abierto && obtener()) cargar();
   }
   function limpiar() {
     clearInterval(reloj);
     turno++;
+    turnoLector++;
     document.removeEventListener("visibilitychange", alVolver);
     globalThis.removeEventListener("focus", alVolver);
   }
@@ -209,6 +408,7 @@ export function vistaCorreo({ soloLectura = false } = {}) {
 
   pintar();
   cargar();
+  if (id) abrir(id);
   return vista;
 }
 

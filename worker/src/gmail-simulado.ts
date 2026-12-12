@@ -1,9 +1,9 @@
 // Google y Gmail de mentira para el Correo: solo con CORREO_SIMULADO = "1" (vista previa local y pruebas). Responde
 // como las rutas reales que usa `gmail.ts` (token, revocar, perfil, lista y metadatos de un mensaje), con correos
 // inventados cuya edad se cuenta desde ahora. Nada de aquí es de Alejandro.
-type Ficticio = { id: string; de: string; asunto: string; extracto: string; horas: number; cat: "principal" | "promo" | "avisos"; no_leido: boolean; estrella: boolean };
+type Ficticio = { recibidos?: boolean; id: string; de: string; asunto: string; extracto: string; horas: number; cat: "principal" | "promo" | "avisos"; no_leido: boolean; estrella: boolean };
 
-const FICTICIOS: Ficticio[] = [
+const ORIGINALES: Ficticio[] = [
   { id: "s01", de: '"Distribuidores Hycite" <avisos@hycite.com>', asunto: "Estado de cuenta de noviembre", extracto: "Adjuntamos el estado de cuenta del periodo. Cualquier duda, escríbanos.", horas: 2, cat: "principal", no_leido: true, estrella: false },
   { id: "s02", de: '"Oficina" <oficina@ejemplo.com>', asunto: "Depósitos de la semana", extracto: "Te paso los depósitos que llegaron hoy para que los revises &amp; confirmes.", horas: 5, cat: "principal", no_leido: true, estrella: true },
   { id: "s03", de: '"Royal Prestige" <noticias@royalprestige.com>', asunto: "Lanzamiento de la línea 2027", extracto: "Conoce los productos nuevos y las fechas de la convención.", horas: 26, cat: "promo", no_leido: false, estrella: false },
@@ -18,6 +18,36 @@ const FICTICIOS: Ficticio[] = [
   { id: "s12", de: '"Cursos en línea" <hola@cursos.ejemplo>', asunto: "Tu certificado está listo", extracto: "Felicidades por terminar el curso. Descarga tu certificado.", horas: 24 * 20, cat: "promo", no_leido: true, estrella: false },
   { id: "s13", de: "contabilidad@ejemplo.com", asunto: "Facturas pendientes", extracto: "Faltan tres facturas de noviembre para cerrar la contabilidad.", horas: 24 * 40, cat: "principal", no_leido: false, estrella: true },
 ];
+
+// Estado que cambian "leído", "pendiente" y "archivar" (por isolate). Las pruebas lo reinician.
+let FICTICIOS: Ficticio[] = ORIGINALES.map((f) => ({ ...f, recibidos: true }));
+export function reiniciarSimulado(): void {
+  FICTICIOS = ORIGINALES.map((f) => ({ ...f, recibidos: true }));
+}
+
+const b64 = (t: string) => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+/** El cuerpo de cada correo inventado: s01 con imagen de internet y un PDF adjunto; s02 solo texto; el resto, HTML sencillo. */
+function cuerpo(f: Ficticio) {
+  const cabeceras = [{ name: "From", value: f.de }, { name: "To", value: "alejandro@ejemplo.com" }, { name: "Subject", value: f.asunto }];
+  if (f.id === "s02") {
+    return { mimeType: "text/plain", headers: [...cabeceras, { name: "Content-Type", value: "text/plain; charset=UTF-8" }], body: { size: 90, data: b64(`Hola:\n\n${f.extracto.replace("&amp;", "&")}\n\nSaludos,\nOficina`) } };
+  }
+  const imagen = f.id === "s01" || f.cat === "promo" ? `<p><img src="https://imagenes.ejemplo/logo.png" alt="Logo" width="120"></p>` : "";
+  const html = `<div style="font-family:Arial;color:#222">${imagen}<h2 style="color:#0E2350">${f.asunto}</h2><p>${f.extracto}</p><p><a href="https://ejemplo.com/detalle">Ver detalle</a></p><script>alert(1)</script></div>`;
+  const alternativa = {
+    mimeType: "multipart/alternative",
+    parts: [
+      { partId: "0.0", mimeType: "text/plain", headers: [{ name: "Content-Type", value: "text/plain; charset=UTF-8" }], body: { size: 40, data: b64(f.extracto) } },
+      { partId: "0.1", mimeType: "text/html", headers: [{ name: "Content-Type", value: "text/html; charset=UTF-8" }], body: { size: html.length, data: b64(html) } },
+    ],
+  };
+  if (f.id !== "s01") return { ...alternativa, headers: cabeceras };
+  return {
+    mimeType: "multipart/mixed",
+    headers: cabeceras,
+    parts: [{ partId: "0", ...alternativa }, { partId: "1", mimeType: "application/pdf", filename: "Estado_de_cuenta.pdf", body: { size: 48213, attachmentId: "adj1" } }],
+  };
+}
 
 /** El permiso y el acceso de mentira que da el token simulado (las pruebas revisan que no queden en claro en D1). */
 const PERMISO = "permiso-simulado";
@@ -36,6 +66,7 @@ function coincide(f: Ficticio, q: string): boolean {
   const excluir = /-from:\(([^)]*)\)/.exec(q);
   if (incluir && !desde(incluir[1])) return false;
   if (excluir && desde(excluir[1])) return false;
+  if (q.includes("in:inbox") && !f.recibidos) return false;
   if (q.includes("is:starred") && !f.estrella) return false;
   if (q.includes("is:unread") && !f.no_leido) return false;
   if (q.includes("category:promotions") && f.cat !== "promo") return false;
@@ -74,6 +105,19 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
       ...(desde + max < todos.length ? { nextPageToken: String(desde + max) } : {}),
     });
   }
+  const modificar = /^\/(messages|threads)\/([^/]+)\/modify$/.exec(ruta);
+  if (modificar && init?.method === "POST") {
+    const id = modificar[1] === "threads" ? modificar[2].replace(/^h-/, "") : modificar[2];
+    const f = FICTICIOS.find((x) => x.id === id);
+    if (!f) return json({ error: "no existe" }, 404);
+    const { addLabelIds = [], removeLabelIds = [] } = JSON.parse(String(init.body ?? "{}")) as { addLabelIds?: string[]; removeLabelIds?: string[] };
+    for (const [lista, valor] of [[addLabelIds, true], [removeLabelIds, false]] as const) {
+      if (lista.includes("UNREAD")) f.no_leido = valor;
+      if (lista.includes("STARRED")) f.estrella = valor;
+      if (lista.includes("INBOX")) f.recibidos = valor;
+    }
+    return json({ id: f.id });
+  }
   const m = /^\/messages\/([^/]+)$/.exec(ruta);
   const f = m && FICTICIOS.find((x) => x.id === m[1]);
   if (!f) return json({ error: "no existe" }, 404);
@@ -84,10 +128,10 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
       ...(f.cat === "promo" ? ["CATEGORY_PROMOTIONS"] : f.cat === "avisos" ? ["CATEGORY_UPDATES"] : []),
       ...(f.no_leido ? ["UNREAD"] : []),
       ...(f.estrella ? ["STARRED"] : []),
-      "INBOX",
+      ...(f.recibidos ? ["INBOX"] : []),
     ],
     snippet: f.extracto,
     internalDate: String(Date.now() - f.horas * 3_600_000),
-    payload: { headers: [{ name: "From", value: f.de }, { name: "Subject", value: f.asunto }] },
+    payload: u.searchParams.get("format") === "full" ? cuerpo(f) : { headers: [{ name: "From", value: f.de }, { name: "Subject", value: f.asunto }] },
   });
 }

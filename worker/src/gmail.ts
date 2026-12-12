@@ -3,7 +3,8 @@
 // Con CORREO_SIMULADO = "1" (solo local y pruebas) las llamadas van a `fetchSimulado`, que imita a Google.
 import { cifrar, descifrar } from "./correo-cifrado";
 import { fetchSimulado } from "./gmail-simulado";
-import { aBase64Url, ahoraISO, sha256Hex, tokenAleatorio } from "./util";
+import { adjuntosDe, cuerpoDe, decodificar, paginaCorreo, tieneImagenesRemotas, type ParteGmail } from "./gmail-mime";
+import { aBase64Url, ahoraISO, deBase64Url, sha256Hex, tokenAleatorio } from "./util";
 
 export const PERMISO = "https://www.googleapis.com/auth/gmail.modify";
 const AUTORIZAR = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -292,4 +293,126 @@ export async function listar(
     };
   });
   return { mensajes, siguiente: lista.nextPageToken ?? null };
+}
+
+// --- Parte 2: leer un correo y cambiar sus etiquetas (leído, pendiente, Recibidos).
+
+const ID_GMAIL = /^[A-Za-z0-9-]{1,40}$/;
+export const idValido = (id: string) => ID_GMAIL.test(id);
+
+export type Detalle = Mensaje & {
+  para: string;
+  cc: string;
+  en_recibidos: boolean;
+  adjuntos: { nombre: string; tamano: number }[];
+  html: boolean;
+  imagenes_remotas: boolean;
+};
+
+type CompletoGmail = MetaGmail & { payload?: ParteGmail };
+
+async function completo(env: Cloudflare.Env, token: string, id: string): Promise<CompletoGmail> {
+  return gmailGet<CompletoGmail>(env, token, `/messages/${id}?format=full`);
+}
+
+/** El texto del cuerpo; una parte grande viene aparte, como "adjunto" del mensaje. */
+async function textoCuerpo(env: Cloudflare.Env, token: string, id: string, payload: ParteGmail | undefined) {
+  const c = payload ? cuerpoDe(payload) : null;
+  if (!c) return null;
+  let datos = c.parte.body?.data ?? "";
+  if (!datos && c.parte.body?.attachmentId) {
+    datos = (await gmailGet<{ data?: string }>(env, token, `/messages/${id}/attachments/${c.parte.body.attachmentId}`)).data ?? "";
+  }
+  return { tipo: c.tipo, contenido: decodificar(datos, c.charset) };
+}
+
+/** Un correo con sus cabeceras, adjuntos y si trae imágenes de internet. Leerlo no lo marca como leído. */
+export async function leer(env: Cloudflare.Env, id: string): Promise<Detalle> {
+  const token = await acceso(env);
+  const m = await completo(env, token, id);
+  const cab = (n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n)?.value ?? "";
+  const etiquetas = m.labelIds ?? [];
+  const cuerpo = await textoCuerpo(env, token, id, m.payload);
+  return {
+    id: m.id,
+    hilo: m.threadId,
+    de: analizarRemitente(cab("from")),
+    para: cab("to"),
+    cc: cab("cc"),
+    asunto: cab("subject") || "(sin asunto)",
+    fecha: new Date(Number(m.internalDate ?? 0)).toISOString(),
+    extracto: sinEntidades(m.snippet ?? ""),
+    no_leido: etiquetas.includes("UNREAD"),
+    estrella: etiquetas.includes("STARRED"),
+    en_recibidos: etiquetas.includes("INBOX"),
+    adjuntos: m.payload ? adjuntosDe(m.payload) : [],
+    html: cuerpo?.tipo === "html",
+    imagenes_remotas: cuerpo?.tipo === "html" && tieneImagenesRemotas(cuerpo.contenido),
+  };
+}
+
+/** La página (HTML) que muestra el cuerpo del correo en el iframe. */
+export async function paginaDe(env: Cloudflare.Env, id: string): Promise<string> {
+  const token = await acceso(env);
+  const m = await completo(env, token, id);
+  return paginaCorreo(await textoCuerpo(env, token, id, m.payload));
+}
+
+async function modificar(env: Cloudflare.Env, ruta: string, agregar: string[], quitar: string[]): Promise<void> {
+  if (!agregar.length && !quitar.length) return;
+  const token = await acceso(env);
+  let r: Response;
+  try {
+    r = await pedirGoogle(env, `${GMAIL}${ruta}/modify`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ addLabelIds: agregar, removeLabelIds: quitar }),
+    });
+  } catch {
+    throw new ErrorGmail("Gmail no respondió");
+  }
+  if (r.status === 401) throw new SinGmail("Gmail rechazó el acceso");
+  if (r.status === 404) throw new NoExiste("no existe");
+  if (!r.ok) throw new ErrorGmail(`Gmail ${r.status}`);
+}
+
+/** El correo o la conversación ya no existe (se borró en Gmail). */
+export class NoExiste extends Error {}
+
+/**
+ * Cambios de una conversación. Leído y Recibidos van a toda la conversación (como en Gmail). La estrella se pone en
+ * el correo que se ve (`mensaje`) y se quita de toda la conversación, para que salga de Pendientes.
+ */
+export async function cambiarHilo(
+  env: Cloudflare.Env,
+  hilo: string,
+  c: { leido?: boolean; estrella?: boolean; recibidos?: boolean; mensaje?: string },
+): Promise<void> {
+  const agregar: string[] = [];
+  const quitar: string[] = [];
+  if (c.leido !== undefined) (c.leido ? quitar : agregar).push("UNREAD");
+  if (c.recibidos !== undefined) (c.recibidos ? agregar : quitar).push("INBOX");
+  if (c.estrella === false) quitar.push("STARRED");
+  await modificar(env, `/threads/${hilo}`, agregar, quitar);
+  if (c.estrella === true && c.mensaje) await modificar(env, `/messages/${c.mensaje}`, ["STARRED"], []);
+}
+
+/** Firma de la dirección de la página de un correo: vale 15 min, sin pasar por la sesión (un iframe no manda encabezados). */
+const VIDA_VER_MS = 15 * 60_000;
+async function llaveVer(env: Cloudflare.Env): Promise<CryptoKey> {
+  const base = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`correo-ver|${clave(env)}`));
+  return crypto.subtle.importKey("raw", base, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+
+export async function firmaVer(env: Cloudflare.Env, id: string, ahora = Date.now()): Promise<string> {
+  const expira = ahora + VIDA_VER_MS;
+  const sello = await crypto.subtle.sign("HMAC", await llaveVer(env), new TextEncoder().encode(`${id}|${expira}`));
+  return `${expira}.${aBase64Url(new Uint8Array(sello))}`;
+}
+
+export async function firmaVerValida(env: Cloudflare.Env, id: string, firma: string): Promise<boolean> {
+  const [exp, sello] = firma.split(".");
+  const expira = Number(exp);
+  if (!Number.isFinite(expira) || expira < Date.now() || !sello || !/^[A-Za-z0-9_-]+$/.test(sello)) return false;
+  return crypto.subtle.verify("HMAC", await llaveVer(env), deBase64Url(sello), new TextEncoder().encode(`${id}|${expira}`));
 }

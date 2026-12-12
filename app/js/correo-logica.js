@@ -52,3 +52,20 @@ export function listaTrabajoDeTexto(dominios, remitentes) {
     }),
   };
 }
+
+/** "Abrir en Gmail": la conversación en la cuenta conectada (sirve aunque ya esté archivada). */
+export function enlaceGmail(correo, hilo) {
+  const cuenta = correo ? `?authuser=${encodeURIComponent(correo)}` : "";
+  return `https://mail.google.com/mail/${cuenta}#all/${encodeURIComponent(hilo)}`;
+}
+
+/** "48 KB" | "1.2 MB" */
+export function textoTamano(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** "#/correo/<id>" */
+export const rutaCorreo = (id) => `#/correo/${encodeURIComponent(id)}`;

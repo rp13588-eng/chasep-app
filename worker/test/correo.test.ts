@@ -2,7 +2,8 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cifrar, descifrar } from "../src/correo-cifrado";
 import { analizarRemitente, consultaGmail, sinEntidades } from "../src/gmail";
-import { fetchSimulado } from "../src/gmail-simulado";
+import { fetchSimulado, reiniciarSimulado } from "../src/gmail-simulado";
+import { cuerpoDe, decodificar, limpiarHtml, tieneImagenesRemotas, cspCorreo } from "../src/gmail-mime";
 import { app } from "../src/index";
 import { sesionDePrueba } from "./ayudas";
 
@@ -31,6 +32,7 @@ beforeEach(async () => {
     env.DB.prepare("UPDATE config SET valor = '{\"dominios\":[],\"remitentes\":[]}' WHERE clave = 'correo_trabajo'"),
   ]);
   auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
+  reiniciarSimulado();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -236,5 +238,108 @@ describe("bandeja del correo", () => {
       String(u).includes("/messages") ? new Response("{}", { status: 500 }) : fetchSimulado(String(u), init as RequestInit));
     await conectar(REAL);
     expect((await pedirCon(REAL, "/correo/mensajes?seccion=avisos")).status).toBe(502);
+  });
+});
+
+describe("leer un correo (parte 2)", () => {
+  it("cuerpo: prefiere el HTML que no es adjunto; decodifica su charset; limpia scripts y detecta imágenes", () => {
+    const b = (t: string) => btoa(t).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const payload = {
+      mimeType: "multipart/mixed",
+      parts: [
+        { mimeType: "text/html", filename: "adjunto.html", body: { data: b("<p>no</p>") } },
+        { mimeType: "multipart/alternative", parts: [
+          { mimeType: "text/plain", body: { data: b("texto") } },
+          { mimeType: "text/html", headers: [{ name: "Content-Type", value: 'text/html; charset="ISO-8859-1"' }], body: { data: b("<p>Se\xf1or</p>") } },
+        ] },
+      ],
+    };
+    const c = cuerpoDe(payload);
+    expect(c?.tipo).toBe("html");
+    expect(c?.charset).toBe("iso-8859-1");
+    expect(decodificar(c?.parte.body?.data as string, c?.charset as string)).toBe("<p>Señor</p>");
+    expect(limpiarHtml('<p>a</p><script>x()</script><meta http-equiv="refresh" content="0;url=https://x"><base href="https://x"><iframe src="https://x">')).toBe("<p>a</p>");
+    expect(tieneImagenesRemotas('<img src="https://x/a.png">')).toBe(true);
+    expect(tieneImagenesRemotas('<div style="background:url(//x/a.png)">')).toBe(true);
+    expect(tieneImagenesRemotas('<img src="data:image/png;base64,AA">')).toBe(false);
+    expect(cspCorreo("https://app", false)).toContain("img-src data: cid:;");
+    expect(cspCorreo("https://app", true)).toContain("img-src data: cid: https: http:");
+    expect(cspCorreo("https://app", true)).toContain("frame-ancestors https://app");
+    expect(cspCorreo("https://app", true)).not.toContain("script-src");
+  });
+
+  it("detalle con adjuntos e imágenes; la página firmada no deja correr scripts y bloquea imágenes hasta pedirlas", async () => {
+    await conectar(SIMULADO);
+    const r = await pedirCon(SIMULADO, "/correo/mensajes/s01");
+    expect(r.status).toBe(200);
+    const d = (await r.json()) as Record<string, unknown> & { ver: string };
+    expect(d).toMatchObject({
+      id: "s01", hilo: "h-s01", asunto: "Estado de cuenta de noviembre", para: "alejandro@ejemplo.com", no_leido: true,
+      en_recibidos: true, html: true, imagenes_remotas: true, adjuntos: [{ nombre: "Estado_de_cuenta.pdf", tamano: 48213 }],
+    });
+    expect(d.ver).toMatch(/^\/correo\/ver\/s01\?f=/);
+    // Leerlo no lo marca como leído.
+    expect(((await (await pedirCon(SIMULADO, "/correo/mensajes/s01")).json()) as { no_leido: boolean }).no_leido).toBe(true);
+    auth = {};
+    const pagina = await pedirCon(SIMULADO, d.ver);
+    expect(pagina.status).toBe(200);
+    const csp = pagina.headers.get("Content-Security-Policy") as string;
+    expect(csp).toContain("img-src data: cid:;");
+    expect(csp).toContain("sandbox");
+    expect(pagina.headers.get("Cache-Control")).toBe("private, no-store");
+    const html = await pagina.text();
+    expect(html).toContain("Ver detalle");
+    expect(html).toContain('<base target="_blank">');
+    expect(html).not.toContain("<script>");
+    const conImagenes = await pedirCon(SIMULADO, `${d.ver}&imagenes=1`);
+    expect(conImagenes.headers.get("Content-Security-Policy")).toContain("https: http:");
+  });
+
+  it("un correo de solo texto va escapado; firma ajena, vencida o de otro correo no sirve", async () => {
+    await conectar(SIMULADO);
+    const d = (await (await pedirCon(SIMULADO, "/correo/mensajes/s02")).json()) as { ver: string; html: boolean };
+    expect(d.html).toBe(false);
+    const html = await (await pedirCon(SIMULADO, d.ver)).text();
+    expect(html).toContain('<pre class="texto">Hola:');
+    expect(html).toContain("revises &amp; confirmes");
+    const firma = new URL(`https://x${d.ver}`).searchParams.get("f") as string;
+    expect((await pedirCon(SIMULADO, `/correo/ver/s01?f=${encodeURIComponent(firma)}`)).status).toBe(403);
+    expect((await pedirCon(SIMULADO, `/correo/ver/s02?f=${encodeURIComponent(firma.replace(/^\d+/, "1"))}`)).status).toBe(403);
+    expect((await pedirCon(SIMULADO, "/correo/ver/s02?f=basura")).status).toBe(403);
+    expect((await pedirCon(SIMULADO, "/correo/mensajes/no*valido")).status).toBe(400);
+    expect((await pedirCon(SIMULADO, "/correo/mensajes/zzz")).status).toBe(502);
+  });
+
+  it("leído, pendiente y archivar (con deshacer) cambian Gmail", async () => {
+    await conectar(SIMULADO);
+    await pedirCon(SIMULADO, "/correo/trabajo", json({ dominios: ["hycite.com"], remitentes: [{ nombre: "Oficina", correo: "oficina@ejemplo.com" }] }));
+    const patch = (hilo: string, cuerpo: unknown) =>
+      pedirCon(SIMULADO, `/correo/hilos/${hilo}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+    const ver = async (id: string) => (await (await pedirCon(SIMULADO, `/correo/mensajes/${id}`)).json()) as { no_leido: boolean; estrella: boolean; en_recibidos: boolean };
+    expect((await patch("h-s01", { leido: true })).status).toBe(200);
+    expect((await ver("s01")).no_leido).toBe(false);
+    expect((await patch("h-s01", { leido: false })).status).toBe(200);
+    expect((await ver("s01")).no_leido).toBe(true);
+    expect((await patch("h-s01", { estrella: true, mensaje: "s01" })).status).toBe(200);
+    expect((await ver("s01")).estrella).toBe(true);
+    expect((await patch("h-s01", { estrella: false })).status).toBe(200);
+    expect((await ver("s01")).estrella).toBe(false);
+    expect((await patch("h-s01", { recibidos: false })).status).toBe(200);
+    const lista = async () => ((await (await pedirCon(SIMULADO, "/correo/mensajes?seccion=trabajo")).json()) as { mensajes: { id: string }[] }).mensajes.map((m) => m.id);
+    expect(await lista()).toEqual(["s02"]);
+    expect((await patch("h-s01", { recibidos: true })).status).toBe(200);
+    expect(await lista()).toEqual(["s01", "s02"]);
+  });
+
+  it("valida el cambio y responde 404 si la conversación ya no existe", async () => {
+    await conectar(SIMULADO);
+    const patch = (hilo: string, cuerpo: unknown) =>
+      pedirCon(SIMULADO, `/correo/hilos/${hilo}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+    for (const malo of [{}, { leido: "si" }, { estrella: true }, { estrella: true, mensaje: "a b" }, { borrar: true }]) {
+      expect((await patch("h-s01", malo)).status).toBe(400);
+    }
+    expect((await patch("h-zzz", { leido: true })).status).toBe(404);
+    auth = {};
+    expect((await patch("h-s01", { leido: true })).status).toBe(401);
   });
 });

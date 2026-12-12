@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seccionDeRuta, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto } from "../../app/js/correo-logica.js";
+import { seccionDeRuta, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo } from "../../app/js/correo-logica.js";
 import { analizar } from "../../app/js/rutas.js";
 
 test("la ruta #/correo existe", () => {
@@ -40,4 +40,20 @@ test("lista de Trabajo: comas en dominios, @ al inicio, renglones vacíos y nomb
     dominios: ["hycite.com", "royalprestige.com"],
     remitentes: [{ nombre: "Pérez, Juan", correo: "jp@ejemplo.com" }, { nombre: "", correo: "otro@ejemplo.com" }],
   });
+});
+
+test("un correo abierto tiene su ruta", () => {
+  assert.equal(rutaCorreo("18c2f0a1"), "#/correo/18c2f0a1");
+  assert.deepEqual(analizar("#/correo/18c2f0a1"), { nombre: "correo", id: "18c2f0a1" });
+});
+
+test("Abrir en Gmail va a la conversación de la cuenta conectada", () => {
+  assert.equal(enlaceGmail("alejandro@ejemplo.com", "18c2f0a1"), "https://mail.google.com/mail/?authuser=alejandro%40ejemplo.com#all/18c2f0a1");
+  assert.equal(enlaceGmail(null, "18c2f0a1"), "https://mail.google.com/mail/#all/18c2f0a1");
+});
+
+test("tamaño de un adjunto", () => {
+  assert.equal(textoTamano(800), "800 B");
+  assert.equal(textoTamano(48213), "47 KB");
+  assert.equal(textoTamano(2.5 * 1024 * 1024), "2.5 MB");
 });

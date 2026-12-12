@@ -604,3 +604,26 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
 .correo-cuenta { margin: 0; font-size: 14px; color: var(--navy); overflow-wrap: anywhere; }
 .correo-subtitulo { margin: 6px 0 0; font-family: var(--fuente-titulo); font-size: 16px; font-weight: 600; color: var(--navy); }
 .correo-ajustes .pie-area { font-size: 14px; }
+
+/* Correo · parte 2: un correo abierto. El cuerpo va en un iframe del Worker (su propia CSP), alto y con su propio scroll. */
+.correo-lista, .correo-lector { display: flex; flex-direction: column; gap: 12px; }
+.correo-lista[hidden], .correo-lector[hidden] { display: none; }
+a.fila-correo { color: var(--texto); text-decoration: none; }
+a.fila-correo:active { background: var(--azul-etiqueta); }
+.correo-detalle { display: flex; flex-direction: column; gap: 6px; }
+.correo-titulo { margin: 0 0 4px; font-family: var(--fuente-titulo); font-size: 21px; font-weight: 600; line-height: 1.25; color: var(--navy); overflow-wrap: anywhere; }
+.correo-de { margin: 0; font-size: 14px; color: var(--navy); overflow-wrap: anywhere; }
+.correo-para { margin: 0; font-size: 12px; color: var(--plata); overflow-wrap: anywhere; }
+.correo-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.correo-acciones .boton-chico:disabled { opacity: 0.55; cursor: default; }
+.boton-chico.activo { background: var(--navy); color: #FFFFFF; }
+.boton-chico.activo svg { fill: currentColor; }
+.correo-adjuntos { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--navy); }
+.correo-adjuntos li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.correo-adjunto-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.correo-adjunto-tamano { flex-shrink: 0; color: var(--plata); }
+.correo-adjuntos-nota { font-size: 12px; color: var(--plata); }
+.correo-imagenes { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding: 10px 12px; border-radius: 14px; background: var(--fondo); font-size: 12px; color: var(--plata); }
+.correo-cuerpo { display: block; width: 100%; height: max(420px, calc(100vh - 160px)); border: 0; border-radius: var(--radio); background: #FFFFFF; }
+.aviso-accion { display: flex; align-items: center; gap: 14px; }
+.aviso-boton { border: 0; padding: 0; background: none; color: var(--azul-claro); font-size: 13px; font-weight: 700; }

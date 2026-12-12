@@ -10,13 +10,21 @@ import {
   configurado,
   consultaGmail,
   cuenta,
+  NoExiste,
+  cambiarHilo,
   desconectar,
+  firmaVer,
+  firmaVerValida,
+  idValido,
+  leer,
   listar,
+  paginaDe,
   tomarState,
   urlConectar,
   type ListaTrabajo,
   type Seccion,
 } from "./gmail";
+import { cspCorreo } from "./gmail-mime";
 import { ahoraISO } from "./util";
 
 type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
@@ -145,5 +153,76 @@ correo.get("/correo/mensajes", exigirSesion, async (c) => {
       return c.json({ error: "Gmail no respondió" }, 502);
     }
     throw e;
+  }
+});
+
+/** Errores de Gmail como respuesta: 409 sin cuenta, 404 si ya no existe, 502 si Gmail falla. */
+function errorGmail(c: { json: (d: unknown, s: 409 | 404 | 502) => Response }, e: unknown, que: string): Response {
+  if (e instanceof SinGmail) return c.json({ error: "Gmail no está conectado", campo: "gmail" }, 409);
+  if (e instanceof NoExiste) return c.json({ error: "Ese correo ya no existe en Gmail" }, 404);
+  if (e instanceof ErrorGmail) {
+    console.error(que, e.message);
+    return c.json({ error: "Gmail no respondió" }, 502);
+  }
+  throw e;
+}
+
+// Parte 2: leer un correo. Trae cabeceras y adjuntos, y la dirección firmada de la página con el cuerpo (iframe).
+correo.get("/correo/mensajes/:id", exigirSesion, async (c) => {
+  const id = c.req.param("id");
+  if (!idValido(id)) return c.json({ error: "Correo no válido", campo: "id" }, 400);
+  try {
+    const detalle = await leer(c.env, id);
+    return c.json({ ...detalle, ver: `/correo/ver/${id}?f=${encodeURIComponent(await firmaVer(c.env, id))}` });
+  } catch (e) {
+    return errorGmail(c, e, "correo leer");
+  }
+});
+
+// La página del cuerpo. El iframe no manda la sesión: la firma (15 min) dice que la pidió la app. Su CSP no deja
+// correr scripts ni enviar formularios, y solo con `imagenes=1` deja cargar imágenes de internet.
+correo.get("/correo/ver/:id", async (c) => {
+  const id = c.req.param("id");
+  const firma = c.req.query("f") ?? "";
+  const cabeceras = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
+  if (!idValido(id) || !(await firmaVerValida(c.env, id, firma))) {
+    return new Response("El link venció. Vuelve a abrir el correo en la app.", { status: 403, headers: { ...cabeceras, "Content-Type": "text/plain; charset=utf-8" } });
+  }
+  try {
+    const html = await paginaDe(c.env, id);
+    return new Response(html, {
+      headers: { ...cabeceras, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": cspCorreo(c.env.APP_ORIGIN, c.req.query("imagenes") === "1") },
+    });
+  } catch (e) {
+    const r = errorGmail(c, e, "correo ver");
+    return new Response("No se pudo abrir el correo.", { status: r.status, headers: { ...cabeceras, "Content-Type": "text/plain; charset=utf-8" } });
+  }
+});
+
+// Leído, pendiente (estrella) y Recibidos (archivar y deshacer) de una conversación.
+correo.patch("/correo/hilos/:hilo", exigirSesion, async (c) => {
+  const hilo = c.req.param("hilo");
+  if (!idValido(hilo)) return c.json({ error: "Conversación no válida", campo: "hilo" }, 400);
+  const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!b || typeof b !== "object") return c.json({ error: "Cuerpo no válido", campo: "cuerpo" }, 400);
+  const cambio: { leido?: boolean; estrella?: boolean; recibidos?: boolean; mensaje?: string } = {};
+  for (const k of ["leido", "estrella", "recibidos"] as const) {
+    if (b[k] === undefined) continue;
+    if (typeof b[k] !== "boolean") return c.json({ error: `${k}: sí o no`, campo: k }, 400);
+    cambio[k] = b[k] as boolean;
+  }
+  if (b.mensaje !== undefined) {
+    if (typeof b.mensaje !== "string" || !idValido(b.mensaje)) return c.json({ error: "Correo no válido", campo: "mensaje" }, 400);
+    cambio.mensaje = b.mensaje;
+  }
+  if (cambio.estrella === true && !cambio.mensaje) return c.json({ error: "Falta el correo para la estrella", campo: "mensaje" }, 400);
+  if (cambio.leido === undefined && cambio.estrella === undefined && cambio.recibidos === undefined) {
+    return c.json({ error: "Nada que cambiar", campo: "cuerpo" }, 400);
+  }
+  try {
+    await cambiarHilo(c.env, hilo, cambio);
+    return c.json({ ok: true });
+  } catch (e) {
+    return errorGmail(c, e, "correo cambiar");
   }
 });
