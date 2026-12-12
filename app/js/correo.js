@@ -1,0 +1,311 @@
+// Correo (12-dic-2026, parte 1: conectar Gmail y bandeja de solo lectura). Pestaña aparte de los reportes.
+// Cuatro secciones (Trabajo, Pendientes, Publicidad, Avisos) y filtros de 7 / 30 días y "Solo no leídos". En esta parte
+// la app solo lee: no marca leído, no archiva y no envía nada. La sección y los filtros se recuerdan mientras la app
+// esté abierta. Se recarga al volver a la app y cada 2 min mientras se ve.
+import { pedir, ErrorApi, SinConexion } from "./api.js";
+import { obtener } from "./sesion.js";
+import { textoFecha, textoErrorCarga, controlPintado } from "./logica.js";
+import { SECCIONES_CORREO, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto } from "./correo-logica.js";
+import { h, icono, aviso } from "./ui.js";
+import { botonCargarMas, mensajePanel } from "./lista.js";
+
+const RECARGA_MS = 120000;
+const VIDA_LINK_MS = 9 * 60000; // el state de Google vale 10 min
+const ESTRELLA = ["M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"];
+const SOBRE = ["M3 6h18v12H3z", "M3 7l9 6 9-6"];
+
+// Se conservan al cambiar de pestaña (la vista se vuelve a crear).
+const filtros = { seccion: "trabajo", dias: 7, noLeidos: false };
+
+/** Pide el link de "Conectar Gmail" y lo pone en `enlace` (un <a>): así el toque abre Google sin bloqueo de ventanas. */
+function prepararConexion(enlace, nota) {
+  let pedido = 0;
+  async function renovar() {
+    enlace.removeAttribute("href");
+    enlace.setAttribute("aria-disabled", "true");
+    try {
+      const { url } = await pedir("/correo/conectar", { metodo: "POST" });
+      enlace.href = url;
+      enlace.removeAttribute("aria-disabled");
+      pedido = Date.now();
+    } catch (err) {
+      nota.textContent = err instanceof SinConexion ? "Sin conexión: no se puede conectar ahora." : "No se pudo preparar la conexión con Google.";
+    }
+  }
+  enlace.addEventListener("click", (e) => {
+    if (!enlace.href || Date.now() - pedido > VIDA_LINK_MS) {
+      e.preventDefault();
+      renovar();
+      aviso("Preparando la conexión, vuelve a tocar");
+      return;
+    }
+    // El link es de un solo uso: el siguiente toque pide uno nuevo.
+    setTimeout(renovar, 1000);
+  });
+  renovar();
+}
+
+function panelConectar({ configurado, soloLectura }) {
+  if (!configurado) {
+    return h("div", { class: "panel panel-mensaje" },
+      h("p", { class: "texto-suave" }, "Falta configurar Google en el Worker. Cuando termines los pasos de Google Cloud, aquí aparece «Conectar Gmail»."));
+  }
+  if (soloLectura) return mensajePanel("Sin conexión: conecta Gmail cuando vuelva la red.");
+  const nota = h("p", { class: "ayuda-pie" },
+    "Google te pedirá permiso. Después de darlo, cierra esa ventana y vuelve aquí. La app solo envía, archiva o borra cuando tú lo confirmas.");
+  const enlace = h("a", { class: "boton boton-icono boton-enlace", target: "_blank", rel: "noopener" }, icono(SOBRE, 20), "Conectar Gmail");
+  prepararConexion(enlace, nota);
+  return h("div", { class: "panel panel-mensaje panel-conectar" },
+    h("p", { class: "hoja-texto" }, "Conecta tu Gmail para ver aquí tu correo de trabajo, pendientes, publicidad y avisos."),
+    enlace,
+    nota);
+}
+
+function filaCorreo(m, { seccion, ahora }) {
+  return h("div", { class: `fila fila-correo${m.no_leido ? " no-leido" : ""}`, "data-id": m.id },
+    h("div", { class: "fila-textos" },
+      h("div", { class: "fila-arriba" },
+        h("span", { class: "fila-titulo", title: m.de.correo }, m.de.nombre),
+        m.estrella && seccion !== "pendientes" ? h("span", { class: "correo-estrella", "aria-label": "Pendiente" }, icono(ESTRELLA, 14)) : null),
+      h("span", { class: "correo-asunto" }, m.asunto),
+      m.extracto ? h("span", { class: "fila-sub" }, m.extracto) : null),
+    h("div", { class: "fila-lado" },
+      h("span", { class: "fila-hora" }, textoFecha(m.fecha, ahora)),
+      m.no_leido ? h("span", { class: "punto", "aria-label": "Sin leer" }) : null));
+}
+
+export function vistaCorreo({ soloLectura = false } = {}) {
+  let estado = null; // GET /correo/estado
+  let mensajes = [];
+  let siguiente = null;
+  let sinLista = false;
+  let cargando = true;
+  let cargandoMas = false;
+  let error = null;
+  let reintentos = 0;
+  let turno = 0;
+  const pintado = controlPintado();
+
+  const subtitulo = h("span", { class: "subtitulo" }, " ");
+  const chipsSeccion = SECCIONES_CORREO.map((s) =>
+    h("button", { class: "chip", type: "button", onclick: () => elegir({ seccion: s.id }) }, s.etiqueta));
+  const chip7 = h("button", { class: "chip", type: "button", onclick: () => elegir({ dias: 7 }) }, "7 días");
+  const chip30 = h("button", { class: "chip", type: "button", onclick: () => elegir({ dias: 30 }) }, "30 días");
+  const chipNoLeidos = h("button", { class: "chip", type: "button", onclick: () => elegir({ noLeidos: !filtros.noLeidos }) }, "Solo no leídos");
+  const controles = h("div", { class: "correo-controles" },
+    h("div", { class: "filtros", role: "group", "aria-label": "Sección" }, chipsSeccion),
+    h("div", { class: "filtros filtros-correo", role: "group", "aria-label": "Filtros" }, chip7, chip30, chipNoLeidos));
+  const contenido = h("div", { class: "correo-contenido" });
+  const vista = h("section", { class: "vista correo" },
+    h("header", { class: "encabezado" },
+      h("span", { class: "marca" }, "CHASEP REPORTES"),
+      h("h1", { class: "titulo" }, "Correo"),
+      subtitulo),
+    controles,
+    contenido);
+
+  async function cargar({ mas = false } = {}) {
+    if (mas && (!siguiente || cargandoMas)) return;
+    const t = ++turno;
+    cargandoMas = mas;
+    if (mas) { pintado.alEmpezarMas(); pintar(); }
+    try {
+      if (!estado?.conectado || !mas) {
+        const e = await pedir("/correo/estado");
+        if (t !== turno) return;
+        estado = e;
+      }
+      if (estado.conectado) {
+        const r = await pedir(rutaMensajes({ ...filtros, pagina: mas ? siguiente : null }));
+        if (t !== turno) return;
+        mensajes = mas ? mensajes.concat(r.mensajes) : r.mensajes;
+        siguiente = r.siguiente;
+        sinLista = Boolean(r.sin_lista);
+      }
+      error = null;
+      reintentos = 0;
+    } catch (err) {
+      if (t !== turno) return;
+      // 409: Google ya no acepta el permiso (se quitó en la cuenta): la app vuelve a ofrecer "Conectar Gmail".
+      if (err instanceof ErrorApi && err.estado === 409) estado = { ...estado, conectado: false, correo: null };
+      else error = err;
+    }
+    cargando = false;
+    cargandoMas = false;
+    if (pintado.alTerminar(JSON.stringify([estado, filtros, mensajes, siguiente, sinLista, error?.name, reintentos]))) pintar();
+  }
+
+  function elegir(cambio) {
+    const antes = JSON.stringify(filtros);
+    Object.assign(filtros, cambio);
+    if (JSON.stringify(filtros) === antes) return;
+    mensajes = [];
+    siguiente = null;
+    cargando = true;
+    pintado.invalidar();
+    pintar();
+    cargar();
+  }
+
+  function reintentar() {
+    reintentos++;
+    cargando = true;
+    error = null;
+    pintado.invalidar();
+    pintar();
+    cargar();
+  }
+
+  function dibujarContenido(ahora) {
+    if (!estado && error) {
+      return [mensajePanel(textoErrorCarga("el correo", error instanceof SinConexion, reintentos, false), { alReintentar: reintentar })];
+    }
+    if (!estado) return [mensajePanel("Cargando…")];
+    if (!estado.conectado) return [panelConectar({ configurado: estado.configurado, soloLectura })];
+    if (!mensajes.length && cargando) return [mensajePanel("Cargando…")];
+    if (!mensajes.length && error) {
+      return [mensajePanel(textoErrorCarga("el correo", error instanceof SinConexion, reintentos, false), { alReintentar: reintentar })];
+    }
+    if (!mensajes.length) return [mensajePanel(textoVacioCorreo(filtros.seccion, { ...filtros, sinLista }))];
+    const partes = [];
+    if (error) partes.push(h("p", { class: "nota" }, error instanceof SinConexion ? "Sin conexión: se ve lo último que se cargó." : "No se pudo actualizar el correo."));
+    if (filtros.seccion === "pendientes") partes.push(h("p", { class: "nota" }, "Pendientes: los de estrella, de cualquier fecha."));
+    partes.push(h("div", { class: "lista lista-correo" }, mensajes.map((m) => filaCorreo(m, { seccion: filtros.seccion, ahora }))));
+    if (siguiente) partes.push(botonCargarMas({ cargando: cargandoMas, alPulsar: () => cargar({ mas: true }) }));
+    return partes;
+  }
+
+  function pintar() {
+    const conectado = Boolean(estado?.conectado);
+    subtitulo.textContent = conectado ? estado.correo : " ";
+    controles.hidden = !conectado;
+    chipsSeccion.forEach((b, i) => b.setAttribute("aria-pressed", String(SECCIONES_CORREO[i].id === filtros.seccion)));
+    chip7.setAttribute("aria-pressed", String(filtros.dias === 7));
+    chip30.setAttribute("aria-pressed", String(filtros.dias === 30));
+    // Pendientes no tiene límite de días: los botones de días se apagan ahí.
+    chip7.disabled = chip30.disabled = filtros.seccion === "pendientes";
+    chipNoLeidos.setAttribute("aria-pressed", String(filtros.noLeidos));
+    contenido.replaceChildren(...dibujarContenido(new Date()));
+  }
+
+  const seVe = () => !document.hidden && vista.isConnected;
+  const reloj = setInterval(() => {
+    if (!vista.isConnected) return limpiar();
+    if (seVe() && !cargandoMas) cargar();
+  }, RECARGA_MS);
+  // Al volver de la ventana de Google (o de otra app) se revisa el estado: así aparece la bandeja recién conectada.
+  function alVolver() {
+    if (!vista.isConnected) return limpiar();
+    if (seVe() && !cargandoMas && obtener()) cargar();
+  }
+  function limpiar() {
+    clearInterval(reloj);
+    turno++;
+    document.removeEventListener("visibilitychange", alVolver);
+    globalThis.removeEventListener("focus", alVolver);
+  }
+  document.addEventListener("visibilitychange", alVolver);
+  globalThis.addEventListener("focus", alVolver);
+
+  pintar();
+  cargar();
+  return vista;
+}
+
+/**
+ * Ajustes › Correo: con qué cuenta está conectado, "Desconectar Gmail" (pregunta antes) y la lista de Trabajo
+ * (dominios y remitentes). Se carga y se guarda aparte del resto de Ajustes.
+ */
+export function panelCorreo({ soloLectura = false } = {}) {
+  let estado = null;
+  let lista = null;
+  let error = null;
+  let guardando = false;
+  let preguntando = false;
+
+  const cuerpo = h("div", { class: "correo-ajustes" }, h("p", { class: "texto-suave" }, "Cargando…"));
+  const panel = h("section", { class: "panel panel-correo", "aria-label": "Correo" },
+    h("h2", { class: "seccion-titulo" }, "Correo"),
+    cuerpo);
+
+  async function cargar() {
+    try {
+      [estado, lista] = await Promise.all([pedir("/correo/estado"), pedir("/correo/trabajo")]);
+      error = null;
+    } catch (err) {
+      error = err;
+    }
+    pintar();
+  }
+
+  async function desconectar() {
+    try {
+      await pedir("/correo/desconectar", { metodo: "POST" });
+      aviso("Gmail desconectado");
+    } catch {
+      aviso("No se pudo desconectar Gmail");
+    }
+    preguntando = false;
+    cargar();
+  }
+
+  function filaCuenta() {
+    if (!estado.configurado) return h("p", { class: "ayuda-pie" }, "Falta configurar Google en el Worker (pasos de Google Cloud).");
+    if (!estado.conectado) return h("p", { class: "ayuda-pie" }, "Gmail no está conectado. Conéctalo desde la pestaña Correo.");
+    const texto = h("p", { class: "correo-cuenta" }, "Conectado: ", h("strong", {}, estado.correo));
+    if (preguntando) {
+      return h("div", { class: "correo-cuenta-fila" }, texto,
+        h("div", { class: "fila-destino confirmar", role: "group", "aria-label": "Desconectar Gmail" },
+          h("p", { class: "hoja-texto" }, "¿Desconectar Gmail? La app dejará de leer tu correo hasta que lo vuelvas a conectar."),
+          h("div", { class: "hoja-botones" },
+            h("button", { class: "boton", type: "button", onclick: desconectar }, "Sí, desconectar"),
+            h("button", { class: "boton boton-claro", type: "button", onclick: () => { preguntando = false; pintar(); } }, "Cancelar"))));
+    }
+    return h("div", { class: "correo-cuenta-fila" }, texto,
+      h("button", { class: "boton boton-claro boton-chico", type: "button", disabled: soloLectura, onclick: () => { preguntando = true; pintar(); } }, "Desconectar Gmail"));
+  }
+
+  function pintar() {
+    if (error) {
+      cuerpo.replaceChildren(h("p", { class: "texto-suave" }, error instanceof SinConexion ? "Sin conexión: no se pudo cargar el correo." : "No se pudo cargar el correo."),
+        h("button", { class: "boton boton-claro boton-chico", type: "button", onclick: cargar }, "Reintentar"));
+      return;
+    }
+    const dominios = h("textarea", { class: "pie-area", rows: 3, disabled: soloLectura, "aria-label": "Dominios de Trabajo", spellcheck: "false", autocapitalize: "off" });
+    dominios.value = textoDominios(lista);
+    const remitentes = h("textarea", { class: "pie-area", rows: 6, disabled: soloLectura, "aria-label": "Remitentes de Trabajo", spellcheck: "false", autocapitalize: "off" });
+    remitentes.value = textoRemitentes(lista);
+    const msg = h("p", { class: "mensaje-error", hidden: true });
+    const guardar = h("button", { class: "boton", type: "button", disabled: soloLectura }, "Guardar lista de Trabajo");
+    guardar.onclick = async () => {
+      if (guardando) return;
+      guardando = true;
+      guardar.disabled = true;
+      guardar.textContent = "Guardando…";
+      msg.hidden = true;
+      try {
+        lista = await pedir("/correo/trabajo", { metodo: "PUT", cuerpo: listaTrabajoDeTexto(dominios.value, remitentes.value) });
+        aviso("Lista de Trabajo guardada");
+        guardando = false;
+        pintar();
+      } catch (err) {
+        guardando = false;
+        guardar.disabled = false;
+        guardar.textContent = "Guardar lista de Trabajo";
+        msg.textContent = err instanceof ErrorApi && err.cuerpo?.error ? err.cuerpo.error : "No se pudo guardar. Revisa la conexión.";
+        msg.hidden = false;
+      }
+    };
+    cuerpo.replaceChildren(
+      filaCuenta(),
+      h("h3", { class: "correo-subtitulo" }, "Trabajo"),
+      h("p", { class: "ayuda-pie" }, "Lo que llega de estos dominios y remitentes sale en la sección Trabajo (y no en Publicidad ni en Avisos)."),
+      h("label", { class: "campo" }, "Dominios (uno por renglón)", dominios),
+      h("label", { class: "campo" }, "Remitentes (uno por renglón: Nombre <correo> o solo el correo)", remitentes),
+      msg,
+      guardar);
+  }
+
+  cargar();
+  return panel;
+}

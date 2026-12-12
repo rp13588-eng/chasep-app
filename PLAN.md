@@ -453,6 +453,15 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
 4. **"Leer aquí" no marca como leído:** solo el botón "Marcar leído".
 5. **Trabajo:** la lista de remitentes y dominios la aprueba Alejandro y llega aparte.
 
+**Partes** (cada una se publica por separado y con su OK):
+- [ ] **1. Conectar Gmail y bandeja de solo lectura** (rama `correo`, sin publicar). Pestaña "Correo" entre Bandeja e Historial: "Conectar Gmail", cuatro secciones (Trabajo, Pendientes, Publicidad, Avisos) y filtros 7 / 30 días y "Solo no leídos". Ajustes › Correo: cuenta conectada, "Desconectar Gmail" (pregunta antes) y la lista de Trabajo. Migración `0011_correo.sql`. Probado con Gmail simulado (pruebas del Worker y vista previa en celular y Mac).
+  - Secciones (búsquedas de Gmail, `consultaGmail` en `worker/src/gmail.ts`): Trabajo = remitentes y dominios de la lista, en Recibidos; Pendientes = con estrella, en cualquier carpeta y sin límite de días (es la lista de por hacer; decisión mía); Publicidad = Promociones; Avisos = Notificaciones y Redes sociales. Lo de Trabajo no sale en Publicidad ni en Avisos. Lo que no cae en ninguna (correo personal en Principal) no se ve en la app.
+  - Lista de Trabajo aprobada por Alejandro el 12-dic ("Va así"): está en `estado/correo-trabajo.json` (fuera del repo) y se carga en D1 al publicar. Las direcciones salieron de vistas previas de Gmail: revisarlas contra correos reales al conectar.
+  - Al publicar: Alejandro hace antes los pasos de `docs/correo/google-cloud.md` (proyecto, cliente OAuth y `wrangler secret put`). Luego migración 0011, Worker, app y la lista de Trabajo en D1.
+- [ ] **2. Acciones por correo:** Leer aquí (imágenes de internet bloqueadas hasta "Mostrar imágenes"; no marca leído), Abrir en Gmail, Marcar leído, Pendiente (estrella) y Archivar (con confirmación).
+- [ ] **3. En bloque:** en Publicidad y Avisos, seleccionar varios y archivar o mandar a la papelera, con confirmación y "Deshacer". "Darme de baja" abre el correo en Gmail.
+- [ ] **4. Responder:** escribe, toca Enviar, ve a quién va, el asunto y el texto completo, y solo se envía al confirmar.
+
 ## Terminado cuando
 
 Del encargo:

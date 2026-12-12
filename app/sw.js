@@ -36,6 +36,8 @@ const ARCHIVOS_SHELL = [
   "js/logica.js",
   "js/reenviar.js",
   "js/reporte.js",
+  "js/correo.js",
+  "js/correo-logica.js",
   "js/rutas.js",
   "js/sesion.js",
   "js/ui.js",

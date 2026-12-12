@@ -60,6 +60,14 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 - `POST /portal/abrir` (sesión) y `GET /ingest/portal` (token de ingesta): la orden de "abrir el portal". La app la deja al tocar "Entrar al portal" y el watcher la lee cada 5 s para poner Chrome al frente en el portal de la Mac mini. Es solo una hora: no lleva dirección ni comando.
 - `GET /estado`: una fila por tipo con su última tarjeta, la corrida esperada, la próxima y el semáforo (Fase 4).
 - `PUT /horarios`: el horario esperado de cada tipo (`{ tipos: [{ tipo, vigilar, cada, dias, horas, tolerancia?, excepto? }] }`); un tipo que no venga queda sin horario. `tolerancia`: minutos que se espera antes de dar la falta (30 si no viene; CHASEP interno y HyCite, 120). `excepto`: en un horario por semana, días del mes en que no corre (CHASEP interno: `[1]`). Un horario que cambia (o al que se le enciende "Vigilar") cuenta desde ese momento: su corrida anterior queda en gris y no avisa. Entre dos horas del mismo tipo debe caber su tolerancia más una hora.
+- Correo (Gmail API, desde el 12-dic-2026; ver `PLAN.md`, sección "Correo", y `docs/correo/google-cloud.md`). Todas con sesión menos la vuelta de Google:
+  - `GET /correo/estado`: `{ configurado, conectado, correo, conectado_en }`.
+  - `POST /correo/conectar`: el link a la pantalla de permiso de Google (`gmail.modify`, PKCE, state de un solo uso que vence en 10 min).
+  - `GET /correo/oauth/callback`: la vuelta de Google; guarda el permiso cifrado (AES-GCM con el secreto `CORREO_CLAVE`) en `correo_cuenta` y muestra una página simple.
+  - `POST /correo/desconectar`: lo revoca en Google y lo borra.
+  - `GET` y `PUT /correo/trabajo`: dominios y remitentes de la sección Trabajo (`config.correo_trabajo`). La lista real no va al repo.
+  - `GET /correo/mensajes?seccion=trabajo|pendientes|publicidad|avisos&dias=7|30&no_leidos=1&pagina=…`: hasta 20 por página, uno por conversación. 409 si Gmail no está conectado (o Google ya no acepta el permiso).
+  - Secretos: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `CORREO_CLAVE`. En local, `wrangler dev --var CORREO_SIMULADO:1` (o `preview_start worker-correo`) simula a Google con correos inventados (`worker/src/gmail-simulado.ts`).
 - Cron `*/10 * * * *`: cada disparo revisa los reportes que no llegaron ("⚠️ No llegó <reporte>", una vez por corrida) y recuerda la tarjeta del portal si sigue pendiente (a los 60 min y a las 3 h); el del minuto 0 corre además el resumen de las 6:00 (sale en la primera hora después del silencio).
 - Fase 2: `POST /subscribe`, `GET` y `POST /q/:token` (página de Vanessa).
 

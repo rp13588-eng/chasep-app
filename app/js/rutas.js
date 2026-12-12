@@ -1,5 +1,5 @@
-// Rutas por hash: #/bandeja (por defecto), #/tarjeta/<id>, #/reporte/<grupo>, #/historial, #/estado, #/ajustes, #/bloqueo y #/alta.
-const SIMPLES = new Set(["bandeja", "historial", "estado", "ajustes", "bloqueo", "alta"]);
+// Rutas por hash: #/bandeja (por defecto), #/tarjeta/<id>, #/reporte/<grupo>, #/correo, #/historial, #/estado, #/ajustes, #/bloqueo y #/alta.
+const SIMPLES = new Set(["bandeja", "correo", "historial", "estado", "ajustes", "bloqueo", "alta"]);
 
 /** "#/tarjeta/abc" -> { nombre: "tarjeta", id: "abc" }. Lo desconocido cae en la bandeja. */
 export function analizar(hash) {

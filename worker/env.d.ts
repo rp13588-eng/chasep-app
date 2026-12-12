@@ -8,6 +8,13 @@ declare namespace Cloudflare {
     VAPID_PUBLICA: string;
     /** `sub` del JWT VAPID: una URL https de contacto. */
     VAPID_SUJETO: string;
+    /** Correo (Gmail API): cliente OAuth de Google. Secretos que pone Alejandro con `wrangler secret put`. */
+    GOOGLE_CLIENT_ID?: string;
+    GOOGLE_CLIENT_SECRET?: string;
+    /** 32 bytes en base64: llave AES-GCM con la que se cifra el permiso de Gmail en D1. */
+    CORREO_CLAVE?: string;
+    /** "1" solo en local (`wrangler dev --var CORREO_SIMULADO:1`) o en pruebas: Google y Gmail simulados. */
+    CORREO_SIMULADO?: string;
     TEST_MIGRATIONS: import("@cloudflare/vitest-pool-workers").D1Migration[];
   }
 }

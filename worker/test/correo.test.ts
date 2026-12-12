@@ -1,0 +1,240 @@
+import { env } from "cloudflare:workers";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cifrar, descifrar } from "../src/correo-cifrado";
+import { analizarRemitente, consultaGmail, sinEntidades } from "../src/gmail";
+import { fetchSimulado } from "../src/gmail-simulado";
+import { app } from "../src/index";
+import { sesionDePrueba } from "./ayudas";
+
+const CLAVE = btoa(String.fromCharCode(...new Uint8Array(32).fill(3)));
+const REAL = { ...env, GOOGLE_CLIENT_ID: "cliente-de-prueba", GOOGLE_CLIENT_SECRET: "secreto-de-prueba", CORREO_CLAVE: CLAVE };
+const SIMULADO = { ...env, CORREO_SIMULADO: "1" };
+
+let auth: Record<string, string>;
+const pedirCon = (e: Cloudflare.Env, ruta: string, init: RequestInit = {}) =>
+  Promise.resolve(app.request(`https://worker.prueba${ruta}`, { ...init, headers: { ...auth, ...(init.headers ?? {}) } }, e));
+const json = (cuerpo: unknown): RequestInit => ({ method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+
+/** Conecta la cuenta: pide el link, toma su state y vuelve como lo haría Google con el código. */
+async function conectar(e: Cloudflare.Env, codigo = "simulado"): Promise<Response> {
+  const r = await pedirCon(e, "/correo/conectar", { method: "POST" });
+  expect(r.status).toBe(200);
+  const url = new URL(((await r.json()) as { url: string }).url);
+  const state = url.searchParams.get("state") as string;
+  return pedirCon(e, `/correo/oauth/callback?state=${encodeURIComponent(state)}&code=${codigo}`);
+}
+
+beforeEach(async () => {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM correo_cuenta"),
+    env.DB.prepare("DELETE FROM correo_oauth"),
+    env.DB.prepare("UPDATE config SET valor = '{\"dominios\":[],\"remitentes\":[]}' WHERE clave = 'correo_trabajo'"),
+  ]);
+  auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("búsqueda de cada sección", () => {
+  const lista = { dominios: ["hycite.com"], remitentes: [{ nombre: "Oficina", correo: "oficina@ejemplo.com" }] };
+  it("Trabajo usa la lista en el Recibidos; Publicidad y Avisos la excluyen; Pendientes no tiene límite de días", () => {
+    expect(consultaGmail("trabajo", { dias: 7, noLeidos: false }, lista)).toBe("in:inbox from:(hycite.com OR oficina@ejemplo.com) newer_than:7d");
+    expect(consultaGmail("publicidad", { dias: 30, noLeidos: true }, lista)).toBe(
+      "in:inbox category:promotions -from:(hycite.com OR oficina@ejemplo.com) newer_than:30d is:unread",
+    );
+    expect(consultaGmail("avisos", { dias: 7, noLeidos: false }, lista)).toBe(
+      "in:inbox {category:updates category:social} -from:(hycite.com OR oficina@ejemplo.com) newer_than:7d",
+    );
+    expect(consultaGmail("pendientes", { dias: 7, noLeidos: false }, lista)).toBe("is:starred -in:trash");
+  });
+  it("sin lista: Trabajo no busca nada y las demás no excluyen", () => {
+    const vacia = { dominios: [], remitentes: [] };
+    expect(consultaGmail("trabajo", { dias: 7, noLeidos: false }, vacia)).toBeNull();
+    expect(consultaGmail("publicidad", { dias: 7, noLeidos: false }, vacia)).toBe("in:inbox category:promotions newer_than:7d");
+  });
+  it("remitente y extracto", () => {
+    expect(analizarRemitente('"Oficina CHASEP" <Oficina@Ejemplo.com>')).toEqual({ nombre: "Oficina CHASEP", correo: "oficina@ejemplo.com" });
+    expect(analizarRemitente("solo@ejemplo.com")).toEqual({ nombre: "solo@ejemplo.com", correo: "solo@ejemplo.com" });
+    expect(sinEntidades("Revisa &amp; confirma, it&#39;s &quot;hoy&quot; &#x2014; ya&nbsp;")).toBe('Revisa & confirma, it\'s "hoy" — ya ');
+  });
+});
+
+describe("cifrado del permiso", () => {
+  it("descifra lo suyo y rechaza otra llave u otro uso", async () => {
+    const v = await cifrar(CLAVE, "correo-refresh", "permiso-secreto");
+    expect(v.startsWith("v1.")).toBe(true);
+    expect(v).not.toContain("permiso-secreto");
+    expect(await descifrar(CLAVE, "correo-refresh", v)).toBe("permiso-secreto");
+    await expect(descifrar(CLAVE, "correo-acceso", v)).rejects.toThrow();
+    await expect(descifrar(btoa(String.fromCharCode(...new Uint8Array(32).fill(9))), "correo-refresh", v)).rejects.toThrow();
+  });
+});
+
+describe("conectar Gmail", () => {
+  it("sin sesión no hay nada; sin secretos de Google, conectar da 503", async () => {
+    auth = {};
+    expect((await pedirCon(REAL, "/correo/estado")).status).toBe(401);
+    expect((await pedirCon(REAL, "/correo/mensajes")).status).toBe(401);
+    auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
+    const e = await pedirCon(env, "/correo/estado");
+    expect(await e.json()).toEqual({ configurado: false, conectado: false, correo: null, conectado_en: null });
+    expect((await pedirCon(env, "/correo/conectar", { method: "POST" })).status).toBe(503);
+  });
+
+  it("el link pide solo gmail.modify, permiso duradero y PKCE, y vuelve al Worker", async () => {
+    const r = await pedirCon(REAL, "/correo/conectar", { method: "POST" });
+    const url = new URL(((await r.json()) as { url: string }).url);
+    expect(url.origin + url.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
+    expect(url.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/gmail.modify");
+    expect(url.searchParams.get("access_type")).toBe("offline");
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(url.searchParams.get("redirect_uri")).toBe("https://worker.prueba/correo/oauth/callback");
+    expect(url.searchParams.get("client_id")).toBe("cliente-de-prueba");
+  });
+
+  it("la vuelta de Google guarda el permiso cifrado; el state no se puede usar dos veces", async () => {
+    const llamadas: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (u, init) => {
+      llamadas.push(String(u));
+      return fetchSimulado(String(u), init as RequestInit);
+    });
+    const r = await pedirCon(REAL, "/correo/conectar", { method: "POST" });
+    const state = new URL(((await r.json()) as { url: string }).url).searchParams.get("state") as string;
+    const vuelta = await pedirCon(REAL, `/correo/oauth/callback?state=${encodeURIComponent(state)}&code=simulado`);
+    expect(vuelta.status).toBe(200);
+    expect(vuelta.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+    expect(await vuelta.text()).toContain("Gmail conectado");
+    expect(llamadas).toEqual(["https://oauth2.googleapis.com/token", "https://gmail.googleapis.com/gmail/v1/users/me/profile"]);
+    const fila = await env.DB.prepare("SELECT * FROM correo_cuenta").first<Record<string, string>>();
+    expect(fila?.correo).toBe("alejandro@ejemplo.com");
+    expect(JSON.stringify(fila)).not.toContain("permiso-simulado");
+    expect(JSON.stringify(fila)).not.toContain("acceso-simulado");
+    const otraVez = await pedirCon(REAL, `/correo/oauth/callback?state=${encodeURIComponent(state)}&code=simulado`);
+    expect(otraVez.status).toBe(400);
+    expect(await otraVez.text()).toContain("ya venció o ya se usó");
+    const e = (await (await pedirCon(REAL, "/correo/estado")).json()) as { conectado: boolean; correo: string };
+    expect(e).toMatchObject({ conectado: true, correo: "alejandro@ejemplo.com" });
+  });
+
+  it("si no dio el permiso, o el código es malo, no se guarda nada", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (u, init) => fetchSimulado(String(u), init as RequestInit));
+    const r = await pedirCon(REAL, "/correo/conectar", { method: "POST" });
+    const state = new URL(((await r.json()) as { url: string }).url).searchParams.get("state") as string;
+    const negado = await pedirCon(REAL, `/correo/oauth/callback?state=${encodeURIComponent(state)}&error=access_denied`);
+    expect(negado.status).toBe(400);
+    expect((await conectar(REAL, "codigo-malo")).status).toBe(400);
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM correo_cuenta").first("n")).toBe(0);
+  });
+
+  it("un state vencido no sirve", async () => {
+    const r = await pedirCon(SIMULADO, "/correo/conectar", { method: "POST" });
+    const state = new URL(((await r.json()) as { url: string }).url).searchParams.get("state") as string;
+    await env.DB.prepare("UPDATE correo_oauth SET expira = '2000-01-01T00:00:00.000Z'").run();
+    expect((await pedirCon(SIMULADO, `/correo/oauth/callback?state=${encodeURIComponent(state)}&code=simulado`)).status).toBe(400);
+  });
+
+  it("desconectar revoca en Google y borra la cuenta", async () => {
+    const llamadas: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (u, init) => {
+      llamadas.push(String(u));
+      return fetchSimulado(String(u), init as RequestInit);
+    });
+    await conectar(REAL);
+    expect((await pedirCon(REAL, "/correo/desconectar", { method: "POST" })).status).toBe(200);
+    expect(llamadas.at(-1)).toBe("https://oauth2.googleapis.com/revoke");
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM correo_cuenta").first("n")).toBe(0);
+  });
+});
+
+describe("lista de Trabajo", () => {
+  it("guarda normalizado, sin repetidos, y rechaza lo que no es dominio o correo", async () => {
+    const r = await pedirCon(env, "/correo/trabajo", json({
+      dominios: ["@Hycite.com", "hycite.com", "royalprestige.com"],
+      remitentes: [{ nombre: " Oficina ", correo: "Oficina@Ejemplo.com" }, { correo: "oficina@ejemplo.com" }, { correo: "otro@ejemplo.com" }],
+    }));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({
+      dominios: ["hycite.com", "royalprestige.com"],
+      remitentes: [{ nombre: "Oficina", correo: "oficina@ejemplo.com" }, { nombre: "otro@ejemplo.com", correo: "otro@ejemplo.com" }],
+    });
+    expect(await (await pedirCon(env, "/correo/trabajo")).json()).toMatchObject({ dominios: ["hycite.com", "royalprestige.com"] });
+    for (const malo of [
+      { dominios: ["hycite"], remitentes: [] },
+      { dominios: ["a.com) OR (x"], remitentes: [] },
+      { dominios: [], remitentes: [{ correo: "no es correo" }] },
+      { dominios: [] },
+    ]) {
+      expect((await pedirCon(env, "/correo/trabajo", json(malo))).status).toBe(400);
+    }
+  });
+});
+
+describe("bandeja del correo", () => {
+  beforeEach(async () => {
+    await pedirCon(SIMULADO, "/correo/trabajo", json({ dominios: ["hycite.com"], remitentes: [{ nombre: "Oficina", correo: "oficina@ejemplo.com" }] }));
+  });
+  const lista = async (q: string) => {
+    const r = await pedirCon(SIMULADO, `/correo/mensajes?${q}`);
+    expect(r.status).toBe(200);
+    return (await r.json()) as { mensajes: { id: string; asunto: string; extracto: string; no_leido: boolean; estrella: boolean; de: { correo: string } }[]; siguiente: string | null };
+  };
+
+  it("sin Gmail conectado responde 409", async () => {
+    expect((await pedirCon(SIMULADO, "/correo/mensajes?seccion=avisos")).status).toBe(409);
+  });
+
+  it("cada sección trae lo suyo, con los filtros de días y no leídos", async () => {
+    await conectar(SIMULADO);
+    const trabajo = await lista("seccion=trabajo&dias=7");
+    expect(trabajo.mensajes.map((m) => m.id)).toEqual(["s01", "s02"]);
+    expect(trabajo.mensajes[1].extracto).toContain("revises & confirmes");
+    expect((await lista("seccion=trabajo&dias=30")).mensajes.map((m) => m.id)).toEqual(["s01", "s02", "s10"]);
+    expect((await lista("seccion=publicidad&dias=7")).mensajes.map((m) => m.id)).toEqual(["s05", "s03", "s08"]);
+    expect((await lista("seccion=publicidad&dias=7&no_leidos=1")).mensajes.map((m) => m.id)).toEqual(["s05"]);
+    expect((await lista("seccion=avisos&dias=7")).mensajes.map((m) => m.id)).toEqual(["s06", "s09", "s07"]);
+    const pendientes = await lista("seccion=pendientes&dias=7");
+    expect(pendientes.mensajes.map((m) => m.id)).toEqual(["s02", "s10", "s13"]);
+    expect(pendientes.mensajes.every((m) => m.estrella)).toBe(true);
+  });
+
+  it("Trabajo sin lista no le pregunta a Gmail", async () => {
+    await conectar(SIMULADO);
+    await pedirCon(SIMULADO, "/correo/trabajo", json({ dominios: [], remitentes: [] }));
+    expect(await lista("seccion=trabajo")).toEqual({ mensajes: [], siguiente: null, sin_lista: true });
+  });
+
+  it("valida sección, días y página", async () => {
+    for (const q of ["seccion=spam", "dias=15", "pagina=a%20b"]) {
+      expect((await pedirCon(SIMULADO, `/correo/mensajes?${q}`)).status).toBe(400);
+    }
+  });
+
+  it("renueva el acceso vencido; si Google ya no acepta el permiso, desconecta", async () => {
+    let refrescos = 0;
+    let negar = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (u, init) => {
+      const url = String(u);
+      if (url.endsWith("/token") && String((init as RequestInit).body).includes("grant_type=refresh_token")) {
+        refrescos++;
+        if (negar) return new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+      }
+      return fetchSimulado(url, init as RequestInit);
+    });
+    await conectar(REAL);
+    await env.DB.prepare("UPDATE correo_cuenta SET acceso_expira = '2000-01-01T00:00:00.000Z'").run();
+    expect((await pedirCon(REAL, "/correo/mensajes?seccion=avisos")).status).toBe(200);
+    expect(refrescos).toBe(1);
+    expect((await pedirCon(REAL, "/correo/mensajes?seccion=avisos")).status).toBe(200);
+    expect(refrescos).toBe(1);
+    negar = true;
+    await env.DB.prepare("UPDATE correo_cuenta SET acceso_expira = '2000-01-01T00:00:00.000Z'").run();
+    expect((await pedirCon(REAL, "/correo/mensajes?seccion=avisos")).status).toBe(409);
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM correo_cuenta").first("n")).toBe(0);
+  });
+
+  it("si Gmail falla responde 502", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (u, init) =>
+      String(u).includes("/messages") ? new Response("{}", { status: 500 }) : fetchSimulado(String(u), init as RequestInit));
+    await conectar(REAL);
+    expect((await pedirCon(REAL, "/correo/mensajes?seccion=avisos")).status).toBe(502);
+  });
+});

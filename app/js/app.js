@@ -10,12 +10,14 @@ import { vistaDetalle } from "./detalle.js";
 import { vistaReporte } from "./reporte.js";
 import { rutaReporte } from "./lista.js";
 import { vistaHistorial } from "./historial.js";
+import { vistaCorreo } from "./correo.js";
 import { vistaEstado } from "./estado.js";
 import { vistaAjustes } from "./ajustes.js";
 import { reintentarMarcas, vigilarMarcasPendientes } from "./reenviar.js";
 
 const PESTANAS = [
   { ruta: "bandeja", etiqueta: "Bandeja", trazos: ["M3 13l3-8h12l3 8", "M3 13v6h18v-6h-5l-2 3h-4l-2-3z"] },
+  { ruta: "correo", etiqueta: "Correo", trazos: ["M3 6h18v12H3z", "M3 7l9 6 9-6"] },
   { ruta: "historial", etiqueta: "Historial", trazos: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2"] },
   { ruta: "estado", etiqueta: "Estado", trazos: ["M3 12h4l3-8 4 16 3-8h4"] },
   { ruta: "ajustes", etiqueta: "Ajustes", trazos: ["M4 7h9M17 7h3M4 17h3M11 17h9", "M15 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z", "M9 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"] },
@@ -25,6 +27,7 @@ const TITULOS = {
   bandeja: "Bandeja",
   tarjeta: "Tarjeta",
   reporte: "Reporte",
+  correo: "Correo",
   historial: "Historial",
   estado: "Estado",
   ajustes: "Ajustes",
@@ -68,6 +71,7 @@ function entrarSoloLectura() {
 function crearVista(ruta) {
   if (ruta.nombre === "bloqueo") return vistaBloqueo({ alEntrar: entrar, alSoloLectura: entrarSoloLectura });
   if (ruta.nombre === "alta") return vistaAlta({ alEntrar: entrar });
+  if (ruta.nombre === "correo") return vistaCorreo({ soloLectura });
   if (ruta.nombre === "historial") return vistaHistorial();
   if (ruta.nombre === "estado") return vistaEstado({ soloLectura });
   return vistaAjustes({ soloLectura });

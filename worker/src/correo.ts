@@ -1,0 +1,149 @@
+// Rutas del Correo (12-dic-2026, parte 1: conectar Gmail y bandeja de solo lectura). Todas con sesión, menos la vuelta
+// de Google (`/correo/oauth/callback`), que llega como navegación del navegador y se valida con el state de un solo uso.
+import { Hono } from "hono";
+import { exigirSesion } from "./auth";
+import {
+  ErrorGmail,
+  SECCIONES,
+  SinGmail,
+  completarConexion,
+  configurado,
+  consultaGmail,
+  cuenta,
+  desconectar,
+  listar,
+  tomarState,
+  urlConectar,
+  type ListaTrabajo,
+  type Seccion,
+} from "./gmail";
+import { ahoraISO } from "./util";
+
+type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
+
+const CLAVE_TRABAJO = "correo_trabajo";
+const MAX_DOMINIOS = 50;
+const MAX_REMITENTES = 200;
+const DOMINIO = /^(?=.{3,253}$)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+const CORREO = /^[a-z0-9._%+-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+const PAGINA = /^[A-Za-z0-9_-]{1,200}$/;
+
+export const correo = new Hono<Ambiente>();
+
+const redireccion = (url: string) => `${new URL(url).origin}/correo/oauth/callback`;
+
+correo.get("/correo/estado", exigirSesion, async (c) => {
+  const cta = await cuenta(c.env);
+  return c.json({ configurado: configurado(c.env), conectado: Boolean(cta), correo: cta?.correo ?? null, conectado_en: cta?.conectado ?? null });
+});
+
+// El link a la pantalla de permiso de Google. La app lo pide al pintar "Conectar Gmail" y lo pone en un <a>, así el
+// toque abre Google sin que Safari lo bloquee como ventana emergente. Vale 10 min y un solo uso.
+correo.post("/correo/conectar", exigirSesion, async (c) => {
+  if (!configurado(c.env)) return c.json({ error: "Falta configurar Google en el Worker", campo: "google" }, 503);
+  return c.json({ url: await urlConectar(c.env, redireccion(c.req.url)) });
+});
+
+/** Página simple de la vuelta de Google: dice qué pasó y lleva de regreso a la app. */
+function pagina(c: { env: Cloudflare.Env }, ok: boolean, texto: string) {
+  const esc = (s: string) => s.replace(/[&<>"]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[x] as string);
+  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Correo · CHASEP Reportes</title><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6f9;color:#0b2545;font:16px/1.5 -apple-system,system-ui,sans-serif}
+main{max-width:22rem;margin:1.5rem;padding:1.75rem;background:#fff;border:1px solid #d5dbe3;border-radius:16px;text-align:center}
+h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:0 0 1.25rem;color:#44546a}
+a{display:inline-block;padding:.7rem 1.2rem;border-radius:10px;background:#0b3d91;color:#fff;text-decoration:none;font-weight:600}
+</style></head><body><main><h1>${ok ? "Gmail conectado" : "No se pudo conectar Gmail"}</h1><p>${esc(texto)}</p>
+<a href="${esc(c.env.APP_ORIGIN)}/#/correo">Volver a la app</a></main></body></html>`;
+  return new Response(html, {
+    status: ok ? 200 : 400,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
+correo.get("/correo/oauth/callback", async (c) => {
+  const state = c.req.query("state") ?? "";
+  const verificador = state ? await tomarState(c.env, state) : null;
+  if (!verificador) return pagina(c, false, "El link para conectar ya venció o ya se usó. Vuelve a tocar «Conectar Gmail» en la app.");
+  if (c.req.query("error")) return pagina(c, false, "No diste el permiso en Google. Puedes intentarlo de nuevo desde la app.");
+  const codigo = c.req.query("code") ?? "";
+  if (!codigo) return pagina(c, false, "Google no mandó el código. Vuelve a intentarlo desde la app.");
+  try {
+    const cta = await completarConexion(c.env, codigo, verificador, redireccion(c.req.url));
+    return pagina(c, true, `La app ya puede leer ${cta}. Cierra esta ventana y vuelve a la app.`);
+  } catch (e) {
+    console.error("correo conectar", e instanceof Error ? e.message : e);
+    return pagina(c, false, "Google no aceptó la conexión. Vuelve a intentarlo desde la app.");
+  }
+});
+
+correo.post("/correo/desconectar", exigirSesion, async (c) => {
+  await desconectar(c.env);
+  return c.json({ ok: true });
+});
+
+async function leerTrabajo(env: Cloudflare.Env): Promise<ListaTrabajo> {
+  const f = await env.DB.prepare("SELECT valor FROM config WHERE clave = ?").bind(CLAVE_TRABAJO).first<{ valor: string }>();
+  try {
+    const v = JSON.parse(f?.valor ?? "{}") as Partial<ListaTrabajo>;
+    return { dominios: v.dominios ?? [], remitentes: v.remitentes ?? [] };
+  } catch {
+    return { dominios: [], remitentes: [] };
+  }
+}
+
+correo.get("/correo/trabajo", exigirSesion, async (c) => c.json(await leerTrabajo(c.env)));
+
+correo.put("/correo/trabajo", exigirSesion, async (c) => {
+  const cuerpo = (await c.req.json().catch(() => null)) as { dominios?: unknown; remitentes?: unknown } | null;
+  const error = (campo: string, texto: string) => c.json({ error: texto, campo }, 400);
+  if (!cuerpo || !Array.isArray(cuerpo.dominios) || !Array.isArray(cuerpo.remitentes)) return error("cuerpo", "Faltan dominios o remitentes");
+  if (cuerpo.dominios.length > MAX_DOMINIOS) return error("dominios", `Hasta ${MAX_DOMINIOS} dominios`);
+  if (cuerpo.remitentes.length > MAX_REMITENTES) return error("remitentes", `Hasta ${MAX_REMITENTES} remitentes`);
+  const dominios: string[] = [];
+  for (const d of cuerpo.dominios) {
+    const v = typeof d === "string" ? d.trim().toLowerCase().replace(/^@/, "") : "";
+    if (!DOMINIO.test(v)) return error("dominios", `Dominio no válido: ${String(d).slice(0, 60)}`);
+    if (!dominios.includes(v)) dominios.push(v);
+  }
+  const remitentes: { nombre: string; correo: string }[] = [];
+  for (const r of cuerpo.remitentes) {
+    const o = (r ?? {}) as { nombre?: unknown; correo?: unknown };
+    const correoR = typeof o.correo === "string" ? o.correo.trim().toLowerCase() : "";
+    if (!CORREO.test(correoR)) return error("remitentes", `Correo no válido: ${String(o.correo ?? "").slice(0, 60)}`);
+    const nombre = typeof o.nombre === "string" ? o.nombre.trim().slice(0, 80) : "";
+    if (!remitentes.some((x) => x.correo === correoR)) remitentes.push({ nombre: nombre || correoR, correo: correoR });
+  }
+  const valor: ListaTrabajo = { dominios, remitentes };
+  await c.env.DB
+    .prepare("INSERT INTO config (clave, valor, actualizado) VALUES (?1, ?2, ?3) ON CONFLICT (clave) DO UPDATE SET valor = ?2, actualizado = ?3")
+    .bind(CLAVE_TRABAJO, JSON.stringify(valor), ahoraISO())
+    .run();
+  return c.json(valor);
+});
+
+correo.get("/correo/mensajes", exigirSesion, async (c) => {
+  const seccion = c.req.query("seccion") ?? "trabajo";
+  if (!SECCIONES.includes(seccion as Seccion)) return c.json({ error: "Sección desconocida", campo: "seccion" }, 400);
+  const dias = Number(c.req.query("dias") ?? 7);
+  if (dias !== 7 && dias !== 30) return c.json({ error: "Días: 7 o 30", campo: "dias" }, 400);
+  const pagina = c.req.query("pagina") ?? null;
+  if (pagina !== null && !PAGINA.test(pagina)) return c.json({ error: "Página no válida", campo: "pagina" }, 400);
+  const q = consultaGmail(seccion as Seccion, { dias, noLeidos: c.req.query("no_leidos") === "1" }, await leerTrabajo(c.env));
+  if (q === null) return c.json({ mensajes: [], siguiente: null, sin_lista: true });
+  try {
+    return c.json(await listar(c.env, q, pagina));
+  } catch (e) {
+    if (e instanceof SinGmail) return c.json({ error: "Gmail no está conectado", campo: "gmail" }, 409);
+    if (e instanceof ErrorGmail) {
+      console.error("correo listar", e.message);
+      return c.json({ error: "Gmail no respondió" }, 502);
+    }
+    throw e;
+  }
+});

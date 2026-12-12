@@ -1,0 +1,295 @@
+// Cliente de Google para el Correo (12-dic-2026): conexión OAuth, permiso cifrado y lectura de Gmail.
+// Permiso único `gmail.modify` (leer, etiquetas, archivar, papelera y enviar; no borra para siempre).
+// Con CORREO_SIMULADO = "1" (solo local y pruebas) las llamadas van a `fetchSimulado`, que imita a Google.
+import { cifrar, descifrar } from "./correo-cifrado";
+import { fetchSimulado } from "./gmail-simulado";
+import { aBase64Url, ahoraISO, sha256Hex, tokenAleatorio } from "./util";
+
+export const PERMISO = "https://www.googleapis.com/auth/gmail.modify";
+const AUTORIZAR = "https://accounts.google.com/o/oauth2/v2/auth";
+const TOKEN = "https://oauth2.googleapis.com/token";
+const REVOCAR = "https://oauth2.googleapis.com/revoke";
+const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
+const MIN_STATE = 10;
+const PARA_REFRESH = "correo-refresh";
+const PARA_ACCESO = "correo-acceso";
+
+export type Seccion = "trabajo" | "pendientes" | "publicidad" | "avisos";
+export const SECCIONES: readonly Seccion[] = ["trabajo", "pendientes", "publicidad", "avisos"];
+
+export type ListaTrabajo = { dominios: string[]; remitentes: { nombre: string; correo: string }[] };
+
+export type Mensaje = {
+  id: string;
+  hilo: string;
+  de: { nombre: string; correo: string };
+  asunto: string;
+  fecha: string;
+  extracto: string;
+  no_leido: boolean;
+  estrella: boolean;
+};
+
+/** Gmail no respondió como se esperaba (red, 5xx, cuota). */
+export class ErrorGmail extends Error {}
+/** No hay cuenta conectada, o Google ya no acepta el permiso guardado (se quitó la cuenta). */
+export class SinGmail extends Error {}
+
+const simulado = (env: Cloudflare.Env) => env.CORREO_SIMULADO === "1";
+const pedirGoogle = (env: Cloudflare.Env, url: string, init?: RequestInit) =>
+  simulado(env) ? fetchSimulado(url, init) : fetch(url, init);
+
+/** Google listo para conectar: cliente OAuth y llave de cifrado (o el modo simulado). */
+export function configurado(env: Cloudflare.Env): boolean {
+  return simulado(env) || Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.CORREO_CLAVE);
+}
+
+/** En modo simulado, una llave fija de pruebas; en producción, el secreto. */
+function clave(env: Cloudflare.Env): string {
+  if (env.CORREO_CLAVE) return env.CORREO_CLAVE;
+  if (simulado(env)) return btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+  throw new Error("Falta CORREO_CLAVE");
+}
+
+const clienteId = (env: Cloudflare.Env) => env.GOOGLE_CLIENT_ID ?? "cliente-simulado";
+const clienteSecreto = (env: Cloudflare.Env) => env.GOOGLE_CLIENT_SECRET ?? "secreto-simulado";
+
+/** Arma el link a la pantalla de permiso de Google y guarda su state (un solo uso, 10 min) con su PKCE. */
+export async function urlConectar(env: Cloudflare.Env, redireccion: string): Promise<string> {
+  const state = tokenAleatorio();
+  const verificador = tokenAleatorio(48);
+  const reto = aBase64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verificador))));
+  const ahora = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM correo_oauth WHERE expira <= ?").bind(new Date(ahora).toISOString()),
+    env.DB.prepare("INSERT INTO correo_oauth (state_hash, verificador, expira) VALUES (?, ?, ?)")
+      .bind(await sha256Hex(state), verificador, new Date(ahora + MIN_STATE * 60_000).toISOString()),
+  ]);
+  const p = new URLSearchParams({
+    client_id: clienteId(env),
+    redirect_uri: redireccion,
+    response_type: "code",
+    scope: PERMISO,
+    access_type: "offline",
+    prompt: "consent",
+    state,
+    code_challenge: reto,
+    code_challenge_method: "S256",
+  });
+  return `${AUTORIZAR}?${p}`;
+}
+
+/** Saca (y borra) el state; null si no existe o ya venció. */
+export async function tomarState(env: Cloudflare.Env, state: string): Promise<string | null> {
+  const hash = await sha256Hex(state);
+  const fila = await env.DB
+    .prepare("DELETE FROM correo_oauth WHERE state_hash = ? RETURNING verificador, expira")
+    .bind(hash)
+    .first<{ verificador: string; expira: string }>();
+  if (!fila || fila.expira <= ahoraISO()) return null;
+  return fila.verificador;
+}
+
+type RespuestaToken = { access_token?: string; expires_in?: number; refresh_token?: string; scope?: string; error?: string };
+
+async function pedirToken(env: Cloudflare.Env, campos: Record<string, string>): Promise<{ estado: number; datos: RespuestaToken }> {
+  let r: Response;
+  try {
+    r = await pedirGoogle(env, TOKEN, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: clienteId(env), client_secret: clienteSecreto(env), ...campos }),
+    });
+  } catch {
+    throw new ErrorGmail("Google no respondió");
+  }
+  const datos = (await r.json().catch(() => ({}))) as RespuestaToken;
+  return { estado: r.status, datos };
+}
+
+/** Cambia el código de Google por el permiso, lee a qué cuenta pertenece y lo guarda cifrado. Devuelve el correo. */
+export async function completarConexion(env: Cloudflare.Env, codigo: string, verificador: string, redireccion: string): Promise<string> {
+  const { estado, datos } = await pedirToken(env, {
+    code: codigo,
+    code_verifier: verificador,
+    redirect_uri: redireccion,
+    grant_type: "authorization_code",
+  });
+  if (estado !== 200 || !datos.access_token) throw new ErrorGmail(`token ${estado} ${datos.error ?? ""}`.trim());
+  if (!datos.refresh_token) throw new ErrorGmail("Google no dio permiso duradero");
+  if (!(datos.scope ?? "").split(" ").includes(PERMISO)) throw new ErrorGmail("Falta el permiso de Gmail");
+  const perfil = await gmailGet<{ emailAddress?: string }>(env, datos.access_token, "/profile");
+  const correo = perfil.emailAddress ?? "";
+  if (!correo) throw new ErrorGmail("Gmail no dijo la cuenta");
+  const k = clave(env);
+  const ahora = Date.now();
+  await env.DB
+    .prepare(
+      `INSERT INTO correo_cuenta (id, correo, refresh_cifrado, acceso_cifrado, acceso_expira, conectado) VALUES (1, ?1, ?2, ?3, ?4, ?5)
+       ON CONFLICT (id) DO UPDATE SET correo = ?1, refresh_cifrado = ?2, acceso_cifrado = ?3, acceso_expira = ?4, conectado = ?5`,
+    )
+    .bind(
+      correo,
+      await cifrar(k, PARA_REFRESH, datos.refresh_token),
+      await cifrar(k, PARA_ACCESO, datos.access_token),
+      new Date(ahora + (datos.expires_in ?? 3600) * 1000).toISOString(),
+      new Date(ahora).toISOString(),
+    )
+    .run();
+  return correo;
+}
+
+export async function cuenta(env: Cloudflare.Env): Promise<{ correo: string; conectado: string } | null> {
+  return env.DB.prepare("SELECT correo, conectado FROM correo_cuenta WHERE id = 1").first<{ correo: string; conectado: string }>();
+}
+
+/** Acceso vigente para llamar a Gmail: el guardado si le queda más de 1 min; si no, uno nuevo con el permiso. */
+async function acceso(env: Cloudflare.Env): Promise<string> {
+  const fila = await env.DB
+    .prepare("SELECT refresh_cifrado, acceso_cifrado, acceso_expira FROM correo_cuenta WHERE id = 1")
+    .first<{ refresh_cifrado: string; acceso_cifrado: string | null; acceso_expira: string | null }>();
+  if (!fila) throw new SinGmail("sin cuenta");
+  const k = clave(env);
+  if (fila.acceso_cifrado && fila.acceso_expira && Date.parse(fila.acceso_expira) - Date.now() > 60_000) {
+    return descifrar(k, PARA_ACCESO, fila.acceso_cifrado);
+  }
+  const refresh = await descifrar(k, PARA_REFRESH, fila.refresh_cifrado);
+  const { estado, datos } = await pedirToken(env, { refresh_token: refresh, grant_type: "refresh_token" });
+  if (estado === 400 && datos.error === "invalid_grant") {
+    // Alejandro quitó el permiso en su cuenta de Google (o venció): la cuenta se desconecta y la app pide conectar de nuevo.
+    await env.DB.prepare("DELETE FROM correo_cuenta WHERE id = 1").run();
+    throw new SinGmail("permiso retirado");
+  }
+  if (estado !== 200 || !datos.access_token) throw new ErrorGmail(`refresh ${estado}`);
+  await env.DB
+    .prepare("UPDATE correo_cuenta SET acceso_cifrado = ?, acceso_expira = ? WHERE id = 1")
+    .bind(await cifrar(k, PARA_ACCESO, datos.access_token), new Date(Date.now() + (datos.expires_in ?? 3600) * 1000).toISOString())
+    .run();
+  return datos.access_token;
+}
+
+/** Quita el permiso en Google (si responde) y borra la cuenta de D1. */
+export async function desconectar(env: Cloudflare.Env): Promise<void> {
+  const fila = await env.DB.prepare("SELECT refresh_cifrado FROM correo_cuenta WHERE id = 1").first<{ refresh_cifrado: string }>();
+  if (fila) {
+    try {
+      const refresh = await descifrar(clave(env), PARA_REFRESH, fila.refresh_cifrado);
+      await pedirGoogle(env, REVOCAR, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token: refresh }),
+      });
+    } catch {
+      // Si Google no responde, la cuenta se borra igual: sin el permiso guardado, la app ya no puede leer nada.
+    }
+  }
+  await env.DB.prepare("DELETE FROM correo_cuenta WHERE id = 1").run();
+}
+
+async function gmailGet<T>(env: Cloudflare.Env, token: string, ruta: string): Promise<T> {
+  let r: Response;
+  try {
+    r = await pedirGoogle(env, GMAIL + ruta, { headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    throw new ErrorGmail("Gmail no respondió");
+  }
+  if (r.status === 401) throw new SinGmail("Gmail rechazó el acceso");
+  if (!r.ok) throw new ErrorGmail(`Gmail ${r.status}`);
+  return (await r.json()) as T;
+}
+
+/** Términos `from:` de la lista de Trabajo, o null si está vacía. */
+function deTrabajo(t: ListaTrabajo): string | null {
+  const todos = [...t.dominios, ...t.remitentes.map((r) => r.correo)];
+  return todos.length ? `from:(${todos.join(" OR ")})` : null;
+}
+
+/**
+ * La búsqueda de Gmail de cada sección. Trabajo: la lista de remitentes y dominios, en el Recibidos. Pendientes: los
+ * de estrella, estén donde estén y sin límite de días (es la lista de por hacer). Publicidad: Promociones. Avisos:
+ * Notificaciones y Redes sociales. Lo de Trabajo no sale en Publicidad ni en Avisos. null: Trabajo sin lista.
+ */
+export function consultaGmail(seccion: Seccion, op: { dias: number; noLeidos: boolean }, trabajo: ListaTrabajo): string | null {
+  const t = deTrabajo(trabajo);
+  const partes: string[] = [];
+  if (seccion === "trabajo") {
+    if (!t) return null;
+    partes.push("in:inbox", t);
+  } else if (seccion === "pendientes") {
+    partes.push("is:starred", "-in:trash");
+  } else {
+    partes.push("in:inbox", seccion === "publicidad" ? "category:promotions" : "{category:updates category:social}");
+    if (t) partes.push(`-${t}`);
+  }
+  if (seccion !== "pendientes") partes.push(`newer_than:${op.dias}d`);
+  if (op.noLeidos) partes.push("is:unread");
+  return partes.join(" ");
+}
+
+const ENTIDADES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+/** El extracto de Gmail viene con entidades HTML (&#39;, &amp;). */
+export function sinEntidades(s: string): string {
+  return s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (todo, e: string) => {
+    if (e[0] === "#") {
+      const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : todo;
+    }
+    return ENTIDADES[e.toLowerCase()] ?? todo;
+  });
+}
+
+/** `"Nombre" <a@b.com>` → { nombre, correo }. Sin nombre, el nombre es el correo. */
+export function analizarRemitente(de: string): { nombre: string; correo: string } {
+  const m = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/.exec(de);
+  if (m) {
+    const correo = m[2].trim().toLowerCase();
+    return { nombre: m[1].trim() || correo, correo };
+  }
+  const correo = de.trim().toLowerCase();
+  return { nombre: correo, correo };
+}
+
+type MetaGmail = {
+  id: string;
+  threadId: string;
+  labelIds?: string[];
+  snippet?: string;
+  internalDate?: string;
+  payload?: { headers?: { name: string; value: string }[] };
+};
+
+/** Una página de una sección: hasta 20 correos (uno por conversación), del más nuevo al más viejo. */
+export async function listar(
+  env: Cloudflare.Env,
+  q: string,
+  pagina: string | null,
+): Promise<{ mensajes: Mensaje[]; siguiente: string | null }> {
+  const token = await acceso(env);
+  const p = new URLSearchParams({ q, maxResults: "20" });
+  if (pagina) p.set("pageToken", pagina);
+  const lista = await gmailGet<{ messages?: { id: string; threadId: string }[]; nextPageToken?: string }>(env, token, `/messages?${p}`);
+  const vistos = new Set<string>();
+  const ids = (lista.messages ?? []).filter((m) => !vistos.has(m.threadId) && vistos.add(m.threadId));
+  const meta = new URLSearchParams([
+    ["format", "metadata"],
+    ["metadataHeaders", "From"],
+    ["metadataHeaders", "Subject"],
+    ["fields", "id,threadId,labelIds,snippet,internalDate,payload/headers"],
+  ]);
+  const detalles = await Promise.all(ids.map((m) => gmailGet<MetaGmail>(env, token, `/messages/${m.id}?${meta}`)));
+  const mensajes = detalles.map((d): Mensaje => {
+    const cab = (n: string) => d.payload?.headers?.find((x) => x.name.toLowerCase() === n)?.value ?? "";
+    const etiquetas = d.labelIds ?? [];
+    return {
+      id: d.id,
+      hilo: d.threadId,
+      de: analizarRemitente(cab("from")),
+      asunto: cab("subject") || "(sin asunto)",
+      fecha: new Date(Number(d.internalDate ?? 0)).toISOString(),
+      extracto: sinEntidades(d.snippet ?? ""),
+      no_leido: etiquetas.includes("UNREAD"),
+      estrella: etiquetas.includes("STARRED"),
+    };
+  });
+  return { mensajes, siguiente: lista.nextPageToken ?? null };
+}
