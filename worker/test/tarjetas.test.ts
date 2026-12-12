@@ -227,3 +227,50 @@ describe("resumen de un aviso sin kpi", () => {
     expect(cards.map((c) => [c.tipo, c.resumen]).sort()).toEqual([["avisos", null], ["budget", null]]);
   });
 });
+
+describe("grupos de la bandeja: varios tipos y GET /bandeja/resumen", () => {
+  type FilaResumen = { tipo: string; n: number; nuevos: number; por_reenviar: number; ultima: { id: string; titulo: string; fecha: string } };
+  const resumenTipos = async (): Promise<FilaResumen[]> => {
+    const r = await get("/bandeja/resumen");
+    expect(r.status).toBe(200);
+    return ((await r.json()) as { tipos: FilaResumen[] }).tipos;
+  };
+
+  it("tipo acepta varios separados por coma y rechaza lo que no es un id de tipo", async () => {
+    const m = marca("grupo");
+    for (const tipo of ["smartick", "budget", "otros"]) {
+      expect((await ingestar({ id: `${tipo}-${m}`, tipo, titulo: `${tipo} ${m}`, destinos: ["Grupo Prueba"] })).status).toBe(201);
+    }
+    const ids = async (qs: string) => (await lista(`q=${m}&${qs}`)).cards.map((c) => c.id).sort();
+    expect(await ids("tipo=smartick,budget")).toEqual([`budget-${m}`, `smartick-${m}`]);
+    expect(await ids("tipo=smartick")).toEqual([`smartick-${m}`]);
+    expect(await ids("tipo=kof")).toEqual([]);
+    for (const malo of ["tipo=Smartick", "tipo=a%20b", "tipo=smartick,", `tipo=${Array.from({ length: 21 }, (_, i) => `t${i}`).join(",")}`]) {
+      const r = await get(`/cards?${malo}`);
+      expect(r.status, malo).toBe(400);
+      expect(await r.json(), malo).toMatchObject({ campo: "tipo" });
+    }
+  });
+
+  it("GET /bandeja/resumen cuenta por tipo lo que está en la bandeja y trae la última tarjeta", async () => {
+    expect((await pedir("/bandeja/resumen")).status).toBe(401);
+    const antes = (await resumenTipos()).find((f) => f.tipo === "smartick") ?? { n: 0, nuevos: 0, por_reenviar: 0 };
+    const m = marca("res");
+    await ingestar({ id: `smartick-${m}-a`, tipo: "smartick", titulo: `Vieja ${m}`, fecha: "2030-01-01T10:00:00Z", destinos: ["Grupo Prueba"] });
+    await ingestar({ id: `smartick-${m}-b`, tipo: "smartick", titulo: `Nueva ${m}`, fecha: "2030-01-02T10:00:00Z", destinos: ["Grupo Prueba"] });
+    // Fuera de la bandeja: no cuenta.
+    await ingestar({ id: `smartick-${m}-c`, tipo: "smartick", titulo: `Solo historial ${m}`, fecha: "2030-01-03T10:00:00Z", en_bandeja: false, destinos: ["Grupo Prueba"] });
+    const f = (await resumenTipos()).find((x) => x.tipo === "smartick")!;
+    expect(f.n - antes.n).toBe(2);
+    expect(f.nuevos - antes.nuevos).toBe(2);
+    expect(f.por_reenviar - antes.por_reenviar).toBe(2);
+    expect(f.ultima).toEqual({ id: `smartick-${m}-b`, titulo: `Nueva ${m}`, fecha: "2030-01-02T10:00:00.000Z" });
+
+    // Vista y reenviada: deja de contar como nueva y como por reenviar.
+    const auth = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    await pedir(`/cards/smartick-${m}-a`, { method: "PATCH", headers: auth, body: JSON.stringify({ visto: true }) });
+    await pedir(`/cards/smartick-${m}-a`, { method: "PATCH", headers: auth, body: JSON.stringify({ destino: { nombre: "Grupo Prueba", marcado: true } }) });
+    const g = (await resumenTipos()).find((x) => x.tipo === "smartick")!;
+    expect([g.n - antes.n, g.nuevos - antes.nuevos, g.por_reenviar - antes.por_reenviar]).toEqual([2, 1, 1]);
+  });
+});

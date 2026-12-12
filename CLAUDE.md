@@ -50,7 +50,8 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 - `GET /salud-sesion`: exige sesión.
 - `POST /ingest`
 - `GET` y `PUT /ingest/archivos/:sha`: el watcher sube cada archivo a R2 (el `GET`, y `HEAD`, dicen si ya está). Con el token de ingesta.
-- `GET /cards` y `GET /cards/:id`
+- `GET /cards` y `GET /cards/:id`. `tipo` acepta varios separados por coma (`tipo=budget,compras`, hasta 20).
+- `GET /bandeja/resumen` (sesión): por tipo, cuántas tarjetas hay en la bandeja (`n`), sin ver (`nuevos`), por reenviar y la última. Con él, la bandeja (Todo y mosaico) pinta un botón por reporte: los tipos se juntan por su `grupo` de la config (migración 0010; sin grupo, "Otros"; Ajustes no lo edita). Cada botón abre `#/reporte/<grupo>` (`app/js/reporte.js`).
 - `PATCH /cards/:id`: pie y ✓ por destino. Con `destino.a_mano: true` la marca queda como puesta a mano (`marcado_por` = `mano`): es el botón "Marcar como enviado" del detalle, que pone el ✓ sin compartir nada; el Historial dice "Marcado a mano" y "Quitar marca" la deshace. Con `version_archivos` responde 409 si la tarjeta ya no está en esa versión (recibió archivos nuevos).
 - `GET` y `PUT /config`
 - `/auth/*`: passkeys (alta con código, entrada, salir) y `POST /auth/alta-codigo`, que pide el código de un equipo nuevo.

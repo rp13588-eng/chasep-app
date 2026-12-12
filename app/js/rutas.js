@@ -1,11 +1,11 @@
-// Rutas por hash: #/bandeja (por defecto), #/tarjeta/<id>, #/historial, #/estado, #/ajustes, #/bloqueo y #/alta.
+// Rutas por hash: #/bandeja (por defecto), #/tarjeta/<id>, #/reporte/<grupo>, #/historial, #/estado, #/ajustes, #/bloqueo y #/alta.
 const SIMPLES = new Set(["bandeja", "historial", "estado", "ajustes", "bloqueo", "alta"]);
 
 /** "#/tarjeta/abc" -> { nombre: "tarjeta", id: "abc" }. Lo desconocido cae en la bandeja. */
 export function analizar(hash) {
   const partes = String(hash ?? "").replace(/^#\/?/, "").split("/").filter(Boolean);
   const [nombre, id] = partes;
-  if (nombre === "tarjeta" && id) {
+  if ((nombre === "tarjeta" || nombre === "reporte") && id) {
     try { return { nombre, id: decodeURIComponent(id) }; } catch { /* id mal codificado */ }
   }
   if (SIMPLES.has(nombre)) return { nombre, id: null };
@@ -34,4 +34,11 @@ export function tomarFocoBusqueda() {
   const v = focoBusqueda;
   focoBusqueda = false;
   return v;
+}
+
+// La lista de donde se abrió la tarjeta (la bandeja o un reporte): el "Regresar" del detalle vuelve ahí.
+let lista = { hash: "#/bandeja", etiqueta: "Bandeja" };
+export const listaActual = () => lista;
+export function fijarLista(hash, etiqueta) {
+  lista = { hash, etiqueta };
 }

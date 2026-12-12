@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   tarjetaPanel, textoEncabezado, textoHora, pieTarjeta, textoDestinos, nombreTipo,
-  partirKpi, textoAvisos, limiteRecarga,
+  partirKpi, limiteRecarga,
 } from "../../app/js/logica.js";
 
 // 3-dic-2026 19:00 en CDMX (UTC-6)
@@ -100,12 +100,6 @@ test("partirKpi: lo primero va grande y el resto aparte", () => {
   assert.equal(partirKpi("  "), null);
 });
 
-test("textoAvisos: nunca un conteo por debajo", () => {
-  assert.equal(textoAvisos(2, false), "Avisos para mí · 2");
-  assert.equal(textoAvisos(0, false), "Avisos para mí · 0");
-  assert.equal(textoAvisos(100, true), "Avisos para mí · 100+");
-});
-
 test("limiteRecarga: conserva lo ya cargado, entre 30 y 100", () => {
   assert.equal(limiteRecarga(0), 30);
   assert.equal(limiteRecarga(30), 30);
@@ -149,17 +143,6 @@ test("precargaTras: un fallo pasajero se recupera y nunca tapa archivos buenos",
   p = precargaTras({ id: "c1", clave: "u", ...p }, null);
   assert.deepEqual(p, { archivos: [archivo], fallo: false });
   assert.equal(accion(p), "compartir");
-});
-
-test("textosFilaAvisos: si la petición falló nunca dice «Sin avisos» (sería un falso negativo)", async () => {
-  const { textosFilaAvisos } = await import("../../app/js/logica.js");
-  assert.deepEqual(textosFilaAvisos(null, true), { titulo: "Avisos para mí", ultimo: "No se pudieron cargar los avisos" });
-  assert.notEqual(textosFilaAvisos(null, false).ultimo, "Sin avisos", "todavía no se sabe");
-  // Con avisos ya cargados, un fallo después deja ver los de antes.
-  const avisos = { n: 2, hayMas: false, ultimo: { titulo: "Cumpleaños de Ana" } };
-  assert.deepEqual(textosFilaAvisos(avisos, true), { titulo: "Avisos para mí · 2", ultimo: "Cumpleaños de Ana" });
-  // Solo una respuesta vacía de verdad dice «Sin avisos».
-  assert.deepEqual(textosFilaAvisos({ n: 0, hayMas: false, ultimo: null }, false), { titulo: "Avisos para mí · 0", ultimo: "Sin avisos" });
 });
 
 // Fotos en WhatsApp (7-dic-2026)
@@ -220,4 +203,54 @@ test("marcado a mano: la tarjeta del mosaico y el progreso dicen cómo se marcó
   assert.equal(pieTarjeta(parcial, ahora).texto, "1 de 2");
   // La del portal marcada a mano sigue diciendo "Hecha".
   assert.equal(pieTarjeta({ ...todas, tipo: "portal" }, ahora).texto, "Hecha");
+});
+
+// Grupos de la bandeja (12-dic-2026)
+test("grupoDeTipo y tiposDeGrupo: el grupo sale de la config; sin él, Otros", async () => {
+  const { grupoDeTipo, tiposDeGrupo } = await import("../../app/js/logica.js");
+  const tipos = [
+    { id: "budget", nombre: "Budget", grupo: "Reportes CHASEP" },
+    { id: "compras", nombre: "Compras", grupo: "Reportes CHASEP" },
+    { id: "smartick", nombre: "Smartick", grupo: "Smartick" },
+    { id: "kof", nombre: "KOF", grupo: "  " },
+    { id: "nuevo", nombre: "Nuevo" },
+  ];
+  assert.equal(grupoDeTipo("budget", tipos), "Reportes CHASEP");
+  assert.equal(grupoDeTipo("kof", tipos), "Otros", "un grupo en blanco cuenta como sin grupo");
+  assert.equal(grupoDeTipo("nuevo", tipos), "Otros");
+  assert.equal(grupoDeTipo("desconocido", tipos), "Otros");
+  assert.equal(grupoDeTipo("budget", null), "Otros", "sin config todavía");
+  assert.deepEqual(tiposDeGrupo("Reportes CHASEP", tipos), ["budget", "compras"]);
+  assert.deepEqual(tiposDeGrupo("Otros", tipos), ["kof", "nuevo"]);
+  assert.deepEqual(tiposDeGrupo("No existe", tipos), []);
+});
+
+test("gruposBandeja: suma por grupo, toma la última más reciente y ordena por ella", async () => {
+  const { gruposBandeja } = await import("../../app/js/logica.js");
+  const tipos = [
+    { id: "budget", grupo: "Reportes CHASEP" }, { id: "compras", grupo: "Reportes CHASEP" },
+    { id: "smartick", grupo: "Smartick" }, { id: "tmr_flyer", grupo: "TMR" }, { id: "kof" },
+  ];
+  const u = (id, fecha) => ({ id, titulo: `T ${id}`, fecha });
+  const g = gruposBandeja([
+    { tipo: "budget", n: 3, nuevos: 1, por_reenviar: 0, ultima: u("b1", "2026-12-09T23:06:00.000Z") },
+    { tipo: "compras", n: 1, nuevos: 0, por_reenviar: 1, ultima: u("c1", "2026-12-10T23:56:00.000Z") },
+    { tipo: "smartick", n: 11, nuevos: 0, por_reenviar: 0, ultima: u("s1", "2026-12-12T03:38:00.000Z") },
+    { tipo: "tmr_flyer", n: 0, nuevos: 0, por_reenviar: 0, ultima: null },
+    { tipo: "kof", n: 2, nuevos: 0, por_reenviar: 0, ultima: u("k1", "2026-12-12T03:38:00.000Z") },
+  ], tipos);
+  assert.deepEqual(g.map((x) => x.nombre), ["Otros", "Smartick", "Reportes CHASEP"], "empate de fecha: por nombre; sin tarjetas, sin botón");
+  assert.deepEqual(g[2], { nombre: "Reportes CHASEP", tipos: ["budget", "compras"], n: 4, nuevos: 1, por_reenviar: 1, ultima: u("c1", "2026-12-10T23:56:00.000Z") });
+  assert.deepEqual(gruposBandeja(null, tipos), []);
+});
+
+test("textoCuentaGrupo y textoMarcaGrupo", async () => {
+  const { textoCuentaGrupo, textoMarcaGrupo } = await import("../../app/js/logica.js");
+  const ahora = new Date("2026-12-12T18:00:00Z");
+  assert.equal(textoCuentaGrupo({ n: 11, ultima: { fecha: "2026-12-12T15:38:00Z" } }, ahora), "11 tarjetas · Hoy 09:38");
+  assert.equal(textoCuentaGrupo({ n: 1, ultima: null }, ahora), "1 tarjeta");
+  assert.equal(textoMarcaGrupo({ por_reenviar: 2, nuevos: 5 }), "2 por reenviar");
+  assert.equal(textoMarcaGrupo({ por_reenviar: 0, nuevos: 1 }), "1 nueva");
+  assert.equal(textoMarcaGrupo({ por_reenviar: 0, nuevos: 3 }), "3 nuevas");
+  assert.equal(textoMarcaGrupo({ por_reenviar: 0, nuevos: 0 }), "");
 });

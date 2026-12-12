@@ -57,6 +57,8 @@ function validarTipo(v: unknown, guardado: Tipo): Tipo {
     pie: nfc(pie as string),
     aviso: aviso as boolean,
     solo_lectura: guardado.solo_lectura,
+    // El grupo de la bandeja no se edita: se conserva el guardado (Ajustes ni lo manda).
+    ...(guardado.grupo !== undefined ? { grupo: guardado.grupo } : {}),
   };
 }
 

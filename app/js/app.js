@@ -1,12 +1,14 @@
 import { obtener, cerrar, alOcultarse, resolverDesbloqueo, latido } from "./sesion.js";
 import { h, icono, aviso } from "./ui.js";
-import { iniciar, ir } from "./rutas.js";
+import { iniciar, ir, fijarLista } from "./rutas.js";
 import { enLocal } from "./config.js";
 import { pedir } from "./api.js";
 import { vistaBloqueo } from "./bloqueo.js";
 import { vistaAlta } from "./alta.js";
 import { vistaBandeja } from "./bandeja.js";
 import { vistaDetalle } from "./detalle.js";
+import { vistaReporte } from "./reporte.js";
+import { rutaReporte } from "./lista.js";
 import { vistaHistorial } from "./historial.js";
 import { vistaEstado } from "./estado.js";
 import { vistaAjustes } from "./ajustes.js";
@@ -22,6 +24,7 @@ const PESTANAS = [
 const TITULOS = {
   bandeja: "Bandeja",
   tarjeta: "Tarjeta",
+  reporte: "Reporte",
   historial: "Historial",
   estado: "Estado",
   ajustes: "Ajustes",
@@ -46,7 +49,7 @@ function fijarSoloLectura(valor) {
 
 function dibujarBarra(ruta) {
   barra.replaceChildren(...PESTANAS.map((p) =>
-    h("a", { href: `#/${p.ruta}`, "aria-current": p.ruta === (ruta.nombre === "tarjeta" ? "bandeja" : ruta.nombre) ? "page" : null },
+    h("a", { href: `#/${p.ruta}`, "aria-current": p.ruta === (ENLISTA.has(ruta.nombre) ? "bandeja" : ruta.nombre) ? "page" : null },
       icono(p.trazos), p.etiqueta)));
 }
 
@@ -70,11 +73,13 @@ function crearVista(ruta) {
   return vistaAjustes({ soloLectura });
 }
 
-// Bandeja y tarjeta comparten dos paneles, y la bandeja se conserva al abrir una tarjeta.
-// En ≥1024 px se ven lado a lado (app.css); en el iPhone, uno a la vez.
+// Bandeja, reporte y tarjeta comparten dos paneles. En el izquierdo vive la bandeja (se conserva, oculta, mientras se
+// ve un reporte) o un reporte; la tarjeta deja ahí la lista de donde se abrió. En ≥1024 px se ven lado a lado
+// (app.css); en el iPhone, uno a la vez.
 const MAC = "(min-width: 1024px)";
-let paneles = null; // { raiz, detalle }
-let scrollBandeja = 0;
+const ENLISTA = new Set(["bandeja", "tarjeta", "reporte"]);
+let paneles = null; // { raiz, lista, detalle, bandeja, reporte: { grupo, nodo } | null }
+const scrolls = new Map(); // dónde se dejó cada lista en el iPhone ("bandeja" o "reporte:<grupo>")
 
 /** Lo que va en el panel derecho, `#detalle`: el detalle de la tarjeta o, en la bandeja, el marcador. */
 function crearDetalle(ruta) {
@@ -82,24 +87,45 @@ function crearDetalle(ruta) {
   return h("div", { class: "panel panel-vacio" }, h("p", { class: "texto-suave" }, "Elige una tarjeta para verla aquí"));
 }
 
+const claveLista = () => (paneles.reporte ? `reporte:${paneles.reporte.grupo}` : "bandeja");
+
+/** Pone en el panel izquierdo la bandeja (grupo null) o el reporte de `grupo`. */
+function ponerLista(grupo) {
+  if (grupo === (paneles.reporte?.grupo ?? null)) return;
+  paneles.reporte?.nodo.remove(); // al salir de la página, el reporte apaga sus recargas solo
+  paneles.reporte = grupo === null ? null : { grupo, nodo: vistaReporte({ grupo, soloLectura }) };
+  if (paneles.reporte) paneles.lista.append(paneles.reporte.nodo);
+  paneles.bandeja.hidden = paneles.reporte !== null;
+  paneles.lista.scrollTop = 0;
+}
+
 function mostrarPaneles(ruta) {
   const nuevos = !paneles?.raiz.isConnected;
   if (nuevos) {
     const detalle = h("div", { class: "panel-detalle", id: "detalle" });
-    const raiz = h("div", { class: "dos-paneles" }, h("div", { class: "panel-lista" }, vistaBandeja({ soloLectura })), detalle);
-    paneles = { raiz, detalle };
+    const bandeja = vistaBandeja({ soloLectura });
+    const lista = h("div", { class: "panel-lista" }, bandeja);
+    const raiz = h("div", { class: "dos-paneles" }, lista, detalle);
+    paneles = { raiz, lista, detalle, bandeja, reporte: null };
     principal.replaceChildren(raiz);
   }
   const antes = paneles.raiz.dataset.ruta;
-  if (antes === "bandeja" && ruta.nombre === "tarjeta") scrollBandeja = window.scrollY;
+  if (antes && antes !== "tarjeta") scrolls.set(claveLista(), window.scrollY);
+  if (ruta.nombre === "bandeja") {
+    ponerLista(null);
+    fijarLista("#/bandeja", "Bandeja");
+  } else if (ruta.nombre === "reporte") {
+    ponerLista(ruta.id);
+    fijarLista(rutaReporte(ruta.id), ruta.id);
+  }
   paneles.raiz.dataset.ruta = ruta.nombre;
   paneles.detalle.replaceChildren(crearDetalle(ruta));
   paneles.detalle.scrollTop = 0; // en la Mac el panel derecho tiene su propio scroll
-  // En la Mac la bandeja no se mueve; en el iPhone, al regresar, vuelve a donde se dejó.
+  // En la Mac la lista no se mueve; en el iPhone, al regresar a una lista, vuelve a donde se dejó.
   if (nuevos) window.scrollTo(0, 0);
   else if (!matchMedia(MAC).matches) {
-    if (ruta.nombre === "tarjeta") window.scrollTo(0, 0);
-    else if (antes === "tarjeta") window.scrollTo(0, scrollBandeja);
+    if (ruta.nombre === "tarjeta" || (ruta.nombre === "reporte" && antes === "bandeja")) window.scrollTo(0, 0);
+    else if (antes !== ruta.nombre) window.scrollTo(0, scrolls.get(claveLista()) ?? 0);
   }
 }
 
@@ -113,8 +139,8 @@ function mostrar(ruta) {
     fijarSoloLectura(false);
   }
   if (!publica && !obtener() && !soloLectura) return ir("#/bloqueo");
-  document.title = `${TITULOS[ruta.nombre]} · CHASEP Reportes`;
-  if (ruta.nombre === "bandeja" || ruta.nombre === "tarjeta") mostrarPaneles(ruta);
+  document.title = `${ruta.nombre === "reporte" ? ruta.id : TITULOS[ruta.nombre]} · CHASEP Reportes`;
+  if (ENLISTA.has(ruta.nombre)) mostrarPaneles(ruta);
   else {
     principal.replaceChildren(crearVista(ruta));
     window.scrollTo(0, 0);

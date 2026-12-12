@@ -122,4 +122,31 @@ describe("GET y PUT /config", () => {
       expect((await poner(cuerpo)).status).toBe(400);
     }
   });
+
+  it("cada tipo trae su grupo de la bandeja y PUT /config lo conserva (no se edita)", async () => {
+    const c = await leer();
+    const grupo = (id: string) => c.tipos.find((x) => x.id === id)?.grupo;
+    expect(grupo("smartick")).toBe("Smartick");
+    expect(grupo("budget")).toBe("Reportes CHASEP");
+    expect(grupo("quincena")).toBe("Reportes CHASEP");
+    expect(grupo("hycite")).toBe("Reportes HyCite");
+    expect(grupo("tmr_ponentes")).toBe("TMR");
+    expect(grupo("bootcamp_registrados")).toBe("Bootcamp");
+    expect(grupo("zoom")).toBe("Grabaciones Zoom");
+    expect(grupo("avisos")).toBe("Avisos para mí");
+    expect(grupo("kof")).toBe("Otros");
+    expect(c.tipos.every((t) => typeof t.grupo === "string" && t.grupo.length > 0)).toBe(true);
+
+    // Ajustes manda los tipos sin el campo (o con otro valor): se guarda el de antes.
+    const sin = copia(c);
+    for (const t of sin.tipos) delete (t as { grupo?: string }).grupo;
+    sin.tipos[0].pie = "Pie con grupo intacto";
+    const r = await poner(sin);
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as Config).tipos.map((t) => t.grupo)).toEqual(c.tipos.map((t) => t.grupo));
+    const otro = copia(await leer());
+    otro.tipos[0].grupo = "Inventado";
+    expect((await poner(otro)).status).toBe(200);
+    expect((await leer()).tipos[0].grupo).toBe(c.tipos[0].grupo);
+  });
 });

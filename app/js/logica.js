@@ -305,18 +305,51 @@ export function partirKpi(kpi) {
   return i < 0 ? { principal: t, resto: "" } : { principal: t.slice(0, i), resto: t.slice(i + 3) };
 }
 
-/** "Avisos para mí · 2"; con más páginas, "N+" para no contar de menos. */
-export function textoAvisos(n, hayMas) {
-  return `Avisos para mí · ${n}${hayMas ? "+" : ""}`;
+export const GRUPO_OTROS = "Otros";
+
+/** El botón de la bandeja donde va un tipo: su `grupo` de la config (migración 0010); sin él, "Otros". */
+export function grupoDeTipo(tipo, tipos) {
+  const g = (tipos ?? []).find((t) => t.id === tipo)?.grupo;
+  return typeof g === "string" && g.trim() ? g.trim() : GRUPO_OTROS;
+}
+
+/** Los ids de tipo de un grupo, en el orden de la config: con ellos se pide `GET /cards?tipo=a,b`. */
+export function tiposDeGrupo(grupo, tipos) {
+  return (tipos ?? []).filter((t) => grupoDeTipo(t.id, tipos) === grupo).map((t) => t.id);
 }
 
 /**
- * Textos de la fila de avisos de la bandeja. `avisos`: { n, hayMas, ultimo } o null si todavía no se cargaron;
- * `fallo`: la última petición de avisos falló. Solo una respuesta vacía de verdad dice "Sin avisos".
+ * Los botones de la bandeja: junta por grupo el resumen por tipo de `GET /bandeja/resumen`
+ * ({ tipo, n, nuevos, por_reenviar, ultima }). Sin tarjetas no hay botón. Primero el que recibió algo más reciente.
  */
-export function textosFilaAvisos(avisos, fallo) {
-  if (!avisos) return { titulo: "Avisos para mí", ultimo: fallo ? "No se pudieron cargar los avisos" : "Cargando…" };
-  return { titulo: textoAvisos(avisos.n, avisos.hayMas), ultimo: avisos.ultimo?.titulo ?? mensajeFiltro("avisos") };
+export function gruposBandeja(resumenTipos, tipos) {
+  const grupos = new Map();
+  for (const f of resumenTipos ?? []) {
+    if (!f || !(f.n > 0)) continue;
+    const nombre = grupoDeTipo(f.tipo, tipos);
+    const g = grupos.get(nombre) ?? { nombre, tipos: [], n: 0, nuevos: 0, por_reenviar: 0, ultima: null };
+    g.tipos.push(f.tipo);
+    g.n += f.n;
+    g.nuevos += f.nuevos ?? 0;
+    g.por_reenviar += f.por_reenviar ?? 0;
+    if (f.ultima && (!g.ultima || Date.parse(f.ultima.fecha) > Date.parse(g.ultima.fecha))) g.ultima = f.ultima;
+    grupos.set(nombre, g);
+  }
+  const ms = (g) => (g.ultima ? Date.parse(g.ultima.fecha) || 0 : 0);
+  return [...grupos.values()].sort((a, b) => ms(b) - ms(a) || a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/** "11 tarjetas · Hoy 21:38": cuántas hay en el botón y cuándo llegó la última. */
+export function textoCuentaGrupo(g, ahora = new Date()) {
+  const cuenta = `${g.n} ${g.n === 1 ? "tarjeta" : "tarjetas"}`;
+  return g.ultima ? `${cuenta} · ${textoFecha(g.ultima.fecha, ahora)}` : cuenta;
+}
+
+/** Lo que dice el punto del botón: "2 por reenviar", "1 nueva" o "" (sin punto). */
+export function textoMarcaGrupo(g) {
+  if (g.por_reenviar > 0) return `${g.por_reenviar} por reenviar`;
+  if (g.nuevos > 0) return `${g.nuevos} ${g.nuevos === 1 ? "nueva" : "nuevas"}`;
+  return "";
 }
 
 /** Al recargar se piden tantas tarjetas como ya se ven (30 a 100, el máximo de la API). */

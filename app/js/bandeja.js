@@ -1,4 +1,5 @@
 // Bandeja: mosaico (diseño A) o lista por día (diseño B), filtros, contador, badge y "Cargar más".
+// En Todo y mosaico (12-dic-2026): el panel navy, las por reenviar sueltas y un botón por reporte (grupo de tipos).
 // Se recarga al volver a la app, cada 60 s mientras se ve y cuando una tarjeta cambia (`chasep:tarjeta`).
 // En ≥1024 px vive en el panel izquierdo y la tarjeta elegida se marca con aria-current.
 import { pedir, pedirPortal, SinConexion } from "./api.js";
@@ -6,16 +7,18 @@ import { analizar, ir, irABuscar } from "./rutas.js";
 import { obtener } from "./sesion.js";
 import {
   diaCDMX, mensajeFiltro, resumenArchivos, textoFecha, tarjetaPanel, textoEncabezado, pieTarjeta, textoDestinos, nombreTipo,
-  partirKpi, textosFilaAvisos, limiteRecarga, precargaTras, accionReenviar, partesReenvio, controlPintado, panelYaMarcado, textoErrorCarga,
-  TEXTO_FALTA_MARCA, TEXTO_PORTAL, cambioTrasReenvio, enlaceDeApp, esPortal,
+  partirKpi, limiteRecarga, precargaTras, accionReenviar, partesReenvio, controlPintado, panelYaMarcado, textoErrorCarga,
+  TEXTO_FALTA_MARCA, TEXTO_PORTAL, cambioTrasReenvio, enlaceDeApp, esPortal, gruposBandeja, textoCuentaGrupo, textoMarcaGrupo,
 } from "./logica.js";
 import { h, icono } from "./ui.js";
 import { precargar, reenviar, respaldo, copiarPie, envioEnCurso, guardarMarcaPendiente, marcaPendiente } from "./reenviar.js";
-import { listaPorDia, botonCargarMas, mensajePanel, miniatura, rutaTarjeta, etiquetaCambio, avisoCambiadas, TRAZOS_LISTA } from "./lista.js";
+import {
+  listaPorDia, botonCargarMas, mensajePanel, miniatura, rutaTarjeta, rutaReporte, etiquetaCambio, avisoCambiadas, TRAZOS_LISTA,
+} from "./lista.js";
 
 const CLAVE_VISTA = "chasep.vista";
 const RECARGA_MS = 60000;
-const FALLO = Symbol("fallo"); // la petición de avisos falló: no es lo mismo que "no hay avisos"
+const FALLO = Symbol("fallo"); // la petición falló: no es lo mismo que "no hay nada"
 const FILTROS = [
   { id: "todo", etiqueta: "Todo" },
   { id: "por_reenviar", etiqueta: "Por reenviar" },
@@ -49,10 +52,10 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   let cards = [];
   let siguiente = null;
   let porReenviar = null;
-  let avisos = null; // { n, hayMas, ultimo }
-  let avisosFallo = false; // la última petición de avisos falló (la fila nunca dice "Sin avisos" por eso)
+  let resumen = null; // GET /bandeja/resumen: una fila por tipo (para los botones de los reportes)
+  let resumenFallo = false; // la última petición del resumen falló (los botones nunca dicen "sin tarjetas" por eso)
+  let pendientes = []; // todas las por reenviar (hasta 100): van sueltas arriba de los botones
   let cambiadas = []; // las por reenviar que cambiaron (solo viene en la primera página)
-  let panelExtra = null; // la por_reenviar más reciente cuando no vino en la primera página
   let tipos = null;
   let cargando = true;
   let cargandoMas = false;
@@ -80,11 +83,13 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     h("div", { class: "filtros", role: "group", "aria-label": "Filtro" }, chips),
     contenido);
 
-  // Con filtro Todo, los avisos van en su propia fila; el panel navy solo en Todo y Por reenviar.
+  // Todo en mosaico va agrupado: panel navy, las por reenviar sueltas y los botones de los reportes. Los avisos
+  // no van en el panel (tienen su botón). El panel navy, solo en Todo y Por reenviar.
+  const agrupada = () => modo === "mosaico" && filtro === "todo";
   const visiblesMosaico = () => (filtro === "todo" ? cards.filter((c) => c.estado !== "aviso") : cards);
   function panelActual() {
     if (modo !== "mosaico" || (filtro !== "todo" && filtro !== "por_reenviar")) return null;
-    return tarjetaPanel([...visiblesMosaico(), ...(panelExtra ? [panelExtra] : [])]);
+    return tarjetaPanel(agrupada() ? [...visiblesMosaico(), ...pendientes] : visiblesMosaico());
   }
 
   async function cargar({ mas = false } = {}) {
@@ -94,14 +99,15 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     cargandoMas = mas;
     // El estado transitorio invalida la firma: la llamada que sobreviva repinta y el botón no se queda en "Cargando…".
     if (mas) { pintado.alEmpezarMas(); pintar(); }
-    const extras = !mas && modo === "mosaico" && f === "todo";
+    const extras = !mas && agrupada();
     try {
       const ruta = mas
         ? `/cards?vista=bandeja&filtro=${f}&limite=30&cursor=${encodeURIComponent(siguiente)}`
         : `/cards?vista=bandeja&filtro=${f}&limite=${limiteRecarga(cards.length)}`;
-      const [r, av, config] = await Promise.all([
+      const [r, res, pend, config] = await Promise.all([
         pedir(ruta),
-        extras ? pedir("/cards?vista=bandeja&filtro=avisos&limite=100").catch(() => FALLO) : null,
+        extras ? pedir("/bandeja/resumen").catch(() => FALLO) : null,
+        extras ? pedir("/cards?vista=bandeja&filtro=por_reenviar&limite=100").catch(() => null) : null,
         tipos ? null : pedir("/config").catch(() => null),
       ]);
       if (t !== turno) return;
@@ -109,30 +115,24 @@ export function vistaBandeja({ soloLectura = false } = {}) {
       siguiente = r.siguiente;
       porReenviar = r.por_reenviar;
       if (!mas) cambiadas = Array.isArray(r.cambiadas) ? r.cambiadas : []; // una respuesta vieja, sin el campo, cuenta como []
-      if (av === FALLO) avisosFallo = true;
-      else if (av) {
-        avisos = { n: av.cards.length, hayMas: Boolean(av.siguiente), ultimo: av.cards[0] ?? null };
-        avisosFallo = false;
+      if (res === FALLO) resumenFallo = true;
+      else if (res) {
+        resumen = Array.isArray(res.tipos) ? res.tipos : [];
+        resumenFallo = false;
       }
+      if (pend) pendientes = pend.cards; // si falla, se quedan las de antes
       if (config?.tipos) tipos = config.tipos;
-      // La por_reenviar más reciente puede estar más allá de lo cargado ("Cargar más" la conserva).
-      if (!mas) panelExtra = null;
-      if (extras && porReenviar > 0 && siguiente && tarjetaPanel(visiblesMosaico())?.estado !== "por_reenviar") {
-        const r2 = await pedir("/cards?vista=bandeja&filtro=por_reenviar&limite=1").catch(() => null);
-        if (t !== turno) return;
-        panelExtra = r2?.cards[0] ?? null;
-      }
       error = null;
       reintentos = 0;
       ponerBadge(porReenviar);
     } catch (err) {
       if (t !== turno) return;
       error = err;
-      if (extras) avisosFallo = true; // tampoco se sabe de los avisos
+      if (extras) resumenFallo = true; // tampoco se sabe de los reportes
     }
     cargando = false;
     cargandoMas = false;
-    const nueva = JSON.stringify([diaCDMX(new Date()), filtro, modo, cards, siguiente, porReenviar, cambiadas, avisos, avisosFallo, panelExtra,
+    const nueva = JSON.stringify([diaCDMX(new Date()), filtro, modo, cards, siguiente, porReenviar, cambiadas, resumen, resumenFallo, pendientes,
       tipos, error?.name, reintentos]);
     if (pintado.alTerminar(nueva)) pintar();
     const p = panelActual();
@@ -288,14 +288,28 @@ export function vistaBandeja({ soloLectura = false } = {}) {
         h("span", { class: "pie-cuando" }, pie.texto ? ` · ${pie.cuando}` : pie.cuando)));
   }
 
-  function filaAvisos() {
-    const textos = textosFilaAvisos(avisos, avisosFallo);
-    return h("button", { class: "fila-avisos", type: "button", onclick: () => elegirFiltro("avisos") },
-      h("span", { class: "fila-avisos-icono", "aria-hidden": "true" }, icono(TRAZOS.campana, 18)),
-      h("span", { class: "fila-avisos-textos" },
-        h("span", { class: "fila-avisos-titulo" }, textos.titulo),
-        h("span", { class: "fila-avisos-ultimo" }, textos.ultimo)),
-      icono(TRAZOS.flecha, 18));
+  /** El botón de un reporte: nombre, cuántas tarjetas, la última y, si hay, cuántas por reenviar o nuevas. */
+  function botonGrupo(g, ahora) {
+    const marca = textoMarcaGrupo(g);
+    return h("a", { class: "boton-grupo", href: rutaReporte(g.nombre) },
+      h("span", { class: "boton-grupo-arriba" },
+        h("span", { class: "boton-grupo-nombre" }, g.nombre),
+        icono(TRAZOS.flecha, 16)),
+      h("span", { class: "boton-grupo-cuenta" }, textoCuentaGrupo(g, ahora)),
+      g.ultima ? h("span", { class: "boton-grupo-ultima" }, g.ultima.titulo) : null,
+      marca ? h("span", { class: `boton-grupo-marca${g.por_reenviar > 0 ? " marca-pendiente" : ""}` },
+        h("span", { class: "punto", "aria-hidden": "true" }), marca) : null);
+  }
+
+  function seccionGrupos(ahora) {
+    const grupos = resumen ? gruposBandeja(resumen, tipos) : null;
+    let cuerpo;
+    if (!grupos) cuerpo = mensaje(resumenFallo ? "No se pudieron cargar los reportes." : "Cargando reportes…", resumenFallo);
+    else if (!grupos.length) cuerpo = mensaje(mensajeFiltro("todo"));
+    else cuerpo = h("div", { class: "grupos" }, grupos.map((g) => botonGrupo(g, ahora)));
+    return h("section", { class: "seccion-grupos", "aria-label": "Reportes" },
+      h("h2", { class: "seccion-titulo" }, "Reportes"),
+      cuerpo);
   }
 
   const mensaje = (texto, conReintento = false) => mensajePanel(texto, { alReintentar: conReintento ? reintentar : null });
@@ -317,16 +331,22 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     if (error) partes.push(h("p", { class: "nota" }, error instanceof SinConexion ? "Sin conexión: se ve lo último que se cargó." : "No se pudo actualizar la bandeja."));
     const cambio = avisoCambiadas(cambiadas, ahora);
     if (cambio) partes.push(cambio);
-    // "Cargar más" va al final de la lista que pagina; la fila de avisos es otra lista y queda debajo.
+    // "Cargar más" va al final de la lista que pagina (agrupada no pagina: cada reporte tiene su pantalla).
     const mas = siguiente ? botonCargarMas({ cargando: cargandoMas, alPulsar: () => cargar({ mas: true }) }) : null;
-    if (modo === "mosaico") {
+    if (agrupada()) {
+      // Las por reenviar, sueltas (además de en su reporte): nada pendiente queda escondido en un botón.
+      const p = panelActual();
+      const sueltas = pendientes.filter((c) => c.id !== p?.id);
+      if (p) partes.push(dibujarPanel(p, ahora));
+      if (sueltas.length) partes.push(h("div", { class: "mosaico" }, sueltas.map((c) => dibujarTarjeta(c, ahora))));
+      partes.push(seccionGrupos(ahora));
+    } else if (modo === "mosaico") {
       const p = panelActual();
       const resto = visiblesMosaico().filter((c) => c.id !== p?.id);
       if (p) partes.push(dibujarPanel(p, ahora));
       if (resto.length) partes.push(h("div", { class: "mosaico" }, resto.map((c) => dibujarTarjeta(c, ahora))));
       if (!p && !resto.length) partes.push(mensaje(mensajeFiltro(filtro)));
       partes.push(mas);
-      if (filtro === "todo") partes.push(filaAvisos());
     } else {
       partes.push(cards.length ? listaPorDia(cards, { tipos, ahora }) : mensaje(mensajeFiltro(filtro)), mas);
     }
@@ -359,7 +379,6 @@ export function vistaBandeja({ soloLectura = false } = {}) {
     filtro = id;
     cards = [];
     siguiente = null;
-    panelExtra = null;
     cargando = true;
     error = null;
     reintentos = 0;

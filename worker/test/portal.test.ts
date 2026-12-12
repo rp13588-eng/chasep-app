@@ -54,9 +54,9 @@ describe("tipo portal", () => {
     expect(ids.slice(ids.indexOf("portal"), ids.indexOf("avisos") + 1)).toEqual(["portal", "zoom", "avisos"]);
     expect(ids.at(-1)).toBe("otros");
     expect(c.tipos.find((t) => t.id === "portal")).toEqual(
-      { id: "portal", nombre: "Entrar al portal", destinos: ["Portal Hycite"], pie: "", aviso: true, solo_lectura: false });
+      { id: "portal", nombre: "Entrar al portal", destinos: ["Portal Hycite"], pie: "", aviso: true, solo_lectura: false, grupo: "Reportes HyCite" });
     expect(c.tipos.find((t) => t.id === "zoom")).toEqual(
-      { id: "zoom", nombre: "Grabaciones Zoom", destinos: [], pie: "", aviso: true, solo_lectura: false });
+      { id: "zoom", nombre: "Grabaciones Zoom", destinos: [], pie: "", aviso: true, solo_lectura: false, grupo: "Grabaciones Zoom" });
   });
 
   it("llega sin archivos ni link: queda pendiente, avisa y trae el atajo sin línea en el pie", async () => {

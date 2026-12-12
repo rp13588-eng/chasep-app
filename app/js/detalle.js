@@ -9,6 +9,7 @@ import {
 } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { etiquetaCambio } from "./lista.js";
+import { listaActual } from "./rutas.js";
 import {
   precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto, copiarTextoDiferido, envioEnCurso, guardarMarcaPendiente, marcaPendiente,
   guardarImagenes, marcarReenviado, marcarAMano, marcarTodoAMano, partesEnviadas,
@@ -177,7 +178,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
   const destinos = h("section", { class: "panel detalle-seccion", "aria-label": "Destinos" });
   const contenido = h("div", { class: "detalle-contenido" }, mensaje("Cargando…"));
   const vista = h("section", { class: "vista detalle" },
-    h("a", { class: "regresar", href: "#/bandeja", "aria-label": "Regresar a la bandeja" }, icono(TRAZOS.regresar, 18), "Bandeja"),
+    h("a", { class: "regresar", href: listaActual().hash, "aria-label": `Regresar a ${listaActual().etiqueta}` },
+      icono(TRAZOS.regresar, 18), listaActual().etiqueta),
     contenido);
 
   const fuente = fuenteTarjeta({

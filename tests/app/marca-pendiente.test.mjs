@@ -50,11 +50,12 @@ Object.defineProperty(globalThis, "navigator", {
 // Red: `responder({ ruta, metodo })` devuelve los datos (200) o un Response.
 const peticiones = [];
 let responder = () => null;
+let tiposConfig = [{ id: "budget", nombre: "Budget" }];
 globalThis.fetch = async (url, op = {}) => {
   const u = new URL(url);
   const pedida = { ruta: u.pathname + u.search, metodo: op.method ?? "GET", cuerpo: op.body ? JSON.parse(op.body) : null };
   peticiones.push(pedida);
-  const r = u.pathname === "/config" ? { tipos: [{ id: "budget", nombre: "Budget" }] } : responder(pedida);
+  const r = u.pathname === "/config" ? { tipos: tiposConfig } : responder(pedida);
   return r instanceof Response ? r : new Response(JSON.stringify(r), { status: 200, headers: { "Content-Type": "application/json" } });
 };
 
@@ -157,19 +158,70 @@ test("bandeja: el panel navy de un envío compartido sin marca lo dice y su bot�
   salir(vista, "chasep:envio");
 });
 
-test("bandeja: si falla la petición de avisos, la fila de avisos no dice «Sin avisos»", async (t) => {
+test("bandeja: si falla el resumen de los reportes, lo dice y nunca dice que no hay tarjetas", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   empezar();
+  almacenLocal.delete("chasep.vista");
   const hecha = resumen("c4", "Grupo Este", { estado: "reenviada", destinos: [{ destino: "Grupo Este", marcado_en: "2026-12-04T23:10:00Z" }] });
   responder = ({ ruta }) => {
-    if (ruta.includes("filtro=avisos")) return new Response(JSON.stringify({ error: "no disponible" }), { status: 503 });
-    if (ruta.startsWith("/cards?")) return { cards: [hecha], siguiente: null, por_reenviar: 0 };
+    if (ruta === "/bandeja/resumen") return new Response(JSON.stringify({ error: "no disponible" }), { status: 503 });
+    if (ruta.startsWith("/cards?")) return { cards: ruta.includes("filtro=por_reenviar") ? [] : [hecha], siguiente: null, por_reenviar: 0 };
     return ruta === "/cards/c4" ? { ...detalle("c4", "Grupo Este"), ...hecha } : null;
   };
   const vista = vistaBandeja();
   await esperar();
 
-  assert.equal(texto(conClase(vista, "fila-avisos-ultimo")[0]), "No se pudieron cargar los avisos");
+  const [seccion] = conClase(vista, "seccion-grupos");
+  assert.match(texto(seccion), /No se pudieron cargar los reportes\./);
+  assert.equal(conClase(vista, "boton-grupo").length, 0);
+  salir(vista, "chasep:envio");
+});
+
+test("bandeja (Todo, mosaico): un botón por reporte, las por reenviar sueltas arriba y sin «Cargar más»", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  empezar();
+  sembrarPendientes();
+  almacenLocal.delete("chasep.vista");
+  tiposConfig = [
+    { id: "budget", nombre: "Budget", grupo: "Reportes CHASEP" }, { id: "compras", nombre: "Compras", grupo: "Reportes CHASEP" },
+    { id: "smartick", nombre: "Smartick", grupo: "Smartick" }, { id: "avisos", nombre: "Avisos para mí", grupo: "Avisos para mí" },
+  ];
+  t.after(() => { tiposConfig = [{ id: "budget", nombre: "Budget" }]; });
+  const p1 = resumen("p1", "Grupo Norte", { fecha: "2026-12-11T17:05:00-06:00" });
+  const p2 = resumen("p2", "Grupo Sur", { tipo: "compras", fecha: "2026-12-10T17:05:00-06:00" });
+  const aviso = resumen("a1", null, { tipo: "avisos", estado: "aviso", destinos: [], fecha: "2026-12-12T09:00:00-06:00" });
+  const u = (c) => ({ id: c.id, titulo: c.titulo, fecha: c.fecha });
+  responder = ({ ruta }) => {
+    if (ruta === "/bandeja/resumen") {
+      return { tipos: [
+        { tipo: "budget", n: 4, nuevos: 0, por_reenviar: 1, ultima: u(p1) },
+        { tipo: "compras", n: 1, nuevos: 0, por_reenviar: 1, ultima: u(p2) },
+        { tipo: "smartick", n: 11, nuevos: 1, por_reenviar: 0, ultima: { id: "s1", titulo: "Smartick 11-dic", fecha: "2026-12-12T03:38:00Z" } },
+        { tipo: "avisos", n: 2, nuevos: 0, por_reenviar: 0, ultima: u(aviso) },
+      ] };
+    }
+    if (ruta.startsWith("/cards?") && ruta.includes("filtro=por_reenviar")) return { cards: [p1, p2], siguiente: null, por_reenviar: 2 };
+    if (ruta.startsWith("/cards?")) return { cards: [aviso, p1, p2], siguiente: "otra-pagina", por_reenviar: 2, cambiadas: [] };
+    return ruta.startsWith("/cards/") ? detalle(ruta.slice(7), "Grupo Norte") : null;
+  };
+  const vista = vistaBandeja();
+  await esperar();
+
+  const [panel] = conClase(vista, "panel-navy");
+  assert.equal(panel.attrs["data-id"], "p1", "el panel es la por reenviar más reciente, no el aviso");
+  const sueltas = conClase(vista, "tarjeta").map((x) => x.attrs["data-id"]);
+  assert.deepEqual(sueltas, ["p2"], "la otra por reenviar, suelta; el aviso no");
+  const botones = conClase(vista, "boton-grupo");
+  assert.deepEqual(botones.map((b) => b.attrs.href), ["#/reporte/Avisos%20para%20m%C3%AD", "#/reporte/Smartick", "#/reporte/Reportes%20CHASEP"]);
+  const chasep = botones[2];
+  assert.equal(texto(conClase(chasep, "boton-grupo-nombre")[0]), "Reportes CHASEP");
+  assert.match(texto(conClase(chasep, "boton-grupo-cuenta")[0]), /^5 tarjetas · /);
+  assert.equal(texto(conClase(chasep, "boton-grupo-ultima")[0]), "Corte p1");
+  assert.equal(texto(conClase(chasep, "boton-grupo-marca marca-pendiente")[0]), "2 por reenviar");
+  assert.equal(texto(conClase(botones[1], "boton-grupo-marca")[0]), "1 nueva");
+  assert.equal(conClase(botones[0], "boton-grupo-marca").length, 0, "sin nada nuevo ni pendiente, sin marca");
+  assert.equal(conClase(vista, "boton-mas").length, 0, "agrupada no pagina");
+  assert.equal(conClase(vista, "fila-avisos").length, 0, "la fila de avisos ya es un botón");
   salir(vista, "chasep:envio");
 });
 
@@ -447,7 +499,8 @@ test("bandeja (mosaico): la etiqueta va en el panel y en la tarjeta; el aviso tr
   assert.deepEqual(enlaces.map((x) => x.attrs.href), ["#/tarjeta/f1", "#/tarjeta/f2"]);
   assert.deepEqual(enlaces.map(texto), ["Corte f1", "Corte f2"]);
   assert.equal(buscar(bloque, (n) => n.etiqueta === "li").length, 2);
-  assert.match(texto(bloque), /Hoy 16:30|Ayer 16:30|\d{2}:\d{2}/, "con la hora del cambio");
+  // Con la hora del cambio; pasada una semana, textoFecha da la fecha corta ("4 dic").
+  assert.match(texto(bloque), /Hoy 16:30|Ayer 16:30|\d{2}:\d{2}|· \d{1,2} [a-z]{3}/, "con la hora del cambio");
 
   const [panel] = conClase(vista, "panel-navy");
   const [tarjeta] = conClase(vista, "tarjeta");
@@ -611,4 +664,59 @@ test("detalle: con un solo destino pendiente de varios no hay «Marcar todo»; l
   assert.equal(botonCon(portal, "Marcar como enviado").length, 0);
   assert.equal(botonCon(portal, "Marcar como hecha").length, 1);
   salir(portal, "hashchange");
+});
+
+// --- Pantalla de un reporte (#/reporte/<grupo>, 12-dic-2026) ---
+const { vistaReporte } = await import("../../app/js/reporte.js");
+
+test("reporte: pide las tarjetas de los tipos del grupo, las muestra por día y pagina con «Cargar más»", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  empezar();
+  tiposConfig = [
+    { id: "budget", nombre: "Budget", grupo: "Reportes CHASEP" }, { id: "compras", nombre: "Compras CHASEP", grupo: "Reportes CHASEP" },
+    { id: "smartick", nombre: "Smartick", grupo: "Smartick" },
+  ];
+  t.after(() => { tiposConfig = [{ id: "budget", nombre: "Budget" }]; });
+  const b1 = resumen("b1", "Grupo Norte", { estado: "reenviada", fecha: "2026-12-09T17:05:00-06:00" });
+  const c1 = resumen("c1x", "Grupo Sur", { tipo: "compras", estado: "reenviada", fecha: "2026-12-08T17:05:00-06:00" });
+  responder = ({ ruta }) => {
+    if (!ruta.startsWith("/cards?")) return null;
+    return ruta.includes("cursor=") ? { cards: [c1], siguiente: null, por_reenviar: 0 } : { cards: [b1], siguiente: "pag2", por_reenviar: 0 };
+  };
+  const vista = vistaReporte({ grupo: "Reportes CHASEP" });
+  await esperar();
+
+  const listas = peticiones.filter((p) => p.ruta.startsWith("/cards?")).map((p) => p.ruta);
+  assert.deepEqual(listas, ["/cards?vista=bandeja&tipo=budget%2Ccompras&limite=30"]);
+  assert.equal(texto(buscar(vista, (n) => n.etiqueta === "h1")[0]), "Reportes CHASEP");
+  assert.equal(texto(conClase(vista, "subtitulo")[0]), "Budget · Compras CHASEP", "dice qué tipos junta");
+  assert.equal(buscar(vista, (n) => n.etiqueta === "a" && n.attrs["data-id"] === "b1").length, 1);
+  const [mas] = conClase(vista, "boton-mas");
+  mas.oyentes.click[0]();
+  await esperar();
+  assert.equal(peticiones.at(-1).ruta, "/cards?vista=bandeja&tipo=budget%2Ccompras&limite=30&cursor=pag2");
+  assert.deepEqual(buscar(vista, (n) => n.etiqueta === "a" && n.attrs["data-id"]).map((n) => n.attrs["data-id"]), ["b1", "c1x"]);
+  assert.equal(conClase(vista, "boton-mas").length, 0, "sin más páginas, sin botón");
+  salir(vista, "chasep:tarjeta");
+});
+
+test("reporte: un grupo sin tipos en la config no pide tarjetas y dice que no hay; si falla, ofrece Reintentar", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  empezar();
+  responder = () => null;
+  const vacia = vistaReporte({ grupo: "No existe" });
+  await esperar();
+  assert.equal(peticiones.filter((p) => p.ruta.startsWith("/cards?")).length, 0);
+  assert.match(texto(vacia), /No hay tarjetas de este reporte en la bandeja\./);
+  salir(vacia, "chasep:tarjeta");
+
+  empezar();
+  tiposConfig = [{ id: "smartick", nombre: "Smartick", grupo: "Smartick" }];
+  t.after(() => { tiposConfig = [{ id: "budget", nombre: "Budget" }]; });
+  responder = ({ ruta }) => (ruta.startsWith("/cards?") ? new Response("{}", { status: 503 }) : null);
+  const conError = vistaReporte({ grupo: "Smartick" });
+  await esperar();
+  assert.match(texto(conError), /No se pudo cargar este reporte\./);
+  assert.equal(buscar(conError, (n) => n.etiqueta === "button" && texto(n) === "Reintentar").length, 1);
+  salir(conError, "chasep:tarjeta");
 });

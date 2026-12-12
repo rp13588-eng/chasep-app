@@ -79,6 +79,8 @@ export type Tipo = {
   pie: string;
   aviso: boolean;
   solo_lectura: boolean;
+  /** Nombre del botón de la bandeja donde va (migración 0010). Sin él, "Otros". No se edita en Ajustes. */
+  grupo?: string;
 };
 
 export type Config = {

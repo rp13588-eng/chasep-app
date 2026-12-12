@@ -12,6 +12,7 @@ export const TRAZOS_LISTA = {
 };
 
 export const rutaTarjeta = (id) => `#/tarjeta/${encodeURIComponent(id)}`;
+export const rutaReporte = (grupo) => `#/reporte/${encodeURIComponent(grupo)}`;
 
 /** La pastilla "Cambió después de reenviar" (sin aria-hidden: el texto lo leen los lectores de pantalla). */
 export const etiquetaCambio = () => h("span", { class: "etiqueta-cambio" }, "Cambió después de reenviar");

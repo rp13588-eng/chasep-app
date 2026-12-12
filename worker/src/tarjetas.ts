@@ -174,9 +174,40 @@ function decodificarCursor(s: string): { fecha: string; id: string } | null {
 
 const escaparLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
+const ID_TIPO = /^[a-z0-9_]{1,40}$/;
+const MAX_TIPOS_FILTRO = 20;
+
 export const tarjetas = new Hono<Ambiente>();
 tarjetas.use("/cards", exigirSesion);
 tarjetas.use("/cards/*", exigirSesion);
+tarjetas.use("/bandeja/*", exigirSesion);
+
+type FilaConteo = { tipo: string; n: number; nuevos: number; por_reenviar: number };
+type FilaUltima = { tipo: string; id: string; titulo: string; fecha: string };
+
+// Los botones de la bandeja (un grupo por reporte): cuántas tarjetas hay en la bandeja por tipo, cuántas sin ver,
+// cuántas por reenviar y la más reciente. La app junta los tipos por su `grupo` de la config.
+tarjetas.get("/bandeja/resumen", async (c) => {
+  const db = c.env.DB;
+  const [conteos, ultimas] = await db.batch([
+    db.prepare(
+      `SELECT tipo, count(*) AS n, sum(visto_en IS NULL) AS nuevos, sum(estado = 'por_reenviar') AS por_reenviar
+         FROM cards WHERE en_bandeja = 1 GROUP BY tipo`,
+    ),
+    db.prepare(
+      `SELECT tipo, id, titulo, fecha FROM (
+         SELECT tipo, id, titulo, fecha, row_number() OVER (PARTITION BY tipo ORDER BY fecha DESC, id DESC) AS r
+           FROM cards WHERE en_bandeja = 1)
+        WHERE r = 1`,
+    ),
+  ]);
+  const ultima = new Map((ultimas.results as FilaUltima[]).map((u) => [u.tipo, { id: u.id, titulo: u.titulo, fecha: u.fecha }]));
+  return c.json({
+    tipos: (conteos.results as FilaConteo[]).map((f) => ({
+      tipo: f.tipo, n: f.n, nuevos: f.nuevos, por_reenviar: f.por_reenviar, ultima: ultima.get(f.tipo) ?? null,
+    })),
+  });
+});
 
 tarjetas.get("/cards", async (c) => {
   const p = c.req.query();
@@ -209,9 +240,12 @@ tarjetas.get("/cards", async (c) => {
     cond.push("c.busqueda LIKE ? ESCAPE '\\'");
     args.push(`%${escaparLike(plegar(p.q).trim())}%`);
   }
-  if (p.tipo) {
-    cond.push("c.tipo = ?");
-    args.push(p.tipo);
+  if (p.tipo !== undefined) {
+    // Uno o varios ids de tipo separados por coma (un botón de la bandeja junta varios tipos).
+    const lista = p.tipo.split(",");
+    if (lista.length > MAX_TIPOS_FILTRO || !lista.every((t) => ID_TIPO.test(t))) return malo("tipo");
+    cond.push(`c.tipo IN (${lista.map(() => "?").join(", ")})`);
+    args.push(...lista);
   }
   // Días de CDMX (UTC−6 fijo): [desde 06:00Z, día siguiente a hasta 06:00Z).
   if (p.desde !== undefined) {
