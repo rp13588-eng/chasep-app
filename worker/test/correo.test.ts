@@ -343,3 +343,58 @@ describe("leer un correo (parte 2)", () => {
     expect((await patch("h-s01", { leido: true })).status).toBe(401);
   });
 });
+
+describe("varias conversaciones a la vez (parte 3)", () => {
+  const lote = (cuerpo: unknown) =>
+    pedirCon(SIMULADO, "/correo/lote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+  const ids = async (seccion: string) =>
+    ((await (await pedirCon(SIMULADO, `/correo/mensajes?seccion=${seccion}&dias=30`)).json()) as { mensajes: { id: string }[] }).mensajes.map((m) => m.id);
+
+  it("archivar en bloque y deshacer", async () => {
+    await conectar(SIMULADO);
+    expect(await ids("publicidad")).toEqual(["s05", "s03", "s08", "s12"]);
+    const r = await lote({ hilos: ["h-s05", "h-s03"], accion: "archivar" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, hechos: ["h-s05", "h-s03"], fallidos: [] });
+    expect(await ids("publicidad")).toEqual(["s08", "s12"]);
+    expect((await lote({ hilos: ["h-s05", "h-s03"], accion: "recibidos" })).status).toBe(200);
+    expect(await ids("publicidad")).toEqual(["s05", "s03", "s08", "s12"]);
+  });
+
+  it("papelera en bloque y deshacer (regresa a Recibidos); una que ya no existe no frena las demás", async () => {
+    await conectar(SIMULADO);
+    const r = await lote({ hilos: ["h-s06", "h-zzz", "h-s07", "h-s06"], accion: "papelera" });
+    expect(await r.json()).toEqual({ ok: true, hechos: ["h-s06", "h-s07"], fallidos: ["h-zzz"] });
+    expect(await ids("avisos")).toEqual(["s09", "s11"]);
+    expect((await lote({ hilos: ["h-s06", "h-s07"], accion: "sacar_papelera" })).status).toBe(200);
+    expect(await ids("avisos")).toEqual(["s06", "s09", "s07", "s11"]);
+  });
+
+  it("Darme de baja: el detalle dice si el correo trae List-Unsubscribe", async () => {
+    await conectar(SIMULADO);
+    expect(((await (await pedirCon(SIMULADO, "/correo/mensajes/s05")).json()) as { baja: boolean }).baja).toBe(true);
+    expect(((await (await pedirCon(SIMULADO, "/correo/mensajes/s02")).json()) as { baja: boolean }).baja).toBe(false);
+  });
+
+  it("valida el lote, pide sesión y responde 409 sin Gmail", async () => {
+    for (const malo of [{}, { hilos: ["h-s05"], accion: "borrar" }, { hilos: [], accion: "archivar" }, { hilos: ["a b"], accion: "archivar" },
+      { hilos: Array.from({ length: 21 }, (_, i) => `h-${i}`), accion: "archivar" }]) {
+      expect((await lote(malo)).status).toBe(400);
+    }
+    expect((await lote({ hilos: ["h-s05"], accion: "archivar" })).status).toBe(409);
+    auth = {};
+    expect((await lote({ hilos: ["h-s05"], accion: "archivar" })).status).toBe(401);
+  });
+
+  it("si Gmail falla en todas, 502; si rechaza el permiso, 409", async () => {
+    let estado = 500;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (u, init) =>
+      String(u).includes("/threads/") ? new Response("{}", { status: estado }) : fetchSimulado(String(u), init as RequestInit));
+    await conectar(REAL);
+    const pedir = (accion: string) =>
+      pedirCon(REAL, "/correo/lote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hilos: ["h-s01", "h-s02"], accion }) });
+    expect((await pedir("papelera")).status).toBe(502);
+    estado = 401;
+    expect((await pedir("archivar")).status).toBe(409);
+  });
+});

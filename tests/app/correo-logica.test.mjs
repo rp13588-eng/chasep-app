@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seccionDeRuta, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo } from "../../app/js/correo-logica.js";
+import { seccionDeRuta, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo, seccionConLote, trozos, textoConfirmarLote, textoLote } from "../../app/js/correo-logica.js";
 import { analizar } from "../../app/js/rutas.js";
 
 test("la ruta #/correo existe", () => {
@@ -56,4 +56,22 @@ test("tamaño de un adjunto", () => {
   assert.equal(textoTamano(800), "800 B");
   assert.equal(textoTamano(48213), "47 KB");
   assert.equal(textoTamano(2.5 * 1024 * 1024), "2.5 MB");
+});
+
+test("seleccionar varias: solo en Publicidad y Avisos, de 20 en 20", () => {
+  assert.equal(seccionConLote("publicidad"), true);
+  assert.equal(seccionConLote("avisos"), true);
+  assert.equal(seccionConLote("trabajo"), false);
+  assert.equal(seccionConLote("pendientes"), false);
+  const lista = Array.from({ length: 45 }, (_, i) => i);
+  assert.deepEqual(trozos(lista).map((t) => t.length), [20, 20, 5]);
+  assert.deepEqual(trozos([]), []);
+});
+
+test("textos de archivar y papelera en bloque", () => {
+  assert.equal(textoConfirmarLote("archivar", 1), "¿Archivar 1 conversación? Salen del Recibidos; siguen en Gmail, en Todos.");
+  assert.equal(textoConfirmarLote("papelera", 4), "¿Mandar 4 conversaciones a la papelera? Gmail las borra solas a los 30 días; hasta entonces se pueden sacar.");
+  assert.equal(textoLote("archivar", 1), "1 conversación archivada");
+  assert.equal(textoLote("archivar", 3, 1), "3 conversaciones archivadas · 1 no se pudo");
+  assert.equal(textoLote("papelera", 5, 2), "5 conversaciones en la papelera · 2 no se pudieron");
 });

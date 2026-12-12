@@ -70,6 +70,7 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
   - `GET /correo/mensajes/:id`: un correo (para, cc, adjuntos, `imagenes_remotas`) y `ver`, el link firmado (15 min) a su cuerpo. Leerlo no lo marca leído.
   - `GET /correo/ver/:id?f=…&imagenes=1`: sin sesión, con la firma. El cuerpo en una página con su propia CSP (sin scripts; imágenes de internet solo con `imagenes=1`); la app lo pone en un iframe (`frame-src` en `app/index.html`).
   - `PATCH /correo/hilos/:hilo`: `{ leido?, estrella?, recibidos?, mensaje? }`. Leído y Recibidos (archivar / deshacer) van sobre la conversación; `estrella: true` pide `mensaje`. 404 si ya no existe.
+  - `POST /correo/lote`: `{ hilos: [hasta 20], accion: archivar|recibidos|papelera|sacar_papelera }` → `{ hechos, fallidos }`. Papelera de Gmail (se vacía sola a los 30 días); `recibidos` y `sacar_papelera` son los Deshacer. El detalle trae `baja` (List-Unsubscribe) para "Darme de baja".
   - Secretos: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `CORREO_CLAVE`. En local, `wrangler dev --var CORREO_SIMULADO:1` (o `preview_start worker-correo`) simula a Google con correos inventados (`worker/src/gmail-simulado.ts`).
 - Cron `*/10 * * * *`: cada disparo revisa los reportes que no llegaron ("⚠️ No llegó <reporte>", una vez por corrida) y recuerda la tarjeta del portal si sigue pendiente (a los 60 min y a las 3 h); el del minuto 0 corre además el resumen de las 6:00 (sale en la primera hora después del silencio).
 - Fase 2: `POST /subscribe`, `GET` y `POST /q/:token` (página de Vanessa).

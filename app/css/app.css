@@ -627,3 +627,13 @@ a.fila-correo:active { background: var(--azul-etiqueta); }
 .correo-cuerpo { display: block; width: 100%; height: max(420px, calc(100vh - 160px)); border: 0; border-radius: var(--radio); background: #FFFFFF; }
 .aviso-accion { display: flex; align-items: center; gap: 14px; }
 .aviso-boton { border: 0; padding: 0; background: none; color: var(--azul-claro); font-size: 13px; font-weight: 700; }
+
+/* Correo · parte 3: seleccionar varias (Publicidad y Avisos). */
+.correo-lote { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.correo-lote .boton-chico:disabled { opacity: 0.55; cursor: default; }
+.correo-lote-cuenta { margin-right: auto; font-size: 13px; font-weight: 600; color: var(--navy); }
+button.fila-correo.eligiendo { width: 100%; border: 0; background: none; font: inherit; text-align: left; color: var(--texto); cursor: pointer; }
+button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqueta); }
+.correo-check { flex-shrink: 0; display: grid; place-items: center; width: 22px; height: 22px; margin-right: 10px; border: 2px solid var(--plata); border-radius: 50%; color: #FFFFFF; }
+.correo-check.elegido { border-color: var(--azul); background: var(--azul); }
+.lista-correo { overflow: hidden; }

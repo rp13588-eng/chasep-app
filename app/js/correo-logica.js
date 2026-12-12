@@ -69,3 +69,32 @@ export function textoTamano(bytes) {
 
 /** "#/correo/<id>" */
 export const rutaCorreo = (id) => `#/correo/${encodeURIComponent(id)}`;
+
+// Parte 3: varias conversaciones a la vez, solo en Publicidad y Avisos.
+export const MAX_LOTE = 20; // por llamada a POST /correo/lote
+export const seccionConLote = (seccion) => seccion === "publicidad" || seccion === "avisos";
+
+/** [1..45] → [[1..20], [21..40], [41..45]] */
+export function trozos(lista, n = MAX_LOTE) {
+  const salida = [];
+  for (let i = 0; i < lista.length; i += n) salida.push(lista.slice(i, i + n));
+  return salida;
+}
+
+const conversaciones = (n) => (n === 1 ? "1 conversación" : `${n} conversaciones`);
+
+/** La pregunta antes de archivar o mandar a la papelera. */
+export function textoConfirmarLote(accion, n) {
+  if (accion === "papelera") {
+    return `¿Mandar ${conversaciones(n)} a la papelera? Gmail las borra solas a los 30 días; hasta entonces se pueden sacar.`;
+  }
+  return `¿Archivar ${conversaciones(n)}? Salen del Recibidos; siguen en Gmail, en Todos.`;
+}
+
+/** El aviso al terminar: "3 conversaciones archivadas · 1 no se pudo". */
+export function textoLote(accion, hechos, fallidos = 0) {
+  const que = accion === "papelera"
+    ? `${conversaciones(hechos)} en la papelera`
+    : `${conversaciones(hechos)} ${hechos === 1 ? "archivada" : "archivadas"}`;
+  return fallidos ? `${que} · ${fallidos === 1 ? "1 no se pudo" : `${fallidos} no se pudieron`}` : que;
+}

@@ -1,7 +1,7 @@
 // Google y Gmail de mentira para el Correo: solo con CORREO_SIMULADO = "1" (vista previa local y pruebas). Responde
 // como las rutas reales que usa `gmail.ts` (token, revocar, perfil, lista y metadatos de un mensaje), con correos
 // inventados cuya edad se cuenta desde ahora. Nada de aquí es de Alejandro.
-type Ficticio = { recibidos?: boolean; id: string; de: string; asunto: string; extracto: string; horas: number; cat: "principal" | "promo" | "avisos"; no_leido: boolean; estrella: boolean };
+type Ficticio = { recibidos?: boolean; papelera?: boolean; id: string; de: string; asunto: string; extracto: string; horas: number; cat: "principal" | "promo" | "avisos"; no_leido: boolean; estrella: boolean };
 
 const ORIGINALES: Ficticio[] = [
   { id: "s01", de: '"Distribuidores Hycite" <avisos@hycite.com>', asunto: "Estado de cuenta de noviembre", extracto: "Adjuntamos el estado de cuenta del periodo. Cualquier duda, escríbanos.", horas: 2, cat: "principal", no_leido: true, estrella: false },
@@ -19,7 +19,7 @@ const ORIGINALES: Ficticio[] = [
   { id: "s13", de: "contabilidad@ejemplo.com", asunto: "Facturas pendientes", extracto: "Faltan tres facturas de noviembre para cerrar la contabilidad.", horas: 24 * 40, cat: "principal", no_leido: false, estrella: true },
 ];
 
-// Estado que cambian "leído", "pendiente" y "archivar" (por isolate). Las pruebas lo reinician.
+// Estado que cambian "leído", "pendiente", "archivar" y "papelera" (por isolate). Las pruebas lo reinician.
 let FICTICIOS: Ficticio[] = ORIGINALES.map((f) => ({ ...f, recibidos: true }));
 export function reiniciarSimulado(): void {
   FICTICIOS = ORIGINALES.map((f) => ({ ...f, recibidos: true }));
@@ -41,7 +41,9 @@ function cuerpo(f: Ficticio) {
       { partId: "0.1", mimeType: "text/html", headers: [{ name: "Content-Type", value: "text/html; charset=UTF-8" }], body: { size: html.length, data: b64(html) } },
     ],
   };
-  if (f.id !== "s01") return { ...alternativa, headers: cabeceras };
+  // Publicidad y avisos traen List-Unsubscribe, como los boletines reales (en Gmail sale "Anular suscripción").
+  const baja = f.cat === "principal" ? [] : [{ name: "List-Unsubscribe", value: "<https://ejemplo.com/baja>" }];
+  if (f.id !== "s01") return { ...alternativa, headers: [...cabeceras, ...baja] };
   return {
     mimeType: "multipart/mixed",
     headers: cabeceras,
@@ -66,6 +68,7 @@ function coincide(f: Ficticio, q: string): boolean {
   const excluir = /-from:\(([^)]*)\)/.exec(q);
   if (incluir && !desde(incluir[1])) return false;
   if (excluir && desde(excluir[1])) return false;
+  if (f.papelera && !/(?:^| )in:trash/.test(q)) return false; // como Gmail: la papelera no sale en las búsquedas
   if (q.includes("in:inbox") && !f.recibidos) return false;
   if (q.includes("is:starred") && !f.estrella) return false;
   if (q.includes("is:unread") && !f.no_leido) return false;
@@ -117,6 +120,13 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
       if (lista.includes("INBOX")) f.recibidos = valor;
     }
     return json({ id: f.id });
+  }
+  const papelera = /^\/threads\/h-([^/]+)\/(trash|untrash)$/.exec(ruta);
+  if (papelera && init?.method === "POST") {
+    const f = FICTICIOS.find((x) => x.id === papelera[1]);
+    if (!f) return json({ error: "no existe" }, 404);
+    f.papelera = papelera[2] === "trash";
+    return json({ id: `h-${f.id}` });
   }
   const m = /^\/messages\/([^/]+)$/.exec(ruta);
   const f = m && FICTICIOS.find((x) => x.id === m[1]);

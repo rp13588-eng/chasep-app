@@ -463,6 +463,10 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
   - Leer aquí: `#/correo/<id>`. El cuerpo lo sirve el Worker (`GET /correo/ver/:id`, firma de 15 min) dentro de un iframe, con su propia CSP: sin scripts, formularios ni imágenes de internet hasta "Mostrar imágenes". Adjuntos: solo nombre y tamaño ("se abren en Gmail"). Leer no lo marca leído.
   - Marcar leído / no leído y Archivar actúan sobre la conversación; Pendiente pone la estrella al correo abierto y "Quitar de Pendientes" la quita de toda la conversación. Archivar pregunta antes y deja "Deshacer" 8 s (lo regresa al Recibidos).
 - [ ] **3. En bloque:** en Publicidad y Avisos, seleccionar varios y archivar o mandar a la papelera, con confirmación y "Deshacer". "Darme de baja" abre el correo en Gmail.
+  - Hecha en la rama `correo` (12-dic-2026), sin publicar. Probada con Gmail simulado (pruebas del Worker y vista previa en celular y Mac).
+  - "Seleccionar" (solo Publicidad y Avisos): tocar una fila la marca; "Todas" / "Ninguna", "Archivar", "Papelera" y "Cancelar". Las dos acciones preguntan antes con el número de conversaciones; al terminar, "Deshacer" 8 s (Papelera: las saca y las regresa al Recibidos). Lo que no se pudo queda seleccionado.
+  - Papelera = la de Gmail, que la vacía sola a los 30 días: la app nunca borra para siempre. Van de 20 en 20 (`POST /correo/lote`).
+  - "Darme de baja" (en el lector, en Publicidad y Avisos o si el correo trae List-Unsubscribe): abre el correo en Gmail, donde sale "Anular suscripción" junto al remitente. La app no se da de baja por su cuenta.
 - [ ] **4. Responder:** escribe, toca Enviar, ve a quién va, el asunto y el texto completo, y solo se envía al confirmar.
 
 ## Terminado cuando

@@ -1,6 +1,8 @@
 // Correo (12-dic-2026). Pestaña aparte de los reportes. Parte 1: conectar Gmail y cuatro secciones (Trabajo,
 // Pendientes, Publicidad, Avisos) con filtros de 7 / 30 días y "Solo no leídos". Parte 2: abrir un correo (#/correo/<id>)
 // sin marcarlo leído, con Abrir en Gmail, Marcar leído, Pendiente (estrella) y Archivar (pregunta antes, con Deshacer).
+// Parte 3: en Publicidad y Avisos, "Seleccionar" varias para archivarlas o mandarlas a la papelera (pregunta antes, con
+// Deshacer), y "Darme de baja", que abre el correo en Gmail.
 // El cuerpo va en un iframe que sirve el Worker con su propia CSP: sin scripts y sin imágenes de internet hasta pedirlas.
 // La sección y los filtros se recuerdan mientras la app esté abierta. Se recarga al volver a la app y cada 2 min mientras se ve.
 import { pedir, ErrorApi, SinConexion } from "./api.js";
@@ -10,6 +12,7 @@ import { obtener } from "./sesion.js";
 import { textoFecha, textoFechaHora, textoErrorCarga, controlPintado } from "./logica.js";
 import {
   SECCIONES_CORREO, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo,
+  seccionConLote, trozos, textoConfirmarLote, textoLote,
 } from "./correo-logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { botonCargarMas, mensajePanel } from "./lista.js";
@@ -21,6 +24,9 @@ const SOBRE = ["M3 6h18v12H3z", "M3 7l9 6 9-6"];
 const REGRESAR = ["M15 6l-6 6 6 6"];
 const ABRIR = ["M14 4h6v6", "M20 4l-9 9", "M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"];
 const ARCHIVAR = ["M3 5h18v4H3z", "M5 9v10h14V9", "M10 13h4"];
+const PALOMITA = ["M5 12l5 5 9-10"];
+const PAPELERA = ["M4 7h16", "M9 7V4h6v3", "M6 7l1 13h10l1-13"];
+const BAJA = ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M6 6l12 12"];
 const CLIP = ["M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"];
 
 // Se conservan al cambiar de pestaña (la vista se vuelve a crear).
@@ -70,8 +76,9 @@ function panelConectar({ configurado, soloLectura }) {
     nota);
 }
 
-function filaCorreo(m, { seccion, ahora }) {
-  return h("a", { class: `fila fila-correo${m.no_leido ? " no-leido" : ""}`, href: rutaCorreo(m.id), "data-id": m.id },
+function filaCorreo(m, { seccion, ahora, eligiendo = false, elegido = false, alTocar = null }) {
+  const partes = [
+    eligiendo ? h("span", { class: `correo-check${elegido ? " elegido" : ""}`, "aria-hidden": "true" }, elegido ? icono(PALOMITA, 14) : null) : null,
     h("div", { class: "fila-textos" },
       h("div", { class: "fila-arriba" },
         h("span", { class: "fila-titulo", title: m.de.correo }, m.de.nombre),
@@ -80,7 +87,12 @@ function filaCorreo(m, { seccion, ahora }) {
       m.extracto ? h("span", { class: "fila-sub" }, m.extracto) : null),
     h("div", { class: "fila-lado" },
       h("span", { class: "fila-hora" }, textoFecha(m.fecha, ahora)),
-      m.no_leido ? h("span", { class: "punto", "aria-label": "Sin leer" }) : null));
+      m.no_leido ? h("span", { class: "punto", "aria-label": "Sin leer" }) : null),
+  ];
+  const clase = `fila fila-correo${m.no_leido ? " no-leido" : ""}`;
+  // Al seleccionar, tocar la fila la marca o desmarca (no abre el correo).
+  if (eligiendo) return h("button", { class: `${clase} eligiendo`, type: "button", "aria-pressed": String(elegido), "data-id": m.id, onclick: alTocar }, partes);
+  return h("a", { class: clase, href: rutaCorreo(m.id), "data-id": m.id }, partes);
 }
 
 /** Aviso abajo con un botón (Deshacer). Se quita solo a los 8 s o al tocar el botón. */
@@ -102,6 +114,11 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   let error = null;
   let reintentos = 0;
   let turno = 0;
+  // Parte 3: seleccionar varias conversaciones (Publicidad y Avisos) para archivarlas o mandarlas a la papelera.
+  let eligiendo = false;
+  let elegidos = new Set(); // hilos
+  let confirmandoLote = null; // "archivar" | "papelera"
+  let ocupadoLote = false;
   let scrollLista = 0;
   let listaVieja = false; // algo cambió desde el lector: al regresar, la lista se recarga
   const pintado = controlPintado();
@@ -170,6 +187,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     const antes = JSON.stringify(filtros);
     Object.assign(filtros, cambio);
     if (JSON.stringify(filtros) === antes) return;
+    salirDeSeleccion();
     mensajes = [];
     siguiente = null;
     cargando = true;
@@ -187,6 +205,89 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     cargar();
   }
 
+  function salirDeSeleccion() {
+    eligiendo = false;
+    elegidos = new Set();
+    confirmandoLote = null;
+  }
+
+  function repintarLista() {
+    pintado.invalidar();
+    pintar();
+  }
+
+  async function aplicarLote(accion) {
+    const hilos = [...elegidos];
+    ocupadoLote = true;
+    repintarLista();
+    const hechos = [];
+    const fallidos = [];
+    let fallo = null;
+    try {
+      for (const parte of trozos(hilos)) {
+        const r = await pedir("/correo/lote", { metodo: "POST", cuerpo: { hilos: parte, accion } });
+        hechos.push(...r.hechos);
+        fallidos.push(...r.fallidos);
+      }
+    } catch (err) {
+      fallo = err;
+    }
+    ocupadoLote = false;
+    if (fallo instanceof ErrorApi && fallo.estado === 409) {
+      salirDeSeleccion();
+      estado = { ...estado, conectado: false, correo: null };
+      return repintarLista();
+    }
+    const listos = new Set(hechos);
+    mensajes = mensajes.filter((m) => !listos.has(m.hilo));
+    // Lo que no se pudo queda seleccionado, para reintentarlo.
+    const pendientes = hilos.filter((x) => !listos.has(x));
+    elegidos = new Set(pendientes);
+    eligiendo = pendientes.length > 0;
+    confirmandoLote = null;
+    repintarLista();
+    if (!hechos.length) {
+      aviso(fallo instanceof SinConexion ? "Sin conexión: no se cambió nada" : "Gmail no respondió: no se cambió nada");
+      return;
+    }
+    const reverso = accion === "papelera" ? "sacar_papelera" : "recibidos";
+    avisoConAccion(textoLote(accion, hechos.length, pendientes.length), "Deshacer", async () => {
+      try {
+        for (const parte of trozos(hechos)) await pedir("/correo/lote", { metodo: "POST", cuerpo: { hilos: parte, accion: reverso } });
+        aviso("Regresaron al Recibidos");
+      } catch {
+        aviso(accion === "papelera" ? "No se pudo deshacer: búscalas en Gmail, en la Papelera" : "No se pudo deshacer: búscalas en Gmail, en Todos");
+      }
+      cargar();
+    });
+  }
+
+  function barraLote() {
+    if (soloLectura || !seccionConLote(filtros.seccion)) return null;
+    if (!eligiendo) {
+      return h("div", { class: "correo-lote" },
+        h("button", { class: "boton-chico", type: "button", onclick: () => { eligiendo = true; repintarLista(); } }, icono(PALOMITA, 16), "Seleccionar"));
+    }
+    const n = elegidos.size;
+    const todos = mensajes.length > 0 && mensajes.every((m) => elegidos.has(m.hilo));
+    const sinNada = n === 0 || ocupadoLote;
+    const barra = h("div", { class: "correo-lote", role: "group", "aria-label": "Seleccionados" },
+      h("span", { class: "correo-lote-cuenta", "aria-live": "polite" }, n === 1 ? "1 seleccionada" : `${n} seleccionadas`),
+      h("button", { class: "boton-chico", type: "button", disabled: ocupadoLote,
+        onclick: () => { elegidos = todos ? new Set() : new Set(mensajes.map((m) => m.hilo)); confirmandoLote = null; repintarLista(); } },
+      todos ? "Ninguna" : "Todas"),
+      h("button", { class: "boton-chico", type: "button", disabled: sinNada, onclick: () => { confirmandoLote = "archivar"; repintarLista(); } }, icono(ARCHIVAR, 16), "Archivar"),
+      h("button", { class: "boton-chico", type: "button", disabled: sinNada, onclick: () => { confirmandoLote = "papelera"; repintarLista(); } }, icono(PAPELERA, 16), "Papelera"),
+      h("button", { class: "boton-chico", type: "button", disabled: ocupadoLote, onclick: () => { salirDeSeleccion(); repintarLista(); } }, "Cancelar"));
+    if (!confirmandoLote || !n) return barra;
+    return [barra, h("div", { class: "fila-destino confirmar", role: "group", "aria-label": "Confirmar" },
+      h("p", { class: "hoja-texto" }, textoConfirmarLote(confirmandoLote, n)),
+      h("div", { class: "hoja-botones" },
+        h("button", { class: "boton", type: "button", disabled: ocupadoLote, onclick: () => aplicarLote(confirmandoLote) },
+          ocupadoLote ? "Un momento…" : confirmandoLote === "papelera" ? "Sí, a la papelera" : "Sí, archivar"),
+        h("button", { class: "boton boton-claro", type: "button", disabled: ocupadoLote, onclick: () => { confirmandoLote = null; repintarLista(); } }, "Cancelar")))];
+  }
+
   function dibujarContenido(ahora) {
     if (!estado && error) {
       return [mensajePanel(textoErrorCarga("el correo", error instanceof SinConexion, reintentos, false), { alReintentar: reintentar })];
@@ -201,7 +302,20 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     const partes = [];
     if (error) partes.push(h("p", { class: "nota" }, error instanceof SinConexion ? "Sin conexión: se ve lo último que se cargó." : "No se pudo actualizar el correo."));
     if (filtros.seccion === "pendientes") partes.push(h("p", { class: "nota" }, "Pendientes: los de estrella, de cualquier fecha."));
-    partes.push(h("div", { class: "lista lista-correo" }, mensajes.map((m) => filaCorreo(m, { seccion: filtros.seccion, ahora }))));
+    partes.push(...[barraLote()].flat().filter(Boolean));
+    const conLote = eligiendo && seccionConLote(filtros.seccion);
+    partes.push(h("div", { class: "lista lista-correo" }, mensajes.map((m) => filaCorreo(m, {
+      seccion: filtros.seccion,
+      ahora,
+      eligiendo: conLote,
+      elegido: elegidos.has(m.hilo),
+      alTocar: () => {
+        if (ocupadoLote) return;
+        if (elegidos.has(m.hilo)) elegidos.delete(m.hilo); else elegidos.add(m.hilo);
+        confirmandoLote = null;
+        repintarLista();
+      },
+    }))));
     if (siguiente) partes.push(botonCargarMas({ cargando: cargandoMas, alPulsar: () => cargar({ mas: true }) }));
     return partes;
   }
@@ -327,6 +441,11 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     const sinCambios = soloLectura || ocupado;
     const botones = h("div", { class: "correo-acciones" },
       h("a", { class: "boton-chico", href: enlaceGmail(estado?.correo, d.hilo), target: "_blank", rel: "noopener" }, icono(ABRIR, 16), "Abrir en Gmail"),
+      // Darme de baja: Gmail muestra "Anular suscripción" junto al remitente; la app no se da de baja por su cuenta.
+      d.baja || seccionConLote(filtros.seccion)
+        ? h("a", { class: "boton-chico", href: enlaceGmail(estado?.correo, d.hilo), target: "_blank", rel: "noopener",
+          onclick: () => aviso("En Gmail, toca “Anular suscripción” junto al remitente") }, icono(BAJA, 16), "Darme de baja")
+        : null,
       h("button", { class: "boton-chico", type: "button", disabled: sinCambios, onclick: alternarLeido }, d.no_leido ? "Marcar leído" : "Marcar no leído"),
       h("button", { class: `boton-chico${d.estrella ? " activo" : ""}`, type: "button", disabled: sinCambios, "aria-pressed": String(d.estrella), onclick: alternarPendiente },
         icono(ESTRELLA, 16), d.estrella ? "Quitar de Pendientes" : "Pendiente"),
@@ -389,12 +508,12 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   const seVe = () => !document.hidden && vista.isConnected;
   const reloj = setInterval(() => {
     if (!vista.isConnected) return limpiar();
-    if (seVe() && !cargandoMas && !abierto) cargar();
+    if (seVe() && !cargandoMas && !abierto && !eligiendo) cargar();
   }, RECARGA_MS);
   // Al volver de la ventana de Google (o de otra app) se revisa el estado: así aparece la bandeja recién conectada.
   function alVolver() {
     if (!vista.isConnected) return limpiar();
-    if (seVe() && !cargandoMas && !abierto && obtener()) cargar();
+    if (seVe() && !cargandoMas && !abierto && !eligiendo && obtener()) cargar();
   }
   function limpiar() {
     clearInterval(reloj);

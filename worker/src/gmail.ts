@@ -307,6 +307,8 @@ export type Detalle = Mensaje & {
   adjuntos: { nombre: string; tamano: number }[];
   html: boolean;
   imagenes_remotas: boolean;
+  /** Trae List-Unsubscribe: Gmail muestra "Anular suscripción" junto al remitente. */
+  baja: boolean;
 };
 
 type CompletoGmail = MetaGmail & { payload?: ParteGmail };
@@ -348,6 +350,7 @@ export async function leer(env: Cloudflare.Env, id: string): Promise<Detalle> {
     adjuntos: m.payload ? adjuntosDe(m.payload) : [],
     html: cuerpo?.tipo === "html",
     imagenes_remotas: cuerpo?.tipo === "html" && tieneImagenesRemotas(cuerpo.contenido),
+    baja: Boolean(cab("list-unsubscribe")),
   };
 }
 
@@ -358,15 +361,14 @@ export async function paginaDe(env: Cloudflare.Env, id: string): Promise<string>
   return paginaCorreo(await textoCuerpo(env, token, id, m.payload));
 }
 
-async function modificar(env: Cloudflare.Env, ruta: string, agregar: string[], quitar: string[]): Promise<void> {
-  if (!agregar.length && !quitar.length) return;
-  const token = await acceso(env);
+/** POST a Gmail; 401 = permiso que Google ya no acepta, 404 = ya no existe. */
+async function postGmail(env: Cloudflare.Env, token: string, ruta: string, cuerpo?: unknown): Promise<void> {
   let r: Response;
   try {
-    r = await pedirGoogle(env, `${GMAIL}${ruta}/modify`, {
+    r = await pedirGoogle(env, `${GMAIL}${ruta}`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ addLabelIds: agregar, removeLabelIds: quitar }),
+      headers: { Authorization: `Bearer ${token}`, ...(cuerpo ? { "Content-Type": "application/json" } : {}) },
+      ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
     });
   } catch {
     throw new ErrorGmail("Gmail no respondió");
@@ -374,6 +376,11 @@ async function modificar(env: Cloudflare.Env, ruta: string, agregar: string[], q
   if (r.status === 401) throw new SinGmail("Gmail rechazó el acceso");
   if (r.status === 404) throw new NoExiste("no existe");
   if (!r.ok) throw new ErrorGmail(`Gmail ${r.status}`);
+}
+
+async function modificar(env: Cloudflare.Env, ruta: string, agregar: string[], quitar: string[]): Promise<void> {
+  if (!agregar.length && !quitar.length) return;
+  await postGmail(env, await acceso(env), `${ruta}/modify`, { addLabelIds: agregar, removeLabelIds: quitar });
 }
 
 /** El correo o la conversación ya no existe (se borró en Gmail). */
@@ -395,6 +402,36 @@ export async function cambiarHilo(
   if (c.estrella === false) quitar.push("STARRED");
   await modificar(env, `/threads/${hilo}`, agregar, quitar);
   if (c.estrella === true && c.mensaje) await modificar(env, `/messages/${c.mensaje}`, ["STARRED"], []);
+}
+
+export type AccionLote = "archivar" | "recibidos" | "papelera" | "sacar_papelera";
+export const ACCIONES_LOTE: readonly AccionLote[] = ["archivar", "recibidos", "papelera", "sacar_papelera"];
+/** Hasta 20 conversaciones por llamada: sacar de la papelera usa 2 llamadas a Gmail por conversación (límite de 50). */
+export const MAX_LOTE = 20;
+
+/**
+ * Varias conversaciones a la vez (Publicidad y Avisos). Archivar quita la etiqueta de Recibidos; Papelera la manda a
+ * la papelera de Gmail, que la vacía sola a los 30 días: desde aquí nunca se borra nada para siempre. "recibidos" y
+ * "sacar_papelera" son sus Deshacer (sacar de la papelera también la regresa a Recibidos). Si Google ya no acepta el
+ * permiso, falla todo (SinGmail); si una conversación falla, sigue con las demás y la devuelve en `fallidos`.
+ */
+export async function lote(env: Cloudflare.Env, hilos: string[], accion: AccionLote): Promise<{ hechos: string[]; fallidos: string[] }> {
+  const token = await acceso(env);
+  const uno = async (hilo: string) => {
+    const ruta = `/threads/${hilo}`;
+    if (accion === "archivar") return postGmail(env, token, `${ruta}/modify`, { removeLabelIds: ["INBOX"] });
+    if (accion === "recibidos") return postGmail(env, token, `${ruta}/modify`, { addLabelIds: ["INBOX"] });
+    if (accion === "papelera") return postGmail(env, token, `${ruta}/trash`);
+    await postGmail(env, token, `${ruta}/untrash`);
+    await postGmail(env, token, `${ruta}/modify`, { addLabelIds: ["INBOX"] });
+  };
+  const resultados = await Promise.allSettled(hilos.map(uno));
+  if (resultados.some((r) => r.status === "rejected" && r.reason instanceof SinGmail)) throw new SinGmail("Gmail rechazó el acceso");
+  const hechos: string[] = [];
+  const fallidos: string[] = [];
+  resultados.forEach((r, i) => (r.status === "fulfilled" ? hechos : fallidos).push(hilos[i]));
+  if (!hechos.length && resultados.some((r) => r.status === "rejected" && r.reason instanceof ErrorGmail)) throw new ErrorGmail("Gmail no respondió al lote");
+  return { hechos, fallidos };
 }
 
 /** Firma de la dirección de la página de un correo: vale 15 min, sin pasar por la sesión (un iframe no manda encabezados). */

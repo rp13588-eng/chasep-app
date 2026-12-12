@@ -23,6 +23,10 @@ import {
   urlConectar,
   type ListaTrabajo,
   type Seccion,
+  ACCIONES_LOTE,
+  MAX_LOTE,
+  lote,
+  type AccionLote,
 } from "./gmail";
 import { cspCorreo } from "./gmail-mime";
 import { ahoraISO } from "./util";
@@ -224,5 +228,23 @@ correo.patch("/correo/hilos/:hilo", exigirSesion, async (c) => {
     return c.json({ ok: true });
   } catch (e) {
     return errorGmail(c, e, "correo cambiar");
+  }
+});
+
+// Parte 3: varias conversaciones a la vez (Publicidad y Avisos): archivar o papelera, y sus Deshacer. La app pregunta antes.
+correo.post("/correo/lote", exigirSesion, async (c) => {
+  const b = (await c.req.json().catch(() => null)) as { hilos?: unknown; accion?: unknown } | null;
+  if (!b || typeof b !== "object") return c.json({ error: "Cuerpo no válido", campo: "cuerpo" }, 400);
+  if (typeof b.accion !== "string" || !ACCIONES_LOTE.includes(b.accion as AccionLote)) return c.json({ error: "Acción no válida", campo: "accion" }, 400);
+  const hilos = b.hilos;
+  if (!Array.isArray(hilos) || !hilos.length || hilos.length > MAX_LOTE) {
+    return c.json({ error: `Entre 1 y ${MAX_LOTE} conversaciones`, campo: "hilos" }, 400);
+  }
+  if (!hilos.every((h) => typeof h === "string" && idValido(h))) return c.json({ error: "Conversación no válida", campo: "hilos" }, 400);
+  try {
+    const r = await lote(c.env, [...new Set(hilos as string[])], b.accion as AccionLote);
+    return c.json({ ok: true, ...r });
+  } catch (e) {
+    return errorGmail(c, e, "correo lote");
   }
 });
