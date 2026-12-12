@@ -2,7 +2,8 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cifrar, descifrar } from "../src/correo-cifrado";
 import { analizarRemitente, consultaGmail, sinEntidades } from "../src/gmail";
-import { fetchSimulado, reiniciarSimulado } from "../src/gmail-simulado";
+import { fetchSimulado, reiniciarSimulado, enviadosSimulados } from "../src/gmail-simulado";
+import { asuntoRespuesta, destinatarios, direcciones, mimeRespuesta } from "../src/gmail-respuesta";
 import { cuerpoDe, decodificar, limpiarHtml, tieneImagenesRemotas, cspCorreo } from "../src/gmail-mime";
 import { app } from "../src/index";
 import { sesionDePrueba } from "./ayudas";
@@ -396,5 +397,86 @@ describe("varias conversaciones a la vez (parte 3)", () => {
     expect((await pedir("papelera")).status).toBe(502);
     estado = 401;
     expect((await pedir("archivar")).status).toBe(409);
+  });
+});
+
+describe("responder (parte 4)", () => {
+  const cabeceras = (h: Record<string, string>) => (n: string) => h[n] ?? "";
+  const decodificar = (raw: string) => {
+    const bin = atob(raw.replace(/-/g, "+").replace(/_/g, "/"));
+    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  };
+  const cuerpoDe = (mime: string) => {
+    const b = mime.split("\r\n\r\n")[1].replace(/\r\n/g, "");
+    return new TextDecoder().decode(Uint8Array.from(atob(b), (c) => c.charCodeAt(0)));
+  };
+
+  it("a quién va: Reply-To o remitente; a todos agrega Para y Cc; nunca a la propia cuenta", () => {
+    const yo = "yo@ejemplo.com";
+    const original = cabeceras({ from: '"Ana" <Ana@x.com>', to: "Yo <yo@ejemplo.com>, Beto <beto@x.com>", cc: "carla@y.com, ana@x.com" });
+    expect(destinatarios(original, yo, false)).toEqual({ para: ["ana@x.com"], cc: [] });
+    expect(destinatarios(original, yo, true)).toEqual({ para: ["ana@x.com"], cc: ["beto@x.com", "carla@y.com"] });
+    expect(destinatarios(cabeceras({ from: "boletin@x.com", "reply-to": "respuestas@x.com" }), yo, false).para).toEqual(["respuestas@x.com"]);
+    expect(destinatarios(cabeceras({ from: "boletin@x.com", "reply-to": "respuestas@x.com", to: "yo@ejemplo.com" }), yo, true).cc).toEqual([]);
+    // Lo mandó Alejandro: a todos agrega a los demás, no a sí mismo.
+    expect(destinatarios(cabeceras({ from: "yo@ejemplo.com", to: "beto@x.com, carla@y.com" }), yo, true)).toEqual({ para: ["beto@x.com", "carla@y.com"], cc: [] });
+    // Un correo que mandó Alejandro: la respuesta va a los de Para.
+    expect(destinatarios(cabeceras({ from: "yo@ejemplo.com", to: "beto@x.com" }), yo, false).para).toEqual(["beto@x.com"]);
+    expect(direcciones('"Pérez, Juan" <juan@x.com>, otro@y.mx')).toEqual(["juan@x.com", "otro@y.mx"]);
+  });
+
+  it("asunto Re: sin repetir ni saltos de línea; MIME con acentos, conversación y sin inyección de encabezados", () => {
+    expect(asuntoRespuesta("Pedido")).toBe("Re: Pedido");
+    expect(asuntoRespuesta("RE: Pedido")).toBe("RE: Pedido");
+    expect(asuntoRespuesta("Hola\r\nBcc: malo@x.com")).toBe("Re: Hola Bcc: malo@x.com");
+    const mime = decodificar(mimeRespuesta({
+      de: "yo@ejemplo.com", para: ["ana@x.com"], cc: ["beto@x.com"], asunto: "Re: Depósitos",
+      enRespuestaA: "<abc@x.com>", referencias: "<uno@x.com> basura", texto: "Hola Ana:\nRecibido, gracias.\n— Alejandro",
+    }));
+    expect(mime).toContain("From: yo@ejemplo.com\r\nTo: ana@x.com\r\nCc: beto@x.com\r\n");
+    expect(mime).toContain("Subject: =?UTF-8?B?");
+    expect(mime).toContain("In-Reply-To: <abc@x.com>\r\nReferences: <uno@x.com> <abc@x.com>\r\n");
+    expect(mime).not.toMatch(/^Bcc:/m);
+    expect(cuerpoDe(mime)).toBe("Hola Ana:\r\nRecibido, gracias.\r\n— Alejandro");
+  });
+
+  it("el detalle dice a quién iría la respuesta", async () => {
+    await conectar(SIMULADO);
+    const d = (await (await pedirCon(SIMULADO, "/correo/mensajes/s01")).json()) as { respuesta: unknown };
+    expect(d.respuesta).toEqual({ asunto: "Re: Estado de cuenta de noviembre", para: ["avisos@hycite.com"], cc_todos: ["contabilidad@ejemplo.com"] });
+    const promo = (await (await pedirCon(SIMULADO, "/correo/mensajes/s05")).json()) as { respuesta: { para: string[] } };
+    expect(promo.respuesta.para).toEqual(["respuestas@tienda.ejemplo"]);
+  });
+
+  const enviar = (cuerpo: unknown) =>
+    pedirCon(SIMULADO, "/correo/responder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+
+  it("envía en la conversación solo a los destinatarios que se vieron", async () => {
+    await conectar(SIMULADO);
+    const r = await enviar({ id: "s01", texto: "Recibido, gracias.", todos: true, para: ["avisos@hycite.com"], cc: ["contabilidad@ejemplo.com"] });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, para: ["avisos@hycite.com"], cc: ["contabilidad@ejemplo.com"], asunto: "Re: Estado de cuenta de noviembre" });
+    expect(enviadosSimulados()).toHaveLength(1);
+    const { raw, threadId } = enviadosSimulados()[0];
+    expect(threadId).toBe("h-s01");
+    const mime = decodificar(raw);
+    expect(mime).toContain("From: alejandro@ejemplo.com\r\nTo: avisos@hycite.com\r\nCc: contabilidad@ejemplo.com\r\n");
+    expect(mime).toContain("In-Reply-To: <s01@simulado.ejemplo>");
+    expect(cuerpoDe(mime)).toBe("Recibido, gracias.");
+  });
+
+  it("no envía si los destinatarios no son los que se vieron, ni sin texto, ni sin sesión o sin Gmail", async () => {
+    expect((await enviar({ id: "s01", texto: "Hola", para: ["avisos@hycite.com"] })).status).toBe(409); // sin Gmail
+    await conectar(SIMULADO);
+    expect((await enviar({ id: "s01", texto: "Hola", para: ["otro@x.com"] })).status).toBe(409);
+    expect((await enviar({ id: "s01", texto: "Hola", todos: false, para: ["avisos@hycite.com"], cc: ["contabilidad@ejemplo.com"] })).status).toBe(409);
+    for (const malo of [{ id: "s01", texto: "  ", para: ["avisos@hycite.com"] }, { id: "s01", texto: "x".repeat(20_001), para: ["avisos@hycite.com"] },
+      { id: "a b", texto: "Hola", para: [] }, { id: "s01", texto: "Hola", para: "avisos@hycite.com" }, { id: "s01", texto: "Hola", todos: "sí", para: [] }]) {
+      expect((await enviar(malo)).status).toBe(400);
+    }
+    expect((await enviar({ id: "zzz", texto: "Hola", para: ["a@x.com"] })).status).toBe(404);
+    auth = {};
+    expect((await enviar({ id: "s01", texto: "Hola", para: ["avisos@hycite.com"] })).status).toBe(401);
+    expect(enviadosSimulados()).toHaveLength(0);
   });
 });

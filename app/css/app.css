@@ -637,3 +637,10 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 .correo-check { flex-shrink: 0; display: grid; place-items: center; width: 22px; height: 22px; margin-right: 10px; border: 2px solid var(--plata); border-radius: 50%; color: #FFFFFF; }
 .correo-check.elegido { border-color: var(--azul); background: var(--azul); }
 .lista-correo { overflow: hidden; }
+
+/* Correo · parte 4: responder (escribir y revisar antes de enviar). */
+.correo-responder { display: flex; flex-direction: column; gap: 8px; }
+.correo-responder .chip { align-self: flex-start; }
+.correo-responder .pie-area { min-height: 160px; }
+.correo-revisar-texto { margin: 4px 0; padding: 12px 14px; border-radius: 14px; background: var(--fondo); font: inherit; font-size: 14px; line-height: 1.45; color: var(--texto); white-space: pre-wrap; overflow-wrap: anywhere; }
+.correo-responder-caja:empty { display: none; }

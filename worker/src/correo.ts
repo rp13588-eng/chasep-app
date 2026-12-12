@@ -27,6 +27,8 @@ import {
   MAX_LOTE,
   lote,
   type AccionLote,
+  CambioDestinatarios,
+  responder,
 } from "./gmail";
 import { cspCorreo } from "./gmail-mime";
 import { ahoraISO } from "./util";
@@ -246,5 +248,30 @@ correo.post("/correo/lote", exigirSesion, async (c) => {
     return c.json({ ok: true, ...r });
   } catch (e) {
     return errorGmail(c, e, "correo lote");
+  }
+});
+
+// Parte 4: responder. La app manda el texto y los destinatarios que mostró; el Worker los vuelve a armar con el
+// original y solo envía si coinciden. No hay Deshacer: la confirmación en la app es antes de llegar aquí.
+const MAX_TEXTO = 20_000;
+correo.post("/correo/responder", exigirSesion, async (c) => {
+  const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!b || typeof b !== "object") return c.json({ error: "Cuerpo no válido", campo: "cuerpo" }, 400);
+  if (typeof b.id !== "string" || !idValido(b.id)) return c.json({ error: "Correo no válido", campo: "id" }, 400);
+  if (typeof b.texto !== "string" || !b.texto.trim()) return c.json({ error: "Escribe la respuesta", campo: "texto" }, 400);
+  if (b.texto.length > MAX_TEXTO) return c.json({ error: `Hasta ${MAX_TEXTO} caracteres`, campo: "texto" }, 400);
+  if (b.todos !== undefined && typeof b.todos !== "boolean") return c.json({ error: "todos: sí o no", campo: "todos" }, 400);
+  const lista = (v: unknown) => (Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]).map((x) => x.toLowerCase()) : null);
+  const para = lista(b.para);
+  const cc = lista(b.cc ?? []);
+  if (!para || !cc) return c.json({ error: "Destinatarios no válidos", campo: "para" }, 400);
+  try {
+    const r = await responder(c.env, b.id, b.texto, b.todos === true, { para, cc });
+    return c.json({ ok: true, ...r });
+  } catch (e) {
+    if (e instanceof CambioDestinatarios) {
+      return c.json({ error: "Los destinatarios ya no coinciden: abre el correo otra vez", campo: "para" }, 409);
+    }
+    return errorGmail(c, e, "correo responder");
   }
 });

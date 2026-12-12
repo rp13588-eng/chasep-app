@@ -2,7 +2,8 @@
 // Pendientes, Publicidad, Avisos) con filtros de 7 / 30 días y "Solo no leídos". Parte 2: abrir un correo (#/correo/<id>)
 // sin marcarlo leído, con Abrir en Gmail, Marcar leído, Pendiente (estrella) y Archivar (pregunta antes, con Deshacer).
 // Parte 3: en Publicidad y Avisos, "Seleccionar" varias para archivarlas o mandarlas a la papelera (pregunta antes, con
-// Deshacer), y "Darme de baja", que abre el correo en Gmail.
+// Deshacer), y "Darme de baja", que abre el correo en Gmail. Parte 4: "Responder": se escribe, se revisa a quién va
+// (los destinatarios los arma el Worker) y el texto completo, y solo se envía con "Sí, enviar".
 // El cuerpo va en un iframe que sirve el Worker con su propia CSP: sin scripts y sin imágenes de internet hasta pedirlas.
 // La sección y los filtros se recuerdan mientras la app esté abierta. Se recarga al volver a la app y cada 2 min mientras se ve.
 import { pedir, ErrorApi, SinConexion } from "./api.js";
@@ -24,6 +25,7 @@ const SOBRE = ["M3 6h18v12H3z", "M3 7l9 6 9-6"];
 const REGRESAR = ["M15 6l-6 6 6 6"];
 const ABRIR = ["M14 4h6v6", "M20 4l-9 9", "M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"];
 const ARCHIVAR = ["M3 5h18v4H3z", "M5 9v10h14V9", "M10 13h4"];
+const RESPONDER = ["M9 14L4 9l5-5", "M4 9h11a5 5 0 0 1 5 5v5"];
 const PALOMITA = ["M5 12l5 5 9-10"];
 const PAPELERA = ["M4 7h16", "M9 7V4h6v3", "M6 7l1 13h10l1-13"];
 const BAJA = ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M6 6l12 12"];
@@ -131,6 +133,9 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   let confirmandoArchivar = false;
   let ocupado = false;
   let turnoLector = 0;
+  // Parte 4: responder. Se escribe, se revisa (a quién va y el texto completo) y solo se envía al confirmar.
+  let respuesta = null; // { abierta, texto, todos, revisando, enviando }
+  let cajaRespuesta = null;
 
   const subtitulo = h("span", { class: "subtitulo" }, " ");
   const chipsSeccion = SECCIONES_CORREO.map((s) =>
@@ -349,6 +354,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
       detalle = null;
       imagenes = false;
       confirmandoArchivar = false;
+      respuesta = null;
       lista.hidden = true;
       lector.hidden = false;
       window.scrollTo(0, 0);
@@ -440,6 +446,9 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     const d = detalle;
     const sinCambios = soloLectura || ocupado;
     const botones = h("div", { class: "correo-acciones" },
+      d.respuesta?.para.length && !respuesta?.abierta
+        ? h("button", { class: "boton-chico", type: "button", disabled: soloLectura, onclick: abrirRespuesta }, icono(RESPONDER, 16), "Responder")
+        : null,
       h("a", { class: "boton-chico", href: enlaceGmail(estado?.correo, d.hilo), target: "_blank", rel: "noopener" }, icono(ABRIR, 16), "Abrir en Gmail"),
       // Darme de baja: Gmail muestra "Anular suscripción" junto al remitente; la app no se da de baja por su cuenta.
       d.baja || seccionConLote(filtros.seccion)
@@ -460,6 +469,83 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
         h("button", { class: "boton boton-claro", type: "button", onclick: () => { confirmandoArchivar = false; pintarLector(); } }, "Cancelar")))];
   }
 
+  function abrirRespuesta() {
+    // Si ya había escrito algo en este correo y canceló, lo recupera.
+    respuesta = { texto: "", todos: false, ...respuesta, abierta: true, revisando: false, enviando: false };
+    pintarLector();
+    cajaRespuesta?.querySelector("textarea")?.focus();
+  }
+
+  const destinatariosDe = () => ({ para: detalle.respuesta.para, cc: respuesta.todos ? detalle.respuesta.cc_todos : [] });
+
+  async function enviarRespuesta() {
+    if (!respuesta || respuesta.enviando) return;
+    respuesta.enviando = true;
+    pintarRespuesta();
+    const { para, cc } = destinatariosDe();
+    try {
+      await pedir("/correo/responder", { metodo: "POST", cuerpo: { id: detalle.id, texto: respuesta.texto, todos: respuesta.todos, para, cc } });
+      respuesta = null;
+      listaVieja = true;
+      pintarLector();
+      aviso(`Respuesta enviada a ${para.join(", ")}${cc.length ? ` y ${cc.length} en copia` : ""}`);
+    } catch (err) {
+      respuesta.enviando = false;
+      if (err instanceof ErrorApi && err.estado === 409 && err.cuerpo?.campo === "para") {
+        // Lo que se vio ya no es lo que saldría: no se envió. Se recarga el correo y vuelve a revisar.
+        respuesta.revisando = false;
+        aviso("No se envió: los destinatarios cambiaron. Revísalos otra vez");
+        return abrir(detalle.id, { conImagenes: imagenes });
+      }
+      if (err instanceof ErrorApi && err.estado === 409) {
+        aviso("No se envió: Gmail no está conectado");
+        estado = { ...estado, conectado: false, correo: null };
+        return ir("#/correo");
+      }
+      aviso(err instanceof SinConexion ? "Sin conexión: no se envió" : err instanceof ErrorApi && err.estado === 404 ? "No se envió: ese correo ya no existe en Gmail" : "Gmail no respondió: no se envió");
+      pintarRespuesta();
+    }
+  }
+
+  function pintarRespuesta() {
+    if (!cajaRespuesta) return;
+    if (!respuesta?.abierta || !detalle) return cajaRespuesta.replaceChildren();
+    const d = detalle;
+    const r = respuesta;
+    const { para, cc } = destinatariosDe();
+    const lineaPara = h("p", { class: "correo-para" }, h("strong", {}, "Para: "), para.join(", "));
+    const lineaCc = cc.length ? h("p", { class: "correo-para" }, h("strong", {}, "Cc: "), cc.join(", ")) : null;
+    if (r.revisando) {
+      return cajaRespuesta.replaceChildren(h("section", { class: "panel correo-responder", "aria-label": "Revisar respuesta" },
+        h("h2", { class: "correo-subtitulo" }, "Revisa antes de enviar"),
+        lineaPara,
+        lineaCc,
+        h("p", { class: "correo-para" }, h("strong", {}, "Asunto: "), d.respuesta.asunto),
+        h("pre", { class: "correo-revisar-texto" }, r.texto),
+        h("p", { class: "nota" }, `Sale desde ${estado?.correo ?? "tu Gmail"}, en esta conversación. Ya enviada no se puede deshacer.`),
+        h("div", { class: "hoja-botones" },
+          h("button", { class: "boton", type: "button", disabled: r.enviando, onclick: enviarRespuesta }, r.enviando ? "Enviando…" : "Sí, enviar"),
+          h("button", { class: "boton boton-claro", type: "button", disabled: r.enviando, onclick: () => { r.revisando = false; pintarRespuesta(); cajaRespuesta.querySelector("textarea")?.focus(); } }, "Corregir"))));
+    }
+    const revisar = h("button", { class: "boton", type: "button", disabled: !r.texto.trim(),
+      onclick: () => { r.revisando = true; pintarRespuesta(); cajaRespuesta.scrollIntoView({ block: "start", behavior: "smooth" }); } }, "Revisar antes de enviar");
+    const area = h("textarea", { class: "pie-area", rows: 8, "aria-label": "Tu respuesta", maxlength: 20000,
+      oninput: (e) => { r.texto = e.target.value; revisar.disabled = !r.texto.trim(); } });
+    area.value = r.texto;
+    cajaRespuesta.replaceChildren(h("section", { class: "panel correo-responder", "aria-label": "Responder" },
+      h("h2", { class: "correo-subtitulo" }, "Responder"),
+      lineaPara,
+      d.respuesta.cc_todos.length
+        ? h("button", { class: "chip", type: "button", "aria-pressed": String(r.todos), onclick: () => { r.todos = !r.todos; pintarRespuesta(); } },
+          r.todos ? "Responder a todos (sí)" : `Responder a todos (+${d.respuesta.cc_todos.length})`)
+        : null,
+      lineaCc,
+      area,
+      h("div", { class: "hoja-botones" },
+        revisar,
+        h("button", { class: "boton boton-claro", type: "button", onclick: () => { r.abierta = false; pintarLector(); } }, "Cancelar"))));
+  }
+
   function pintarLector() {
     if (lector.hidden) return;
     const regresar = h("a", { class: "regresar", href: "#/correo", "aria-label": "Regresar al correo" }, icono(REGRESAR, 18), "Correo");
@@ -472,6 +558,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     const d = detalle;
     // El aislamiento va en la respuesta del Worker (CSP con `sandbox`, sin scripts ni formularios); con el atributo
     // `sandbox` en el iframe, el navegador de la vista previa ni siquiera pedía la página.
+    cajaRespuesta = h("div", { class: "correo-responder-caja" });
     const cuerpo = h("iframe", {
       class: "correo-cuerpo",
       src: `${API}${d.ver}${imagenes ? "&imagenes=1" : ""}`,
@@ -497,7 +584,9 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
             h("span", {}, "Imágenes bloqueadas: así el remitente no sabe que lo abriste."),
             h("button", { class: "boton-chico", type: "button", onclick: () => abrir(d.id, { conImagenes: true }) }, "Mostrar imágenes"))
           : null),
+      cajaRespuesta,
       cuerpo);
+    pintarRespuesta();
   }
 
   vista.mostrarRuta = (idCorreo) => {

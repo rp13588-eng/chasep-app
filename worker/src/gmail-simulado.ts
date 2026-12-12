@@ -21,14 +21,26 @@ const ORIGINALES: Ficticio[] = [
 
 // Estado que cambian "leído", "pendiente", "archivar" y "papelera" (por isolate). Las pruebas lo reinician.
 let FICTICIOS: Ficticio[] = ORIGINALES.map((f) => ({ ...f, recibidos: true }));
+// Lo que "envió" responder: el raw que llegó a messages/send, para que las pruebas lo revisen. Nada sale de aquí.
+let ENVIADOS: { raw: string; threadId: string }[] = [];
+export const enviadosSimulados = () => ENVIADOS;
 export function reiniciarSimulado(): void {
   FICTICIOS = ORIGINALES.map((f) => ({ ...f, recibidos: true }));
+  ENVIADOS = [];
 }
 
 const b64 = (t: string) => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 /** El cuerpo de cada correo inventado: s01 con imagen de internet y un PDF adjunto; s02 solo texto; el resto, HTML sencillo. */
 function cuerpo(f: Ficticio) {
-  const cabeceras = [{ name: "From", value: f.de }, { name: "To", value: "alejandro@ejemplo.com" }, { name: "Subject", value: f.asunto }];
+  const cabeceras = [
+    { name: "From", value: f.de },
+    { name: "To", value: "alejandro@ejemplo.com" },
+    { name: "Subject", value: f.asunto },
+    { name: "Message-ID", value: `<${f.id}@simulado.ejemplo>` },
+    // s01 con copia a otra persona (para "Responder a todos"); s05 con Reply-To.
+    ...(f.id === "s01" ? [{ name: "Cc", value: '"Contabilidad" <contabilidad@ejemplo.com>, alejandro@ejemplo.com' }] : []),
+    ...(f.id === "s05" ? [{ name: "Reply-To", value: "respuestas@tienda.ejemplo" }] : []),
+  ];
   if (f.id === "s02") {
     return { mimeType: "text/plain", headers: [...cabeceras, { name: "Content-Type", value: "text/plain; charset=UTF-8" }], body: { size: 90, data: b64(`Hola:\n\n${f.extracto.replace("&amp;", "&")}\n\nSaludos,\nOficina`) } };
   }
@@ -121,6 +133,11 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
     }
     return json({ id: f.id });
   }
+  if (ruta === "/messages/send" && init?.method === "POST") {
+    const { raw = "", threadId = "" } = JSON.parse(String(init.body ?? "{}")) as { raw?: string; threadId?: string };
+    ENVIADOS.push({ raw, threadId });
+    return json({ id: `enviado-${ENVIADOS.length}`, threadId });
+  }
   const papelera = /^\/threads\/h-([^/]+)\/(trash|untrash)$/.exec(ruta);
   if (papelera && init?.method === "POST") {
     const f = FICTICIOS.find((x) => x.id === papelera[1]);
@@ -142,6 +159,8 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
     ],
     snippet: f.extracto,
     internalDate: String(Date.now() - f.horas * 3_600_000),
-    payload: u.searchParams.get("format") === "full" ? cuerpo(f) : { headers: [{ name: "From", value: f.de }, { name: "Subject", value: f.asunto }] },
+    payload: u.searchParams.get("format") === "full"
+      ? cuerpo(f)
+      : u.searchParams.has("metadataHeaders") ? { headers: cuerpo(f).headers } : { headers: [{ name: "From", value: f.de }, { name: "Subject", value: f.asunto }] },
   });
 }

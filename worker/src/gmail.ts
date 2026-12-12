@@ -4,6 +4,7 @@
 import { cifrar, descifrar } from "./correo-cifrado";
 import { fetchSimulado } from "./gmail-simulado";
 import { adjuntosDe, cuerpoDe, decodificar, paginaCorreo, tieneImagenesRemotas, type ParteGmail } from "./gmail-mime";
+import { asuntoRespuesta, destinatarios, mimeRespuesta, type Destinatarios } from "./gmail-respuesta";
 import { aBase64Url, ahoraISO, deBase64Url, sha256Hex, tokenAleatorio } from "./util";
 
 export const PERMISO = "https://www.googleapis.com/auth/gmail.modify";
@@ -309,6 +310,8 @@ export type Detalle = Mensaje & {
   imagenes_remotas: boolean;
   /** Trae List-Unsubscribe: Gmail muestra "Anular suscripción" junto al remitente. */
   baja: boolean;
+  /** A quién iría una respuesta (parte 4): `para` siempre; `cc_todos` solo con "Responder a todos". */
+  respuesta: { asunto: string; para: string[]; cc_todos: string[] };
 };
 
 type CompletoGmail = MetaGmail & { payload?: ParteGmail };
@@ -335,6 +338,7 @@ export async function leer(env: Cloudflare.Env, id: string): Promise<Detalle> {
   const cab = (n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n)?.value ?? "";
   const etiquetas = m.labelIds ?? [];
   const cuerpo = await textoCuerpo(env, token, id, m.payload);
+  const propio = (await cuenta(env))?.correo ?? "";
   return {
     id: m.id,
     hilo: m.threadId,
@@ -351,6 +355,11 @@ export async function leer(env: Cloudflare.Env, id: string): Promise<Detalle> {
     html: cuerpo?.tipo === "html",
     imagenes_remotas: cuerpo?.tipo === "html" && tieneImagenesRemotas(cuerpo.contenido),
     baja: Boolean(cab("list-unsubscribe")),
+    respuesta: {
+      asunto: asuntoRespuesta(cab("subject")),
+      para: destinatarios(cab, propio, false).para,
+      cc_todos: destinatarios(cab, propio, true).cc,
+    },
   };
 }
 
@@ -432,6 +441,43 @@ export async function lote(env: Cloudflare.Env, hilos: string[], accion: AccionL
   resultados.forEach((r, i) => (r.status === "fulfilled" ? hechos : fallidos).push(hilos[i]));
   if (!hechos.length && resultados.some((r) => r.status === "rejected" && r.reason instanceof ErrorGmail)) throw new ErrorGmail("Gmail no respondió al lote");
   return { hechos, fallidos };
+}
+
+/** Los destinatarios que vio Alejandro ya no son los que saldrían (el correo cambió o la app mandó otros). */
+export class CambioDestinatarios extends Error {}
+
+const igual = (a: string[], b: string[]) => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
+
+/**
+ * Manda la respuesta a un correo, en su conversación. Los destinatarios los arma el Worker con el original (nunca los
+ * escribe la app) y deben ser los mismos que la app mostró y Alejandro confirmó (`vistos`); si no, no se envía.
+ */
+export async function responder(
+  env: Cloudflare.Env,
+  id: string,
+  texto: string,
+  todos: boolean,
+  vistos: Destinatarios,
+): Promise<Destinatarios & { asunto: string }> {
+  const token = await acceso(env);
+  const propio = (await cuenta(env))?.correo;
+  if (!propio) throw new SinGmail("sin cuenta");
+  const campos = ["From", "Reply-To", "To", "Cc", "Subject", "Message-ID", "References"].map((n) => `metadataHeaders=${n}`).join("&");
+  let m: CompletoGmail;
+  try {
+    m = await gmailGet<CompletoGmail>(env, token, `/messages/${id}?format=metadata&${campos}`);
+  } catch (e) {
+    if (e instanceof ErrorGmail && /404/.test(e.message)) throw new NoExiste("no existe");
+    throw e;
+  }
+  const cab = (n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n)?.value ?? "";
+  const d = destinatarios(cab, propio, todos);
+  if (!d.para.length) throw new CambioDestinatarios("sin destinatario");
+  if (!igual(d.para, vistos.para) || !igual(d.cc, vistos.cc)) throw new CambioDestinatarios("cambiaron");
+  const asunto = asuntoRespuesta(cab("subject"));
+  const raw = mimeRespuesta({ de: propio, ...d, asunto, enRespuestaA: cab("message-id"), referencias: cab("references"), texto });
+  await postGmail(env, token, "/messages/send", { raw, threadId: m.threadId });
+  return { ...d, asunto };
 }
 
 /** Firma de la dirección de la página de un correo: vale 15 min, sin pasar por la sesión (un iframe no manda encabezados). */

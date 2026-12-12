@@ -468,6 +468,10 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
   - Papelera = la de Gmail, que la vacía sola a los 30 días: la app nunca borra para siempre. Van de 20 en 20 (`POST /correo/lote`).
   - "Darme de baja" (en el lector, en Publicidad y Avisos o si el correo trae List-Unsubscribe): abre el correo en Gmail, donde sale "Anular suscripción" junto al remitente. La app no se da de baja por su cuenta.
 - [ ] **4. Responder:** escribe, toca Enviar, ve a quién va, el asunto y el texto completo, y solo se envía al confirmar.
+  - Hecha en la rama `correo` (12-dic-2026), sin publicar. Probada con Gmail simulado (pruebas del Worker y vista previa en celular y Mac); nada salió a nadie.
+  - En el lector: "Responder" → escribe → "Revisar antes de enviar" (Para, Cc, Asunto "Re: …" y el texto completo) → "Sí, enviar" o "Corregir". Sin Deshacer: ya enviada no se puede. "Cancelar" guarda lo escrito mientras siga en ese correo.
+  - A quién va lo arma el Worker con el original: Reply-To o remitente; "Responder a todos" agrega en Cc a los de Para y Cc (sin la propia cuenta). La app manda los destinatarios que mostró y el Worker solo envía si son los mismos (si no, 409 y no sale nada).
+  - Solo texto, en la misma conversación (In-Reply-To y References); sin adjuntos ni el correo citado.
 
 ## Terminado cuando
 
