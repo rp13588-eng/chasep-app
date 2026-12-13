@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#E9EDF3">
+<title>Política de privacidad · CHASEP Reportes</title>
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<!-- Página pública que pide Google para la pantalla de permiso de Gmail. No carga scripts ni la app. -->
+<style>
+@font-face { font-family: "Outfit"; src: url("fonts/outfit.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Plus Jakarta Sans"; src: url("fonts/plus-jakarta-sans.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+:root { --fondo: #E9EDF3; --panel: #FFFFFF; --azul: #1E5EFF; --navy: #0E2350; --plata: #5B6880; --linea: #D9DFE8; }
+* { box-sizing: border-box; }
+html { background: var(--fondo); }
+body { margin: 0; color: var(--navy); font: 15px/1.6 "Plus Jakarta Sans", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+main { max-width: 44rem; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) 18px 48px; }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+header img { width: 42px; height: 45px; }
+.marca { font-size: 11px; font-weight: 700; letter-spacing: 0.14em; color: var(--azul); }
+h1 { margin: 2px 0 0; font: 600 28px/1.15 Outfit, system-ui, sans-serif; }
+section { background: var(--panel); border: 1px solid var(--linea); border-radius: 24px; padding: 18px 20px; margin-top: 14px; }
+h2 { margin: 0 0 6px; font: 600 18px/1.3 Outfit, system-ui, sans-serif; }
+p, ul { margin: 0 0 8px; }
+ul { padding-left: 1.2em; }
+li { margin-bottom: 4px; }
+.suave { color: var(--plata); font-size: 13px; }
+a { color: var(--azul); }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <img src="icons/emblema.png" alt="" width="42" height="45">
+  <div>
+    <div class="marca">CHASEP REPORTES</div>
+    <h1>Política de privacidad</h1>
+  </div>
+</header>
+<p class="suave">Última actualización: 12 de diciembre de 2026.</p>
+
+<section>
+  <h2>Qué es esta app</h2>
+  <p>CHASEP Reportes es una app personal: la usa una sola persona, su dueño, para ver sus reportes de trabajo y su correo de Gmail desde su iPhone y su Mac. No está abierta al público, no tiene anuncios y no vende nada.</p>
+</section>
+
+<section>
+  <h2>Qué hace con tu Gmail</h2>
+  <p>Solo cuando el dueño conecta su cuenta de Gmail y da permiso en la pantalla de Google, la app:</p>
+  <ul>
+    <li>Lee la lista de correos y el correo que se abre, para mostrarlos en la app.</li>
+    <li>Marca como leído o no leído, pone o quita la estrella, archiva y manda a la papelera de Gmail, siempre porque el dueño lo pide.</li>
+    <li>Envía una respuesta solo después de que el dueño ve a quién va y el texto completo, y confirma.</li>
+  </ul>
+  <p>La app no borra correos para siempre: la papelera es la de Gmail, que se vacía sola a los 30 días.</p>
+</section>
+
+<section>
+  <h2>Qué se guarda y dónde</h2>
+  <ul>
+    <li>El permiso de Google (los tokens de acceso) y la dirección de la cuenta conectada, cifrados, en la base de datos de la app en Cloudflare.</li>
+    <li>La lista de remitentes y dominios de trabajo que el dueño escribe en Ajustes.</li>
+  </ul>
+  <p>El contenido de los correos no se guarda: se pide a Gmail cada vez que se abre y solo se muestra.</p>
+</section>
+
+<section>
+  <h2>Con quién se comparte</h2>
+  <p>Con nadie. Los datos de Gmail no se venden, no se comparten con terceros, no se usan para publicidad y no se usan para entrenar modelos de inteligencia artificial.</p>
+  <p>El uso y la transferencia a cualquier otra app de la información recibida de las APIs de Google cumple con la <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Datos del Usuario de los Servicios de las APIs de Google</a>, incluidos los requisitos de Uso Limitado.</p>
+</section>
+
+<section>
+  <h2>Cómo quitar el permiso</h2>
+  <p>En la app: Ajustes › Correo › "Desconectar Gmail", que lo revoca en Google y lo borra de la base de datos. También desde tu cuenta de Google: <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p>
+</section>
+
+<section>
+  <h2>Contacto</h2>
+  <p>Para cualquier duda, escribe al correo de asistencia que aparece en la pantalla de permiso de Google de esta app.</p>
+</section>
+
+<section lang="en">
+  <h2>In English</h2>
+  <p>CHASEP Reportes is a personal app used only by its owner. With the owner's consent it reads, labels, archives, trashes and replies to the owner's Gmail messages, always at the owner's request; replies are sent only after the owner reviews and confirms them. Google tokens are stored encrypted; message content is not stored. Gmail data is never sold, shared with third parties, used for advertising or used to train AI models. The app's use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
+</section>
+</main>
+</body>
+</html>

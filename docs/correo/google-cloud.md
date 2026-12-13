@@ -7,6 +7,7 @@ La app lee el Gmail de Alejandro con la Gmail API. Para eso Google pide un proye
 3. **Google Auth Platform › Comenzar:** nombre "CHASEP Reportes", tu correo como contacto, público **Externo**. Acepta y crea.
 4. **Acceso a datos › Agregar permisos:** agrega `https://www.googleapis.com/auth/gmail.modify` y guarda.
 5. **Público:** toca **Publicar app** (producción). No la mandes a verificación.
+   Google no deja publicar hasta llenar en **Información de la marca**: página principal `https://chasep-app.pages.dev`, política de privacidad `https://chasep-app.pages.dev/privacidad.html` (`app/privacidad.html`, sale con el Correo) y dominios autorizados `chasep-app.pages.dev` y `chasep13588.workers.dev`. Por eso este paso va después de publicar la app. Sin logotipo: subirlo obliga a verificar.
 6. **Clientes › Crear cliente:** "Aplicación web", nombre "Worker CHASEP". URI de redireccionamiento autorizado:
    `https://chasep-reportes.chasep13588.workers.dev/correo/oauth/callback`
 7. Copia el ID y el secreto del cliente. **No los pegues en ningún chat.** En tu pestaña Terminal, cada comando te pide el valor:
