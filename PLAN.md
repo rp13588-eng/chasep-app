@@ -453,7 +453,7 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
 4. **"Leer aquí" no marca como leído:** solo el botón "Marcar leído".
 5. **Trabajo:** la lista de remitentes y dominios la aprueba Alejandro y llega aparte.
 
-**Partes** (cada una se publica por separado y con su OK):
+**Partes** (se publican las cuatro juntas; Alejandro pidió prepararlo el 12-dic: "Sí, prepárala"):
 - [ ] **1. Conectar Gmail y bandeja de solo lectura** (rama `correo`, sin publicar). Pestaña "Correo" entre Bandeja e Historial: "Conectar Gmail", cuatro secciones (Trabajo, Pendientes, Publicidad, Avisos) y filtros 7 / 30 días y "Solo no leídos". Ajustes › Correo: cuenta conectada, "Desconectar Gmail" (pregunta antes) y la lista de Trabajo. Migración `0011_correo.sql`. Probado con Gmail simulado (pruebas del Worker y vista previa en celular y Mac).
   - Secciones (búsquedas de Gmail, `consultaGmail` en `worker/src/gmail.ts`): Trabajo = remitentes y dominios de la lista, en Recibidos; Pendientes = con estrella, en cualquier carpeta y sin límite de días (es la lista de por hacer; decisión mía); Publicidad = Promociones; Avisos = Notificaciones y Redes sociales. Lo de Trabajo no sale en Publicidad ni en Avisos. Lo que no cae en ninguna (correo personal en Principal) no se ve en la app.
   - Lista de Trabajo aprobada por Alejandro el 12-dic ("Va así"): está en `estado/correo-trabajo.json` (fuera del repo) y se carga en D1 al publicar. Las direcciones salieron de vistas previas de Gmail: revisarlas contra correos reales al conectar.
@@ -472,6 +472,15 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
   - En el lector: "Responder" → escribe → "Revisar antes de enviar" (Para, Cc, Asunto "Re: …" y el texto completo) → "Sí, enviar" o "Corregir". Sin Deshacer: ya enviada no se puede. "Cancelar" guarda lo escrito mientras siga en ese correo.
   - A quién va lo arma el Worker con el original: Reply-To o remitente; "Responder a todos" agrega en Cc a los de Para y Cc (sin la propia cuenta). La app manda los destinatarios que mostró y el Worker solo envía si son los mismos (si no, 409 y no sale nada).
   - Solo texto, en la misma conversación (In-Reply-To y References); sin adjuntos ni el correo citado.
+
+**Para publicar** (preparado el 12-dic-2026: pruebas del Worker 317, app 299 y watcher 237; `prueba-e2e.py` pasa; `revisar-secretos.sh --rango origin/main` limpio). Fuera de las ventanas y con el OK de Alejandro:
+1. Alejandro: pasos 1 a 7 de `docs/correo/google-cloud.md` (proyecto, cliente OAuth y los tres `wrangler secret put`). Yo reviso con `npx wrangler secret list` que estén `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `CORREO_CLAVE`. Sin ellos también se puede publicar: la pestaña dice "Falta configurar Google en el Worker".
+2. `correo` a `main` (avance rápido), `scripts/revisar-secretos.sh --rango origin/main` y push.
+3. `python3 scripts/prueba-e2e.py` y `scripts/regresar.sh --anotar`.
+4. Migración 0011 remota (solo crea `correo_cuenta` y `correo_oauth`, y la lista de Trabajo vacía; no estorba al Worker de hoy), luego `npx wrangler deploy` y al final `scripts/publicar-app.sh`.
+5. Lista de Trabajo: `cd worker && npx wrangler d1 execute chasep-reportes --remote --file ../estado/correo-trabajo.sql` (fuera del repo; 3 dominios y 12 remitentes, validados con las reglas del `PUT /correo/trabajo`). Se puede editar después en Ajustes › Correo.
+6. Después: `GET /salud`, `GET /correo/estado` sin sesión da 401, watcher corriendo. Alejandro: Correo › Conectar Gmail (paso 8), revisar que Trabajo traiga lo que debe y probar Responder con un correo suyo.
+- Regreso: Worker y app de hoy (`18922414-fd9d-4af6-88b8-610982ddabf3` y `3c78836`; lo anota `regresar.sh`). Si se regresa el Worker y luego se vuelve a publicar, revisar con `wrangler secret list` que sigan los tres secretos.
 
 ## Terminado cuando
 
