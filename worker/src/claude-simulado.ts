@@ -1,4 +1,4 @@
-// Claude de mentira para Importantes: solo con CLAUDE_SIMULADO = "1" (vista previa local y pruebas). Recibe la misma
+// Claude de mentira para Importantes y Reportes con explicación: solo con CLAUDE_SIMULADO = "1" (vista previa local y pruebas). Recibe la misma
 // petición que mandaría el SDK a la API de Anthropic y contesta con un mensaje en el formato de la API, así se prueba
 // el camino completo (SDK, salida estructurada, guardado y avisos) sin llamar a Anthropic ni gastar nada.
 // Regla inventada: es importante si el correo habla de cargos, pagos, facturas, depósitos o pedidos.
@@ -37,7 +37,7 @@ export function mensajeClaude(texto: string, stop_reason = "end_turn") {
 export async function fetchClaudeSimulado(entrada: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const pedido = entrada instanceof Request ? entrada : new Request(entrada, init);
   if (new URL(pedido.url).pathname !== "/v1/messages") return json({ type: "error", error: { type: "not_found_error", message: "simulado" } }, 404);
-  const cuerpo = (await pedido.json()) as { messages?: { content: string | { type: string; text?: string }[] }[] };
+  const cuerpo = (await pedido.json()) as { system?: string; messages?: { content: string | { type: string; text?: string }[] }[] };
   PETICIONES.push(cuerpo as Record<string, unknown>);
   if (FORZADA) {
     const r = FORZADA;
@@ -46,6 +46,13 @@ export async function fetchClaudeSimulado(entrada: RequestInfo | URL, init?: Req
   }
   const ultimo = cuerpo.messages?.at(-1)?.content ?? "";
   const texto = typeof ultimo === "string" ? ultimo : ultimo.map((b) => b.text ?? "").join("\n");
+  // Reportes con explicación: repite el KPI del reporte actual (y el del anterior, si viene).
+  if (cuerpo.system?.startsWith("Explicas reportes")) {
+    const kpis = [...texto.matchAll(/^KPI: (.+)$/gm)].map((m) => m[1]);
+    if (!kpis.length) return mensajeClaude(JSON.stringify({ explicable: false, lineas: [], cifras: [] }));
+    const lineas = [`El reporte dice: ${kpis[0]}.`, ...(kpis[1] ? [`En el corte anterior: ${kpis[1]}.`] : [])];
+    return mensajeClaude(JSON.stringify({ explicable: true, lineas, cifras: kpis }));
+  }
   const correo = /<correo>([\s\S]*)<\/correo>/.exec(texto)?.[1] ?? "";
   const importante = IMPORTANTE.test(correo);
   return mensajeClaude(JSON.stringify({ importante, razon: importante ? "Habla de dinero o de un pedido que te toca revisar" : "Aviso informativo" }));

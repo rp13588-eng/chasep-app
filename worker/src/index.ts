@@ -11,6 +11,7 @@ import { portalAbrir } from "./portal-abrir";
 import { resumenDeLas7, revisarFaltas } from "./notificar";
 import { recordarPortal } from "./portal";
 import { revisarImportantes } from "./importantes";
+import { revisarExplicaciones } from "./explicacion";
 import { tarjetas } from "./tarjetas";
 import { vanessa } from "./vanessa";
 
@@ -39,11 +40,12 @@ app.route("/", estadoTareas);
 app.route("/", portalAbrir);
 app.route("/", correo);
 
-/** Lo que hace cada disparo del cron. Una falla al revisar las faltas, al recordar el portal o al clasificar el correo no detiene el resumen. */
+/** Lo que hace cada disparo del cron. Una falla al revisar las faltas, al recordar el portal, al clasificar el correo o al explicar un reporte no detiene el resumen. */
 export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise<void> {
   await revisarFaltas(env, programadoMs).catch((e) => console.error("faltas", e));
   await recordarPortal(env, programadoMs).catch((e) => console.error("portal", e));
   await revisarImportantes(env, programadoMs).catch((e) => console.error("importantes", e));
+  await revisarExplicaciones(env, programadoMs).catch((e) => console.error("explicaciones", e));
   if (new Date(programadoMs).getUTCMinutes() === 0) await resumenDeLas7(env, programadoMs);
 }
 

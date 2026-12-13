@@ -311,6 +311,8 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
 .detalle-sub { margin: 0; font-size: 13px; line-height: 1.35; color: var(--plata); overflow-wrap: anywhere; }
 .detalle-kpi { margin: 6px 0 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
 .detalle-seccion { display: flex; flex-direction: column; gap: 10px; }
+.explicacion-lineas { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.4; color: var(--navy); }
+.detalle-explicacion .boton-chico { align-self: flex-start; }
 .detalle-seccion[hidden], .detalle-extra[hidden] { display: none; }
 .detalle-seccion-arriba { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
 .detalle-seccion-titulo { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--plata); }

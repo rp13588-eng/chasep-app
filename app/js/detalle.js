@@ -170,6 +170,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
   let vanessa = null; // "Nuevo link para Vanessa": null | "preguntar" | "generando"
 
   const cabecera = h("header", { class: "detalle-cabecera" });
+  const zonaExplicacion = h("section", { class: "panel detalle-seccion detalle-explicacion", "aria-label": "Qué cambió" });
+  let opinando = false; // PATCH de "No es correcto" en curso
   const visor = h("section", { class: "panel detalle-seccion", "aria-label": "Archivos" });
   const areaPie = h("textarea", { class: "pie-area", rows: 6, maxlength: 4000, "aria-label": "Pie", readonly: soloLectura });
   const estadoPie = h("span", { class: "pie-estado", role: "status" });
@@ -202,7 +204,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
     }
     // La del portal no se reenvía: sin pie, y el botón para entrar va antes que lo demás.
     if (esPortal(d)) contenido.replaceChildren(cabecera, extra, destinos, visor);
-    else contenido.replaceChildren(cabecera, visor, seccionPie(), extra, destinos);
+    else contenido.replaceChildren(cabecera, zonaExplicacion, visor, seccionPie(), extra, destinos);
     pintar();
     iniciarPrecarga();
     // Al abrir una tarjeta nueva se marca como vista; si falla, sigue como nueva.
@@ -221,6 +223,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
 
   function pintar() {
     pintarCabecera();
+    pintarExplicacion();
     pintarVanessa();
     pintarVisor();
     pintarExtra();
@@ -254,6 +257,41 @@ export function vistaDetalle({ id, soloLectura = false }) {
         h("span", { class: "kpi-principal" }, kpi.principal),
         kpi.resto ? h("span", { class: "kpi-resto" }, kpi.resto) : null) : null,
       confirmacion ? h("p", { class: "detalle-sub detalle-confirmacion" }, confirmacion) : null));
+  }
+
+  // --- Qué cambió (Reportes con explicación): 2 o 3 líneas de Claude, solo para Alejandro ---
+
+  function pintarExplicacion() {
+    const e = card.explicacion;
+    repintar(zonaExplicacion, JSON.stringify([e, opinando]), () => {
+      zonaExplicacion.hidden = !e;
+      if (!e) return poner(zonaExplicacion);
+      if (e.opinion === "no") {
+        return poner(zonaExplicacion,
+          h("p", { class: "detalle-sub" }, "Marcaste la explicación de Claude como no correcta."),
+          soloLectura ? null : h("button", { class: "boton-chico", type: "button", disabled: opinando, onclick: () => opinar(null) }, "Volver a mostrarla"));
+      }
+      poner(zonaExplicacion,
+        h("div", { class: "detalle-seccion-arriba" },
+          h("h2", { class: "detalle-seccion-titulo" }, "Qué cambió"),
+          h("span", { class: "detalle-seccion-nota" }, "Claude, con las cifras del reporte")),
+        h("ul", { class: "explicacion-lineas" }, e.lineas.map((l) => h("li", {}, l))),
+        soloLectura ? null : h("button", { class: "boton-chico", type: "button", disabled: opinando, onclick: () => opinar("no") }, "No es correcto"));
+    });
+  }
+
+  async function opinar(opinion) {
+    opinando = true;
+    pintarExplicacion();
+    try {
+      const d = await pedir(`${ruta}/explicacion`, { metodo: "PATCH", cuerpo: { opinion } });
+      emitir(d);
+    } catch (err) {
+      aviso(err instanceof SinConexion ? SOLO_LECTURA : "No se pudo guardar. Intenta de nuevo.");
+    } finally {
+      opinando = false;
+      pintarExplicacion();
+    }
   }
 
   // --- Visor ---

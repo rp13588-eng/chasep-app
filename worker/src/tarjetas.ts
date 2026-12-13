@@ -50,6 +50,7 @@ type FilaDetalle = FilaResumen & {
   confirmacion_resultado: "ok" | "corregir" | null;
   confirmacion_comentario: string | null;
   token_confirmacion: string | null;
+  explicacion: string | null;
 };
 
 type Error400 = { error: string; campo: string };
@@ -106,7 +107,10 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
                 c.generado, c.actualizado, c.version_archivos, c.cambio_tras_reenvio,
                 c.confirmado_en, c.confirmacion_resultado, c.confirmacion_comentario,
                 (SELECT token FROM confirmaciones k WHERE k.card_id = c.id AND k.version_archivos = c.version_archivos)
-                  AS token_confirmacion, ${SUBCONSULTAS}
+                  AS token_confirmacion,
+                (SELECT json_object('lineas', json(e.lineas), 'generado', e.generado, 'opinion', e.opinion)
+                   FROM card_explicacion e WHERE e.card_id = c.id AND e.version = c.version_archivos AND e.lineas IS NOT NULL)
+                  AS explicacion, ${SUBCONSULTAS}
            FROM cards c WHERE c.id = ?`,
       )
       .bind(id),
@@ -148,6 +152,7 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
       f.confirmado_en && f.confirmacion_resultado
         ? { resultado: f.confirmacion_resultado, en: f.confirmado_en, comentario: f.confirmacion_comentario }
         : null,
+    explicacion: f.explicacion ? (JSON.parse(f.explicacion) as DetalleCard["explicacion"]) : null,
   };
 }
 
@@ -299,6 +304,22 @@ tarjetas.get("/cards", async (c) => {
 
 tarjetas.get("/cards/:id", async (c) => {
   const d = await leerDetalle(c.env.DB, c.req.param("id"), new URL(c.req.url).origin);
+  return d ? c.json(d) : c.json({ error: "no encontrada" }, 404);
+});
+
+// "No es correcto" (o deshacerlo) en la explicación de Claude: { opinion: "no" | null }. Devuelve el detalle.
+tarjetas.patch("/cards/:id/explicacion", async (c) => {
+  const id = c.req.param("id");
+  const cuerpo = await c.req.json().catch(() => null);
+  if (!esObjeto(cuerpo) || (cuerpo.opinion !== "no" && cuerpo.opinion !== null)) return c.json({ error: "opinion inválida", campo: "opinion" }, 400);
+  const r = await c.env.DB.prepare(
+    `UPDATE card_explicacion SET opinion = ?2, opinion_en = CASE WHEN ?2 IS NULL THEN NULL ELSE ?3 END
+      WHERE card_id = ?1 AND lineas IS NOT NULL AND version = (SELECT version_archivos FROM cards WHERE id = ?1)`,
+  )
+    .bind(id, cuerpo.opinion, new Date().toISOString())
+    .run();
+  if (!r.meta.changes) return c.json({ error: "sin explicación" }, 404);
+  const d = await leerDetalle(c.env.DB, id, new URL(c.req.url).origin);
   return d ? c.json(d) : c.json({ error: "no encontrada" }, 404);
 });
 

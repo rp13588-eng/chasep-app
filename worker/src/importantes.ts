@@ -73,11 +73,12 @@ export function textoConsulta(m: Mensaje, texto: string, deTrabajo: boolean, eje
   return partes.join("\n");
 }
 
-function cliente(env: Cloudflare.Env): Anthropic {
+/** El cliente de Anthropic (o el simulado). También lo usa la explicación de reportes. */
+export function cliente(env: Cloudflare.Env, timeout = 30_000): Anthropic {
   return new Anthropic({
     apiKey: simulado(env) ? "simulado" : env.ANTHROPIC_API_KEY,
     maxRetries: 1,
-    timeout: 30_000,
+    timeout,
     ...(simulado(env) ? { fetch: fetchClaudeSimulado } : {}),
   });
 }
@@ -98,7 +99,7 @@ export async function clasificar(env: Cloudflare.Env, contenido: string): Promis
 }
 
 /** Un error que vale para toda la vuelta: llave mala, sin saldo o límite de la API. No tiene caso seguir. */
-const detieneLaVuelta = (e: unknown) =>
+export const detieneLaVuelta = (e: unknown) =>
   e instanceof Anthropic.AuthenticationError ||
   e instanceof Anthropic.PermissionDeniedError ||
   e instanceof Anthropic.PaymentRequiredError ||

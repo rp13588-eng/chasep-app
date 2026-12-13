@@ -70,6 +70,8 @@ export type DetalleCard = ResumenCard & {
   link_confirmacion: string | null;
   /** Lo que respondió Vanessa a la versión actual; null si todavía no responde. */
   confirmacion_estado: { resultado: "ok" | "corregir"; en: string; comentario: string | null } | null;
+  /** Lo que Claude dice que cambió (Reportes con explicación); null si no hay para esta versión de archivos. */
+  explicacion: { lineas: string[]; generado: string; opinion: "no" | null } | null;
 };
 
 export type Tipo = {

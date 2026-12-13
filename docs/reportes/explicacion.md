@@ -1,4 +1,4 @@
-# Reportes con explicación (propuesta, 13-dic-2026, sin publicar)
+# Reportes con explicación (aprobada el 13-dic-2026; programada en la rama `explicacion`, sin publicar)
 
 Encargo de Alejandro: que cada reporte llegue con 2 o 3 líneas de Claude Haiku que digan qué cambió y por qué. Usa la misma llave `ANTHROPIC_API_KEY` que Importantes. El ejemplo con datos reales no va aquí (el repo es público): se le mandó a Alejandro aparte.
 
@@ -37,6 +37,13 @@ No la llevan: TMR, invitaciones, grabaciones Zoom, avisos, el portal ni Smartick
 - ~30 reportes al mes ≈ 0.02 USD. Con PDFs completos de varias páginas sigue abajo de 0.10 USD al mes.
 - Junto con Importantes (~1 USD al mes), el tope mensual que puso Alejandro alcanza de sobra.
 
-## Falta decidir (Alejandro)
-- ¿Está bien la lista de tipos?
-- ¿También en el aviso del iPhone (el texto del push), o solo en la app?
+## Decisiones de Alejandro (13-dic-2026)
+- Lista de tipos tal cual: Budget, Compras, CHASEP interno, HyCite, Icebreakers y Bootcamp.
+- Solo en la app (detalle de la tarjeta); no va en el aviso del iPhone.
+
+## Cómo quedó (rama `explicacion`)
+- `worker/src/explicacion.ts`, tabla `card_explicacion` (migración 0013), en el cron después de Importantes. Hasta 3 reportes por vuelta, de los últimos 3 días, sin lo importado.
+- Archivo que lee: la imagen del resumen ("global" o "resumen" en el nombre, hasta 3.5 MB), si no la primera imagen, si no el PDF (hasta 10 MB). Del corte anterior, el mismo criterio.
+- Red contra cifras inventadas: cada número de 10 o más en las líneas tiene que estar en las cifras que Claude dijo leer, el KPI o el pie; si no, no se guarda y se reintenta (3 veces).
+- `GET /cards/:id` trae `explicacion: { lineas, generado, opinion }` (solo la de la versión de archivos actual). `PATCH /cards/:id/explicacion { opinion: "no" | null }`: "No es correcto" / "Volver a mostrarla". Las 5 últimas marcadas como incorrectas del mismo tipo viajan como ejemplos.
+- Pendiente para cuando se publique el inicio tipo Apple: la primera línea como subtítulo en el inicio.
