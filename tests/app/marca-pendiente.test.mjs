@@ -212,7 +212,7 @@ test("bandeja (Todo, mosaico): un botón por reporte, las por reenviar sueltas a
   const sueltas = conClase(vista, "tarjeta").map((x) => x.attrs["data-id"]);
   assert.deepEqual(sueltas, ["p2"], "la otra por reenviar, suelta; el aviso no");
   const botones = conClase(vista, "boton-grupo");
-  assert.deepEqual(botones.map((b) => b.attrs.href), ["#/reporte/Avisos%20para%20m%C3%AD", "#/reporte/Smartick", "#/reporte/Reportes%20CHASEP"]);
+  assert.deepEqual(botones.map((b) => b.attrs.href), ["#/reporte/avisos", "#/reporte/smartick", "#/reporte/Reportes%20CHASEP"], "un grupo de un solo tipo abre ese tipo");
   const chasep = botones[2];
   assert.equal(texto(conClase(chasep, "boton-grupo-nombre")[0]), "Reportes CHASEP");
   assert.match(texto(conClase(chasep, "boton-grupo-cuenta")[0]), /^5 tarjetas · /);
@@ -669,34 +669,62 @@ test("detalle: con un solo destino pendiente de varios no hay «Marcar todo»; l
 // --- Pantalla de un reporte (#/reporte/<grupo>, 12-dic-2026) ---
 const { vistaReporte } = await import("../../app/js/reporte.js");
 
-test("reporte: pide las tarjetas de los tipos del grupo, las muestra por día y pagina con «Cargar más»", async (t) => {
+test("reporte de un tipo: pide solo ese tipo, pone su dashboard arriba y pagina con «Cargar más»", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   empezar();
   tiposConfig = [
-    { id: "budget", nombre: "Budget", grupo: "Reportes CHASEP" }, { id: "compras", nombre: "Compras CHASEP", grupo: "Reportes CHASEP" },
+    { id: "budget", nombre: "Budget", grupo: "Reportes CHASEP" }, { id: "icebreakers", nombre: "Icebreakers", grupo: "Reportes CHASEP" },
     { id: "smartick", nombre: "Smartick", grupo: "Smartick" },
   ];
   t.after(() => { tiposConfig = [{ id: "budget", nombre: "Budget" }]; });
-  const b1 = resumen("b1", "Grupo Norte", { estado: "reenviada", fecha: "2026-12-09T17:05:00-06:00" });
-  const c1 = resumen("c1x", "Grupo Sur", { tipo: "compras", estado: "reenviada", fecha: "2026-12-08T17:05:00-06:00" });
+  const i1 = resumen("i1", "Grupo Norte", { tipo: "icebreakers", estado: "reenviada", fecha: "2026-12-09T17:05:00-06:00", dashboard: "https://ejemplo.test/icebreakers/" });
+  const i2 = resumen("i2", "Grupo Sur", { tipo: "icebreakers", estado: "reenviada", fecha: "2026-12-08T17:05:00-06:00" });
   responder = ({ ruta }) => {
     if (!ruta.startsWith("/cards?")) return null;
-    return ruta.includes("cursor=") ? { cards: [c1], siguiente: null, por_reenviar: 0 } : { cards: [b1], siguiente: "pag2", por_reenviar: 0 };
+    return ruta.includes("cursor=") ? { cards: [i2], siguiente: null, por_reenviar: 0 } : { cards: [i1], siguiente: "pag2", por_reenviar: 0 };
   };
-  const vista = vistaReporte({ grupo: "Reportes CHASEP" });
+  const vista = vistaReporte({ grupo: "icebreakers" });
   await esperar();
 
   const listas = peticiones.filter((p) => p.ruta.startsWith("/cards?")).map((p) => p.ruta);
-  assert.deepEqual(listas, ["/cards?vista=bandeja&tipo=budget%2Ccompras&limite=30"]);
-  assert.equal(texto(buscar(vista, (n) => n.etiqueta === "h1")[0]), "Reportes CHASEP");
-  assert.equal(texto(conClase(vista, "subtitulo")[0]), "Budget · Compras CHASEP", "dice qué tipos junta");
-  assert.equal(buscar(vista, (n) => n.etiqueta === "a" && n.attrs["data-id"] === "b1").length, 1);
+  assert.deepEqual(listas, ["/cards?vista=bandeja&tipo=icebreakers&limite=30"], "solo Icebreakers, no todo el grupo");
+  assert.equal(texto(buscar(vista, (n) => n.etiqueta === "h1")[0]), "Icebreakers");
+  assert.equal(texto(conClase(vista, "subtitulo")[0]), "Reportes CHASEP");
+  const contenido = conClase(vista, "bandeja-contenido")[0];
+  const [primero] = contenido.hijos;
+  assert.equal(primero.className, "boton boton-dashboard", "el dashboard va hasta arriba");
+  assert.equal(primero.attrs.href, "https://ejemplo.test/icebreakers/");
+  assert.equal(buscar(vista, (n) => n.etiqueta === "a" && n.attrs["data-id"] === "i1").length, 1);
   const [mas] = conClase(vista, "boton-mas");
   mas.oyentes.click[0]();
   await esperar();
-  assert.equal(peticiones.at(-1).ruta, "/cards?vista=bandeja&tipo=budget%2Ccompras&limite=30&cursor=pag2");
-  assert.deepEqual(buscar(vista, (n) => n.etiqueta === "a" && n.attrs["data-id"]).map((n) => n.attrs["data-id"]), ["b1", "c1x"]);
+  assert.equal(peticiones.at(-1).ruta, "/cards?vista=bandeja&tipo=icebreakers&limite=30&cursor=pag2");
+  assert.deepEqual(buscar(vista, (n) => n.etiqueta === "a" && n.attrs["data-id"]).map((n) => n.attrs["data-id"]), ["i1", "i2"]);
   assert.equal(conClase(vista, "boton-mas").length, 0, "sin más páginas, sin botón");
+  salir(vista, "chasep:tarjeta");
+});
+
+test("reporte de un grupo: un botón por tipo con tarjetas, y cada uno abre su reporte", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  empezar();
+  tiposConfig = [
+    { id: "budget", nombre: "Budget", grupo: "Reportes CHASEP" }, { id: "icebreakers", nombre: "Icebreakers", grupo: "Reportes CHASEP" },
+    { id: "compras", nombre: "Compras", grupo: "Reportes CHASEP" },
+  ];
+  t.after(() => { tiposConfig = [{ id: "budget", nombre: "Budget" }]; });
+  responder = ({ ruta }) => (ruta === "/bandeja/resumen" ? { tipos: [
+    { tipo: "budget", n: 3, nuevos: 0, por_reenviar: 1, ultima: { id: "b1", titulo: "Corte D", fecha: "2026-12-09T17:05:00-06:00" } },
+    { tipo: "icebreakers", n: 2, nuevos: 1, por_reenviar: 0, ultima: { id: "i1", titulo: "Icebreakers 12-dic", fecha: "2026-12-12T09:00:00-06:00" } },
+    { tipo: "compras", n: 0, nuevos: 0, por_reenviar: 0, ultima: null },
+  ] } : null);
+  const vista = vistaReporte({ grupo: "Reportes CHASEP" });
+  await esperar();
+
+  assert.equal(peticiones.filter((p) => p.ruta.startsWith("/cards?")).length, 0, "un grupo no mezcla tarjetas");
+  const botones = conClase(vista, "boton-grupo");
+  assert.deepEqual(botones.map((b) => b.attrs.href), ["#/reporte/icebreakers", "#/reporte/budget"], "el más reciente primero; sin tarjetas, sin botón");
+  assert.equal(texto(conClase(botones[0], "boton-grupo-nombre")[0]), "Icebreakers");
+  assert.equal(texto(conClase(vista, "subtitulo")[0]), "Elige un reporte");
   salir(vista, "chasep:tarjeta");
 });
 

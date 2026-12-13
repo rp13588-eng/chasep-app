@@ -37,14 +37,14 @@ type FilaResumen = {
   nombres: string;
   pie_aviso: string | null;
   explicacion_breve: string | null;
+  link: string | null;
+  link_boton: string | null;
 };
 
 type FilaDetalle = FilaResumen & {
   pie: string;
   pie_editado: number;
   texto_extra: string | null;
-  link: string | null;
-  link_boton: string | null;
   confirmacion: number;
   actualizado: string;
   confirmado_en: string | null;
@@ -69,6 +69,13 @@ const SUBCONSULTAS = `
 function extension(nombre: string): string {
   const i = nombre.lastIndexOf(".");
   return i > 0 && i < nombre.length - 1 ? nombre.slice(i + 1).toUpperCase() : "OTROS";
+}
+
+/** El dashboard de una tarjeta (para el botón de arriba del reporte): solo un link http(s) que no sea otra cosa ("Ver grabación"). */
+function dashboardDe(tipo: string, link: string | null, linkBoton: string | null): string | null {
+  if (linkBoton) return null;
+  const l = linkDe(tipo, link).link;
+  return l && /^https?:\/\//i.test(l) ? l : null;
 }
 
 function resumen(f: FilaResumen, origen: string, ahora: number): ResumenCard {
@@ -98,6 +105,7 @@ function resumen(f: FilaResumen, origen: string, ahora: number): ResumenCard {
     miniatura: f.miniatura_token ? `${origen}/f/${f.miniatura_token}` : null,
     archivos: { total: nombres.length, por_tipo },
     explicacion_breve: f.explicacion_breve ?? null,
+    dashboard: dashboardDe(f.tipo, f.link, f.link_boton),
   };
 }
 
@@ -278,7 +286,7 @@ tarjetas.get("/cards", async (c) => {
     db
       .prepare(
         `SELECT c.id, c.tipo, c.titulo, c.fecha, c.creado, c.generado, c.kpi, c.estado, c.en_bandeja, c.visto_en,
-                c.miniatura_token, c.version_archivos, c.cambio_tras_reenvio, ${SUBCONSULTAS}
+                c.miniatura_token, c.version_archivos, c.cambio_tras_reenvio, c.link, c.link_boton, ${SUBCONSULTAS}
            FROM cards c ${donde} ORDER BY c.fecha DESC, c.id DESC LIMIT ?`,
       )
       .bind(...args, limite + 1),

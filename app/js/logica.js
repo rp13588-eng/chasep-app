@@ -318,6 +318,17 @@ export function tiposDeGrupo(grupo, tipos) {
   return (tipos ?? []).filter((t) => grupoDeTipo(t.id, tipos) === grupo).map((t) => t.id);
 }
 
+/** Qué abre #/reporte/<clave>: un tipo de la config (solo ese tipo) o un grupo (sus tipos). */
+export function idsDeReporte(clave, tipos) {
+  if ((tipos ?? []).some((t) => t.id === clave)) return { tipo: clave, ids: [clave] };
+  return { tipo: null, ids: tiposDeGrupo(clave, tipos) };
+}
+
+/** El dashboard de un reporte: el de su tarjeta más reciente que tenga uno (`dashboard` de GET /cards). */
+export function dashboardDeReporte(cards) {
+  return (cards ?? []).find((c) => c.dashboard)?.dashboard ?? null;
+}
+
 /**
  * Los botones de la bandeja: junta por grupo el resumen por tipo de `GET /bandeja/resumen`
  * ({ tipo, n, nuevos, por_reenviar, ultima }). Sin tarjetas no hay botón. Primero el que recibió algo más reciente.
@@ -928,4 +939,46 @@ export function leerBorradorHorario(b) {
 export function ubicarErrorHorarios(campo) {
   const m = /^horarios\.([^.]+)(?:\.([^.]+))?$/.exec(String(campo ?? ""));
   return m ? { tipo: m[1], campo: m[2] ?? "general" } : { general: true };
+}
+
+// --- Cifras en color (13-dic-2026): verde lo que sube o va bien, rojo lo que baja o va mal, ámbar lo que va casi.
+const NUM = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
+const UNIDAD = String.raw`\s?(?:%|pts?\b|pp\b|puntos\b)`;
+const REGLAS_CIFRA = [
+  // "+4 pts", "-8.8%", "−3 pp": el signo dice si subió o bajó. Sin unidad no cuenta (un teléfono "+52…" no es cifra).
+  { re: new RegExp(String.raw`(?<![\w+\-−.,])[+\-−]\s?(?:${NUM})${UNIDAD}`, "gu"),
+    tono: (m) => (m[0].trimStart()[0] === "+" ? "sube" : "baja") },
+  // "ritmo 83%": 100% o más va bien, de 90 a 99 casi, menos de 90 va atrás.
+  { re: new RegExp(String.raw`(?<=\britmo:?\s)(?:${NUM})\s?%`, "giu"),
+    tono: (m) => { const n = Number(m[0].replace(/[^\d.]/g, "")); return n >= 100 ? "sube" : n >= 90 ? "medio" : "baja"; } },
+  // "subió 4 pts", "bajó a 83%", "cayó 2.1%" (las líneas de "Qué cambió").
+  { re: new RegExp(String.raw`\b(?:sub(?:e|ió|ieron|en)|crec(?:e|ió|ieron)|aument(?:a|ó|aron)|baj(?:a|ó|aron|an)|ca(?:e|yó|yeron|en)|disminu(?:ye|yó|yeron))\s(?:a\s|de\s|en\s)?(?:${NUM})${UNIDAD}`, "giu"),
+    tono: (m) => (/^(sub|crec|aument)/i.test(m[0]) ? "sube" : "baja") },
+];
+
+/**
+ * Parte un texto en tramos para pintar sus cifras: [{ texto, tono }], con tono "sube" | "baja" | "medio" | null.
+ * Solo colorea lo que dice por sí mismo si es bueno o malo (un signo, un ritmo, "subió"/"bajó"); lo demás queda igual.
+ */
+export function tramosCifras(texto) {
+  const t = String(texto ?? "");
+  const marcas = [];
+  for (const regla of REGLAS_CIFRA) {
+    for (const m of t.matchAll(regla.re)) {
+      const ini = m.index;
+      const fin = ini + m[0].length;
+      if (marcas.some((x) => ini < x.fin && fin > x.ini)) continue; // la primera regla gana
+      marcas.push({ ini, fin, tono: regla.tono(m) });
+    }
+  }
+  marcas.sort((a, b) => a.ini - b.ini);
+  const tramos = [];
+  let i = 0;
+  for (const m of marcas) {
+    if (m.ini > i) tramos.push({ texto: t.slice(i, m.ini), tono: null });
+    tramos.push({ texto: t.slice(m.ini, m.fin), tono: m.tono });
+    i = m.fin;
+  }
+  if (i < t.length || !tramos.length) tramos.push({ texto: t.slice(i), tono: null });
+  return tramos;
 }

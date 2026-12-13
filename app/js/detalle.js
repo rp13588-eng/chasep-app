@@ -7,7 +7,7 @@ import {
   SIN_DESTINO, TEXTO_FALTA_MARCA, TEXTO_PORTAL, accionReenviar, enlaceDeApp, enlaceSeguro, esPortal, linkDeAviso, textoBotonLink, mismoPie, nombreTipo, partirKpi, precargaTras, seccionPortal,
   cambioTrasReenvio, etiquetaDocumentos, partesReenvio, pieConLinkVanessa, progresoDetalle, resumenArchivos, textoConfirmacion, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
 } from "./logica.js";
-import { h, icono, aviso } from "./ui.js";
+import { h, icono, aviso, cifras } from "./ui.js";
 import { etiquetaCambio } from "./lista.js";
 import { listaActual } from "./rutas.js";
 import {
@@ -254,8 +254,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
       h("p", { class: "detalle-sub" }, textos[2]),
       textos[3] ? h("p", { class: "detalle-sub" }, textos[3]) : null,
       kpi ? h("p", { class: "detalle-kpi" },
-        h("span", { class: "kpi-principal" }, kpi.principal),
-        kpi.resto ? h("span", { class: "kpi-resto" }, kpi.resto) : null) : null,
+        h("span", { class: "kpi-principal" }, cifras(kpi.principal)),
+        kpi.resto ? h("span", { class: "kpi-resto" }, cifras(kpi.resto)) : null) : null,
       confirmacion ? h("p", { class: "detalle-sub detalle-confirmacion" }, confirmacion) : null));
   }
 
@@ -275,7 +275,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
         h("div", { class: "detalle-seccion-arriba" },
           h("h2", { class: "detalle-seccion-titulo" }, "Qué cambió"),
           h("span", { class: "detalle-seccion-nota" }, "Claude, con las cifras del reporte")),
-        h("ul", { class: "explicacion-lineas" }, e.lineas.map((l) => h("li", {}, l))),
+        h("ul", { class: "explicacion-lineas" }, e.lineas.map((l) => h("li", {}, cifras(l)))),
         soloLectura ? null : h("button", { class: "boton-chico", type: "button", disabled: opinando, onclick: () => opinar("no") }, "No es correcto"));
     });
   }

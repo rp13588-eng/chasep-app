@@ -1,6 +1,6 @@
 // Inicio (13-dic-2026, diseño tipo Apple): saludo con la fecha, tres números de hoy (por reenviar, correos importantes
 // y portal) y una tarjeta por tema (Ventas, Correo, Equipo, Finanzas) que junta los reportes de la bandeja.
-// Cada fila abre su reporte (#/reporte/<grupo>) o el correo. Solo lee: nada aquí cambia una tarjeta ni Gmail.
+// Cada fila abre su reporte (#/reporte/<tipo>: solo las de ese tipo) o el correo. Solo lee: nada aquí cambia una tarjeta ni Gmail.
 // Se recarga al volver a la app y cada 60 s mientras se ve.
 import { pedir, SinConexion } from "./api.js";
 import { textoFecha, textoErrorCarga, controlPintado } from "./logica.js";
@@ -8,7 +8,7 @@ import { rutaCorreo } from "./correo-logica.js";
 import { abrirSeccionCorreo } from "./correo.js";
 import { rutaReporte, mensajePanel } from "./lista.js";
 import { TEMAS, temasInicio, kpiDeTema, saludo, fechaLarga, cuentasHoy } from "./inicio-logica.js";
-import { h } from "./ui.js";
+import { h, cifras } from "./ui.js";
 
 const RECARGA_MS = 60000;
 const TIPOS_KPI = [...new Set(TEMAS.flatMap((t) => t.kpi))];
@@ -97,10 +97,10 @@ export function vistaInicio() {
     // Ancho por CSSOM: la CSP no deja estilos en línea, pero sí `style` desde JS.
     barra?.style.setProperty("width", `${k.avance}%`);
     return h("div", { class: "inicio-kpi" },
-      h("p", { class: "inicio-kpi-principal" }, k.principal),
+      h("p", { class: "inicio-kpi-principal" }, cifras(k.principal)),
       barra ? h("div", { class: "inicio-barra", "aria-hidden": "true" }, barra) : null,
-      k.resto ? h("p", { class: "inicio-kpi-resto" }, k.resto) : null,
-      k.explicacion ? h("p", { class: "inicio-kpi-explicacion" }, k.explicacion) : null);
+      k.resto ? h("p", { class: "inicio-kpi-resto" }, cifras(k.resto)) : null,
+      k.explicacion ? h("p", { class: "inicio-kpi-explicacion" }, cifras(k.explicacion)) : null);
   }
 
   function filaReporte(f, ahora) {
@@ -109,7 +109,7 @@ export function vistaInicio() {
       ? h("span", { class: "inicio-pastilla" }, f.tipo === "portal" ? "Pendiente" : f.por_reenviar === 1 ? "Reenviar" : `${f.por_reenviar} por reenviar`)
       : f.nuevos > 0 ? h("span", { class: "inicio-lado" }, h("span", { class: "punto", "aria-label": "Nuevo" }), f.nuevos === 1 ? "Nuevo" : `${f.nuevos} nuevos`)
         : h("span", { class: "inicio-lado" }, f.ultima ? textoFecha(f.ultima.fecha, ahora) : "›");
-    return h("a", { class: "inicio-fila", href: rutaReporte(f.grupo) },
+    return h("a", { class: "inicio-fila", href: rutaReporte(f.tipo) },
       h("span", { class: "inicio-fila-textos" }, h("b", {}, f.nombre), h("small", {}, sub)), lado);
   }
 

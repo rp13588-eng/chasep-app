@@ -1,5 +1,11 @@
 // Ayudantes de DOM. El texto de datos siempre entra como nodo de texto: nunca innerHTML.
+import { tramosCifras } from "./logica.js";
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** Un texto con sus cifras en color (tramosCifras): nodos para meter en h(). */
+export function cifras(texto) {
+  return tramosCifras(texto).map((t) => (t.tono ? h("span", { class: `cifra cifra-${t.tono}` }, t.texto) : t.texto));
+}
 
 /** h("div", { class: "x", onclick: fn, "aria-label": "…" }, "texto", otroNodo) */
 export function h(etiqueta, atributos, ...hijos) {

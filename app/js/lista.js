@@ -2,17 +2,36 @@
 // No importa la red ni las demás vistas: solo arma nodos con los datos que recibe.
 import {
   agruparPorDia, progresoDestinos, textoDestinos, textoHora, textoFecha, nombreTipo, cambioTrasReenvio, esPortal, marcasAMano, textoAMano,
+  textoCuentaGrupo, textoMarcaGrupo,
 } from "./logica.js";
-import { h, icono } from "./ui.js";
+import { h, icono, cifras } from "./ui.js";
 
 export const TRAZOS_LISTA = {
   campana: ["M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z", "M10 20a2 2 0 0 0 4 0"],
   documento: ["M7 3h7l5 5v13H7z", "M14 3v5h5"],
   check: ["M5 12.5l4.5 4.5L19 7.5"],
+  flecha: ["M9 6l6 6-6 6"],
 };
 
 export const rutaTarjeta = (id) => `#/tarjeta/${encodeURIComponent(id)}`;
-export const rutaReporte = (grupo) => `#/reporte/${encodeURIComponent(grupo)}`;
+/** Un reporte: el id de su tipo (solo sus tarjetas) o el nombre de un grupo de varios tipos (un botón por tipo). */
+export const rutaReporte = (clave) => `#/reporte/${encodeURIComponent(clave)}`;
+
+/**
+ * El botón de un reporte (bandeja y grupos): nombre, cuántas tarjetas, la última y, si hay, cuántas por reenviar o
+ * nuevas. `g`: { nombre, n, nuevos, por_reenviar, ultima }; `href`: a dónde lleva.
+ */
+export function botonReporte(g, ahora, href) {
+  const marca = textoMarcaGrupo(g);
+  return h("a", { class: "boton-grupo", href },
+    h("span", { class: "boton-grupo-arriba" },
+      h("span", { class: "boton-grupo-nombre" }, g.nombre),
+      icono(TRAZOS_LISTA.flecha, 16)),
+    h("span", { class: "boton-grupo-cuenta" }, textoCuentaGrupo(g, ahora)),
+    g.ultima ? h("span", { class: "boton-grupo-ultima" }, g.ultima.titulo) : null,
+    marca ? h("span", { class: `boton-grupo-marca${g.por_reenviar > 0 ? " marca-pendiente" : ""}` },
+      h("span", { class: "punto", "aria-hidden": "true" }), marca) : null);
+}
 
 /** La pastilla "Cambió después de reenviar" (sin aria-hidden: el texto lo leen los lectores de pantalla). */
 export const etiquetaCambio = () => h("span", { class: "etiqueta-cambio" }, "Cambió después de reenviar");
@@ -60,7 +79,7 @@ function filaLista(c, tipos) {
       h("span", { class: "fila-titulo" }, c.titulo),
       cambioTrasReenvio(c) ? etiquetaCambio() : null,
       sub ? h("span", { class: "fila-sub" }, sub) : null,
-      c.kpi ? h("span", { class: "fila-kpi" }, c.kpi) : null,
+      c.kpi ? h("span", { class: "fila-kpi" }, cifras(c.kpi)) : null,
       // Un aviso sin kpi: el Worker manda las primeras líneas de su pie, para leerlo sin abrir la tarjeta.
       c.resumen ? h("span", { class: "resumen-aviso" }, c.resumen) : null),
     h("span", { class: "fila-lado" },

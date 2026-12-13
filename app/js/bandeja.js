@@ -8,12 +8,12 @@ import { obtener } from "./sesion.js";
 import {
   diaCDMX, mensajeFiltro, resumenArchivos, textoFecha, tarjetaPanel, textoEncabezado, pieTarjeta, textoDestinos, nombreTipo,
   partirKpi, limiteRecarga, precargaTras, accionReenviar, partesReenvio, controlPintado, panelYaMarcado, textoErrorCarga,
-  TEXTO_FALTA_MARCA, TEXTO_PORTAL, cambioTrasReenvio, enlaceDeApp, esPortal, gruposBandeja, textoCuentaGrupo, textoMarcaGrupo,
+  TEXTO_FALTA_MARCA, TEXTO_PORTAL, cambioTrasReenvio, enlaceDeApp, esPortal, gruposBandeja,
 } from "./logica.js";
-import { h, icono } from "./ui.js";
+import { h, icono, cifras } from "./ui.js";
 import { precargar, reenviar, respaldo, copiarPie, envioEnCurso, guardarMarcaPendiente, marcaPendiente } from "./reenviar.js";
 import {
-  listaPorDia, botonCargarMas, mensajePanel, miniatura, rutaTarjeta, rutaReporte, etiquetaCambio, avisoCambiadas, TRAZOS_LISTA,
+  listaPorDia, botonCargarMas, mensajePanel, miniatura, rutaTarjeta, rutaReporte, botonReporte, etiquetaCambio, avisoCambiadas, TRAZOS_LISTA,
 } from "./lista.js";
 
 const CLAVE_VISTA = "chasep.vista";
@@ -261,8 +261,8 @@ export function vistaBandeja({ soloLectura = false } = {}) {
           h("p", { class: "panel-para" }, textoDestinos(c, "Va para"))),
         c.miniatura ? h("img", { class: "panel-mini", src: c.miniatura, alt: "", width: 52, height: 68 }) : null),
       h("div", { class: "panel-cifras" },
-        kpi ? h("span", { class: `kpi-grande${kpi.principal.length > 8 ? " kpi-largo" : ""}` }, kpi.principal) : null,
-        kpi?.resto ? h("span", { class: "kpi-claro" }, kpi.resto) : null,
+        kpi ? h("span", { class: `kpi-grande${kpi.principal.length > 8 ? " kpi-largo" : ""}` }, cifras(kpi.principal)) : null,
+        kpi?.resto ? h("span", { class: "kpi-claro" }, cifras(kpi.resto)) : null,
         h("span", { class: "panel-archivos" }, resumenArchivos(c.archivos?.por_tipo))),
       portal ? botonesPortal(c) : h("div", { class: "panel-botones" }, reenviarBoton, copiar));
   }
@@ -278,8 +278,8 @@ export function vistaBandeja({ soloLectura = false } = {}) {
       h("h3", { class: "tarjeta-titulo" }, c.titulo),
       cambioTrasReenvio(c) ? etiquetaCambio() : null,
       kpi ? h("span", { class: "tarjeta-kpi" },
-        h("span", { class: "kpi-principal" }, kpi.principal),
-        kpi.resto ? h("span", { class: "kpi-resto" }, kpi.resto) : null) : null,
+        h("span", { class: "kpi-principal" }, cifras(kpi.principal)),
+        kpi.resto ? h("span", { class: "kpi-resto" }, cifras(kpi.resto)) : null) : null,
       c.resumen ? h("span", { class: "resumen-aviso" }, c.resumen) : null,
       h("span", { class: `pie-tarjeta pie-${pie.estado}` },
         pie.estado === "reenviado" ? icono(TRAZOS.check, 14) : null,
@@ -288,18 +288,8 @@ export function vistaBandeja({ soloLectura = false } = {}) {
         h("span", { class: "pie-cuando" }, pie.texto ? ` · ${pie.cuando}` : pie.cuando)));
   }
 
-  /** El botón de un reporte: nombre, cuántas tarjetas, la última y, si hay, cuántas por reenviar o nuevas. */
-  function botonGrupo(g, ahora) {
-    const marca = textoMarcaGrupo(g);
-    return h("a", { class: "boton-grupo", href: rutaReporte(g.nombre) },
-      h("span", { class: "boton-grupo-arriba" },
-        h("span", { class: "boton-grupo-nombre" }, g.nombre),
-        icono(TRAZOS.flecha, 16)),
-      h("span", { class: "boton-grupo-cuenta" }, textoCuentaGrupo(g, ahora)),
-      g.ultima ? h("span", { class: "boton-grupo-ultima" }, g.ultima.titulo) : null,
-      marca ? h("span", { class: `boton-grupo-marca${g.por_reenviar > 0 ? " marca-pendiente" : ""}` },
-        h("span", { class: "punto", "aria-hidden": "true" }), marca) : null);
-  }
+  /** El botón de un grupo: si junta un solo tipo, abre ese reporte; si junta varios, la pantalla con un botón por tipo. */
+  const botonGrupo = (g, ahora) => botonReporte(g, ahora, rutaReporte(g.tipos.length === 1 ? g.tipos[0] : g.nombre));
 
   function seccionGrupos(ahora) {
     const grupos = resumen ? gruposBandeja(resumen, tipos) : null;

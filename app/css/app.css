@@ -705,3 +705,15 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 .inicio-vacio { margin: 0; padding: 4px 0 14px; font-size: 13px; color: var(--plata); }
 .inicio-pie { margin: 24px 0 0; text-align: center; font-size: 13px; }
 .inicio-pie a { font-weight: 600; text-decoration: none; }
+
+/* Cifras en color (13-dic-2026): verde lo que sube o va bien, rojo lo que baja o va mal, ámbar lo que va casi. */
+.cifra { font-weight: 700; }
+.cifra-sube { color: var(--verde); }
+.cifra-baja { color: var(--rojo); }
+.cifra-medio { color: var(--ambar); }
+.panel-navy .cifra-sube { color: #6FE3AE; }
+.panel-navy .cifra-baja { color: #FF9C9C; }
+.panel-navy .cifra-medio { color: #F3C27A; }
+
+/* El dashboard del reporte, siempre hasta arriba. */
+.boton-dashboard { display: flex; justify-content: center; align-items: center; gap: 8px; width: 100%; margin: 0 0 14px; text-decoration: none; box-sizing: border-box; }
