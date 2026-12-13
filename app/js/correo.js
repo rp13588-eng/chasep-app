@@ -1,4 +1,5 @@
-// Correo (12-dic-2026). Pestaña aparte de los reportes. Parte 1: conectar Gmail y cuatro secciones (Trabajo,
+// Correo (12-dic-2026). Pestaña aparte de los reportes. Importantes (13-dic): lo que Claude marcó, primero, y en el
+// lector "¿Era importante? Sí era / No era". Parte 1: conectar Gmail y cuatro secciones (Trabajo,
 // Pendientes, Publicidad, Avisos) con filtros de 7 / 30 días y "Solo no leídos". Parte 2: abrir un correo (#/correo/<id>)
 // sin marcarlo leído, con Abrir en Gmail, Marcar leído, Pendiente (estrella) y Archivar (pregunta antes, con Deshacer).
 // Parte 3: en Publicidad y Avisos, "Seleccionar" varias para archivarlas o mandarlas a la papelera (pregunta antes, con
@@ -13,7 +14,7 @@ import { obtener } from "./sesion.js";
 import { textoFecha, textoFechaHora, textoErrorCarga, controlPintado } from "./logica.js";
 import {
   SECCIONES_CORREO, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo,
-  seccionConLote, trozos, textoConfirmarLote, textoLote,
+  seccionConLote, trozos, textoConfirmarLote, textoLote, opinionNueva,
 } from "./correo-logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { botonCargarMas, mensajePanel } from "./lista.js";
@@ -32,7 +33,8 @@ const BAJA = ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M6 6l12 12"];
 const CLIP = ["M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"];
 
 // Se conservan al cambiar de pestaña (la vista se vuelve a crear).
-const filtros = { seccion: "trabajo", dias: 7, noLeidos: false };
+// Importantes (lo que Claude marcó) es la primera sección y la que abre.
+const filtros = { seccion: "importantes", dias: 7, noLeidos: false };
 
 /** Pide el link de "Conectar Gmail" y lo pone en `enlace` (un <a>): así el toque abre Google sin bloqueo de ventanas. */
 function prepararConexion(enlace, nota) {
@@ -86,12 +88,15 @@ function filaCorreo(m, { seccion, ahora, eligiendo = false, elegido = false, alT
         h("span", { class: "fila-titulo", title: m.de.correo }, m.de.nombre),
         m.estrella && seccion !== "pendientes" ? h("span", { class: "correo-estrella", "aria-label": "Pendiente" }, icono(ESTRELLA, 14)) : null),
       h("span", { class: "correo-asunto" }, m.asunto),
-      m.extracto ? h("span", { class: "fila-sub" }, m.extracto) : null),
+      // En Importantes, en vez del extracto va la razón de Claude; "No era" la deja en gris.
+      seccion === "importantes"
+        ? h("span", { class: "fila-sub correo-razon" }, m.opinion === "no" ? `No era · ${m.razon ?? ""}` : m.razon ?? "")
+        : m.extracto ? h("span", { class: "fila-sub" }, m.extracto) : null),
     h("div", { class: "fila-lado" },
       h("span", { class: "fila-hora" }, textoFecha(m.fecha, ahora)),
       m.no_leido ? h("span", { class: "punto", "aria-label": "Sin leer" }) : null),
   ];
-  const clase = `fila fila-correo${m.no_leido ? " no-leido" : ""}`;
+  const clase = `fila fila-correo${m.no_leido ? " no-leido" : ""}${m.opinion === "no" ? " descartado" : ""}`;
   // Al seleccionar, tocar la fila la marca o desmarca (no abre el correo).
   if (eligiendo) return h("button", { class: `${clase} eligiendo`, type: "button", "aria-pressed": String(elegido), "data-id": m.id, onclick: alTocar }, partes);
   return h("a", { class: clase, href: rutaCorreo(m.id), "data-id": m.id }, partes);
@@ -111,6 +116,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   let mensajes = [];
   let siguiente = null;
   let sinLista = false;
+  let sinClaude = false; // Importantes: el Worker todavía no tiene la llave de Claude
   let cargando = true;
   let cargandoMas = false;
   let error = null;
@@ -172,8 +178,9 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
         const r = await pedir(rutaMensajes({ ...filtros, pagina: mas ? siguiente : null }));
         if (t !== turno) return;
         mensajes = mas ? mensajes.concat(r.mensajes) : r.mensajes;
-        siguiente = r.siguiente;
+        siguiente = r.siguiente ?? null;
         sinLista = Boolean(r.sin_lista);
+        sinClaude = r.activo === false;
       }
       error = null;
       reintentos = 0;
@@ -185,7 +192,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     }
     cargando = false;
     cargandoMas = false;
-    if (pintado.alTerminar(JSON.stringify([estado, filtros, mensajes, siguiente, sinLista, error?.name, reintentos]))) pintar();
+    if (pintado.alTerminar(JSON.stringify([estado, filtros, mensajes, siguiente, sinLista, sinClaude, error?.name, reintentos]))) pintar();
   }
 
   function elegir(cambio) {
@@ -303,10 +310,11 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     if (!mensajes.length && error) {
       return [mensajePanel(textoErrorCarga("el correo", error instanceof SinConexion, reintentos, false), { alReintentar: reintentar })];
     }
-    if (!mensajes.length) return [mensajePanel(textoVacioCorreo(filtros.seccion, { ...filtros, sinLista }))];
+    if (!mensajes.length) return [mensajePanel(textoVacioCorreo(filtros.seccion, { ...filtros, sinLista, sinClaude }))];
     const partes = [];
     if (error) partes.push(h("p", { class: "nota" }, error instanceof SinConexion ? "Sin conexión: se ve lo último que se cargó." : "No se pudo actualizar el correo."));
     if (filtros.seccion === "pendientes") partes.push(h("p", { class: "nota" }, "Pendientes: los de estrella, de cualquier fecha."));
+    if (filtros.seccion === "importantes") partes.push(h("p", { class: "nota" }, "Claude revisa el correo nuevo cada 10 minutos."));
     partes.push(...[barraLote()].flat().filter(Boolean));
     const conLote = eligiendo && seccionConLote(filtros.seccion);
     partes.push(h("div", { class: "lista lista-correo" }, mensajes.map((m) => filaCorreo(m, {
@@ -335,6 +343,8 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     // Pendientes no tiene límite de días: los botones de días se apagan ahí.
     chip7.disabled = chip30.disabled = filtros.seccion === "pendientes";
     chipNoLeidos.setAttribute("aria-pressed", String(filtros.noLeidos));
+    // Importantes sale de lo que guardó Claude: no sabe si ya se leyó.
+    chipNoLeidos.disabled = filtros.seccion === "importantes";
     contenido.replaceChildren(...dibujarContenido(new Date()));
   }
 
@@ -440,6 +450,44 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
       }
       cargar();
     });
+  }
+
+  // "¿Era importante?": la razón de Claude y Sí era / No era. Lo que diga Alejandro viaja como ejemplo a Claude.
+  let opinando = false;
+  async function opinar(tocada) {
+    const imp = detalle?.importancia;
+    if (!imp || opinando) return;
+    const nueva = opinionNueva(imp.opinion, tocada);
+    opinando = true;
+    pintarLector();
+    try {
+      await pedir(`/correo/importantes/${encodeURIComponent(detalle.id)}`, { metodo: "PATCH", cuerpo: { opinion: nueva } });
+      imp.opinion = nueva;
+      const m = mensajes.find((x) => x.id === detalle.id);
+      if (m) m.opinion = nueva;
+      if (filtros.seccion === "importantes") listaVieja = true;
+      aviso(nueva === null ? "Quité tu respuesta" : "Anotado: Claude lo toma en cuenta");
+    } catch (err) {
+      aviso(err instanceof SinConexion ? "Sin conexión: no se guardó" : "No se pudo guardar tu respuesta");
+    } finally {
+      opinando = false;
+      pintarLector();
+    }
+  }
+
+  function panelImportancia() {
+    const imp = detalle?.importancia;
+    if (!imp) return null;
+    const boton = (valor, texto) => h("button", {
+      class: `boton-chico${imp.opinion === valor ? " activo" : ""}`, type: "button", "aria-pressed": String(imp.opinion === valor),
+      disabled: soloLectura || opinando, onclick: () => opinar(valor),
+    }, texto);
+    return h("div", { class: "correo-importancia", role: "group", "aria-label": "¿Era importante?" },
+      h("p", { class: "correo-importancia-texto" }, h("strong", {}, imp.importante ? "Importante" : "No importante"), imp.razon ? ` · ${imp.razon}` : null),
+      h("div", { class: "correo-importancia-botones" },
+        h("span", { class: "correo-importancia-pregunta" }, "¿Era importante?"),
+        boton("si", "Sí era"),
+        boton("no", "No era")));
   }
 
   function botonesLector() {
@@ -573,6 +621,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
         d.para ? h("p", { class: "correo-para" }, `Para: ${d.para}`) : null,
         d.cc ? h("p", { class: "correo-para" }, `Cc: ${d.cc}`) : null,
         h("p", { class: "correo-para" }, textoFechaHora(d.fecha)),
+        panelImportancia(),
         botonesLector(),
         d.adjuntos.length
           ? h("ul", { class: "correo-adjuntos", "aria-label": "Adjuntos" },

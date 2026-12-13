@@ -1,6 +1,7 @@
 // Lógica pura del Correo (12-dic-2026): secciones, la ruta de la API y la lista de Trabajo como texto. Sin DOM.
 
 export const SECCIONES_CORREO = [
+  { id: "importantes", etiqueta: "Importantes" },
   { id: "trabajo", etiqueta: "Trabajo" },
   { id: "pendientes", etiqueta: "Pendientes" },
   { id: "publicidad", etiqueta: "Publicidad" },
@@ -15,6 +16,8 @@ export function seccionDeRuta(id) {
 
 /** La página de `GET /correo/mensajes` que toca. */
 export function rutaMensajes({ seccion, dias = 7, noLeidos = false, pagina = null }) {
+  // Importantes sale de D1 (lo que clasificó Claude): sin páginas ni "Solo no leídos".
+  if (seccion === "importantes") return `/correo/importantes?dias=${dias}`;
   const p = new URLSearchParams({ seccion, dias: String(dias) });
   if (noLeidos) p.set("no_leidos", "1");
   if (pagina) p.set("pagina", pagina);
@@ -22,7 +25,10 @@ export function rutaMensajes({ seccion, dias = 7, noLeidos = false, pagina = nul
 }
 
 /** Lo que dice una sección sin correos. */
-export function textoVacioCorreo(seccion, { dias = 7, noLeidos = false, sinLista = false } = {}) {
+export function textoVacioCorreo(seccion, { dias = 7, noLeidos = false, sinLista = false, sinClaude = false } = {}) {
+  if (seccion === "importantes") {
+    return sinClaude ? "Importantes empieza cuando el Worker tenga la llave de Claude." : `No hay correos importantes de los últimos ${dias} días.`;
+  }
   if (seccion === "trabajo" && sinLista) return "Falta la lista de Trabajo: agrégala en Ajustes › Correo.";
   if (seccion === "pendientes") return noLeidos ? "No hay pendientes sin leer." : "No hay pendientes. Marca un correo con estrella en Gmail para verlo aquí.";
   const que = { trabajo: "correos de Trabajo", publicidad: "publicidad", avisos: "avisos" }[seccion] ?? "correos";
@@ -97,4 +103,9 @@ export function textoLote(accion, hechos, fallidos = 0) {
     ? `${conversaciones(hechos)} en la papelera`
     : `${conversaciones(hechos)} ${hechos === 1 ? "archivada" : "archivadas"}`;
   return fallidos ? `${que} · ${fallidos === 1 ? "1 no se pudo" : `${fallidos} no se pudieron`}` : que;
+}
+
+/** Lo que se manda al tocar "Sí era" / "No era": tocar otra vez el que ya está elegido quita la opinión. */
+export function opinionNueva(actual, tocada) {
+  return actual === tocada ? null : tocada;
 }

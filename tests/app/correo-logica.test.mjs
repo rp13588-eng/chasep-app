@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seccionDeRuta, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo, seccionConLote, trozos, textoConfirmarLote, textoLote } from "../../app/js/correo-logica.js";
+import { seccionDeRuta, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo, seccionConLote, trozos, textoConfirmarLote, textoLote, opinionNueva, SECCIONES_CORREO } from "../../app/js/correo-logica.js";
 import { analizar } from "../../app/js/rutas.js";
 
 test("la ruta #/correo existe", () => {
@@ -74,4 +74,18 @@ test("textos de archivar y papelera en bloque", () => {
   assert.equal(textoLote("archivar", 1), "1 conversación archivada");
   assert.equal(textoLote("archivar", 3, 1), "3 conversaciones archivadas · 1 no se pudo");
   assert.equal(textoLote("papelera", 5, 2), "5 conversaciones en la papelera · 2 no se pudieron");
+});
+
+test("Importantes: primera sección, sale de D1 y su texto vacío", () => {
+  assert.equal(SECCIONES_CORREO[0].id, "importantes");
+  assert.equal(rutaMensajes({ seccion: "importantes", dias: 30, noLeidos: true, pagina: "x" }), "/correo/importantes?dias=30");
+  assert.equal(textoVacioCorreo("importantes"), "No hay correos importantes de los últimos 7 días.");
+  assert.match(textoVacioCorreo("importantes", { sinClaude: true }), /llave de Claude/);
+  assert.equal(seccionConLote("importantes"), false);
+});
+
+test("Sí era / No era: tocar el elegido lo quita", () => {
+  assert.equal(opinionNueva(null, "si"), "si");
+  assert.equal(opinionNueva("si", "no"), "no");
+  assert.equal(opinionNueva("no", "no"), null);
 });

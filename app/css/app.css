@@ -628,6 +628,16 @@ a.fila-correo:active { background: var(--azul-etiqueta); }
 .aviso-accion { display: flex; align-items: center; gap: 14px; }
 .aviso-boton { border: 0; padding: 0; background: none; color: var(--azul-claro); font-size: 13px; font-weight: 700; }
 
+/* Correo · Importantes: la razón de Claude en la lista y "¿Era importante?" en el lector. */
+.correo-razon { color: var(--azul-etiqueta-texto); }
+.fila-correo.descartado .correo-razon { color: var(--plata); }
+.correo-importancia { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 12px 14px; border-radius: 16px; background: var(--azul-etiqueta); }
+.correo-importancia-texto { margin: 0; font-size: 13px; color: var(--navy); overflow-wrap: anywhere; }
+.correo-importancia-botones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.correo-importancia-pregunta { margin-right: auto; font-size: 12px; color: var(--plata); }
+.correo-importancia .boton-chico:disabled { opacity: 0.55; cursor: default; }
+.correo-importancia .boton-chico:not(.activo) { background: var(--panel); }
+
 /* Correo · parte 3: seleccionar varias (Publicidad y Avisos). */
 .correo-lote { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .correo-lote .boton-chico:disabled { opacity: 0.55; cursor: default; }
