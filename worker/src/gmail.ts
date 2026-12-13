@@ -296,6 +296,22 @@ export async function listar(
   return { mensajes, siguiente: lista.nextPageToken ?? null };
 }
 
+/** Los ids de los correos sin leer de los últimos `dias` días (para Importantes); hasta 1,000. */
+export async function sinLeer(env: Cloudflare.Env, dias: number): Promise<Set<string>> {
+  const token = await acceso(env);
+  const r = new Set<string>();
+  let pagina: string | undefined;
+  for (let i = 0; i < 2; i++) {
+    const p = new URLSearchParams({ q: `is:unread newer_than:${dias}d`, maxResults: "500", fields: "messages/id,nextPageToken" });
+    if (pagina) p.set("pageToken", pagina);
+    const lista = await gmailGet<{ messages?: { id: string }[]; nextPageToken?: string }>(env, token, `/messages?${p}`);
+    for (const m of lista.messages ?? []) r.add(m.id);
+    pagina = lista.nextPageToken;
+    if (!pagina) break;
+  }
+  return r;
+}
+
 // --- Parte 2: leer un correo y cambiar sus etiquetas (leído, pendiente, Recibidos).
 
 const ID_GMAIL = /^[A-Za-z0-9-]{1,40}$/;

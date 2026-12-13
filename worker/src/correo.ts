@@ -30,6 +30,7 @@ import {
   CambioDestinatarios,
   responder,
   leerTrabajo,
+  sinLeer as sinLeerGmail,
 } from "./gmail";
 import { cspCorreo } from "./gmail-mime";
 import * as icloud from "./icloud";
@@ -296,9 +297,19 @@ correo.get("/correo/importantes", exigirSesion, async (c) => {
     `SELECT mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, opinion FROM correo_importancia
      WHERE recibido >= ? AND (importante = 1 OR opinion = 'si') AND ${deCuenta} ORDER BY recibido DESC LIMIT 100`,
   ).bind(desde).all<FilaImportancia>();
+  // Si sigue sin leer se pregunta a Gmail / iCloud en ese momento (D1 no lo sabe). Si no contesta, sin bolita ni filtro.
+  let sinLeer: Set<string> | null = null;
+  try {
+    if (results.length) sinLeer = cuentaPedida === "icloud" ? await icloud.sinLeer(c.env, results.map((f) => f.mensaje)) : await sinLeerGmail(c.env, dias);
+  } catch (e) {
+    console.error("importantes sin leer", e instanceof Error ? e.message : e);
+  }
+  const soloNoLeidos = c.req.query("no_leidos") === "1";
+  const filas = soloNoLeidos && sinLeer ? results.filter((f) => sinLeer?.has(f.mensaje)) : results;
   return c.json({
     activo: claudeListo(c.env),
-    mensajes: results.map((f) => ({
+    leidos_conocidos: sinLeer !== null,
+    mensajes: filas.map((f) => ({
       id: f.mensaje,
       hilo: f.hilo,
       de: { nombre: f.de_nombre, correo: f.de_correo },
@@ -306,6 +317,7 @@ correo.get("/correo/importantes", exigirSesion, async (c) => {
       fecha: f.recibido,
       razon: f.razon,
       opinion: f.opinion,
+      no_leido: sinLeer ? sinLeer.has(f.mensaje) : false,
     })),
   });
 });
@@ -344,7 +356,7 @@ correo.get("/correo/icloud/mensajes", exigirSesion, async (c) => {
   const dias = Number(c.req.query("dias") ?? 7);
   if (dias !== 7 && dias !== 30) return c.json({ error: "Días: 7 o 30", campo: "dias" }, 400);
   const pagina = c.req.query("pagina") ?? null;
-  if (pagina !== null && !/^\d{1,10}$/.test(pagina)) return c.json({ error: "Página no válida", campo: "pagina" }, 400);
+  if (pagina !== null && !icloud.CURSOR.test(pagina)) return c.json({ error: "Página no válida", campo: "pagina" }, 400);
   try {
     return c.json(await icloud.listar(c.env, { dias, noLeidos: c.req.query("no_leidos") === "1", pagina }));
   } catch (e) {

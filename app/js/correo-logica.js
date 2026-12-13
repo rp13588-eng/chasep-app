@@ -9,14 +9,14 @@ export const SECCIONES_CORREO = [
 ];
 const IDS = new Set(SECCIONES_CORREO.map((s) => s.id));
 
-// iCloud (13-dic-2026): segunda cuenta, de solo lectura (más leído / no leído). Sin Trabajo ni lotes: Importantes y Recibidos.
+// iCloud (13-dic-2026): segunda cuenta, de solo lectura (más leído / no leído). Sin Trabajo ni lotes: Importantes y Todos (todas las carpetas menos Enviados, Papelera y No deseado).
 export const CUENTAS_CORREO = [
   { id: "gmail", etiqueta: "Gmail" },
   { id: "icloud", etiqueta: "iCloud" },
 ];
 export const SECCIONES_ICLOUD = [
   { id: "importantes", etiqueta: "Importantes" },
-  { id: "recibidos", etiqueta: "Recibidos" },
+  { id: "recibidos", etiqueta: "Todos" },
 ];
 export const seccionesDe = (cuenta) => (cuenta === "icloud" ? SECCIONES_ICLOUD : SECCIONES_CORREO);
 
@@ -38,8 +38,13 @@ export function seccionDeRuta(id) {
 
 /** La página de `GET /correo/mensajes` que toca. */
 export function rutaMensajes({ cuenta = "gmail", seccion, dias = 7, noLeidos = false, pagina = null }) {
-  // Importantes sale de D1 (lo que clasificó Claude): sin páginas ni "Solo no leídos".
-  if (seccion === "importantes") return cuenta === "icloud" ? `/correo/importantes?dias=${dias}&cuenta=icloud` : `/correo/importantes?dias=${dias}`;
+  // Importantes sale de D1 (lo que clasificó Claude), sin páginas; si sigue sin leer lo dice Gmail / iCloud.
+  if (seccion === "importantes") {
+    const q = new URLSearchParams({ dias: String(dias) });
+    if (cuenta === "icloud") q.set("cuenta", "icloud");
+    if (noLeidos) q.set("no_leidos", "1");
+    return `/correo/importantes?${q}`;
+  }
   if (cuenta === "icloud") {
     const q = new URLSearchParams({ dias: String(dias) });
     if (noLeidos) q.set("no_leidos", "1");
@@ -55,11 +60,11 @@ export function rutaMensajes({ cuenta = "gmail", seccion, dias = 7, noLeidos = f
 /** Lo que dice una sección sin correos. */
 export function textoVacioCorreo(seccion, { dias = 7, noLeidos = false, sinLista = false, sinClaude = false } = {}) {
   if (seccion === "importantes") {
-    return sinClaude ? "Importantes empieza cuando el Worker tenga la llave de Claude." : `No hay correos importantes de los últimos ${dias} días.`;
+    return sinClaude ? "Importantes empieza cuando el Worker tenga la llave de Claude." : `No hay correos importantes${noLeidos ? " sin leer" : ""} de los últimos ${dias} días.`;
   }
   if (seccion === "trabajo" && sinLista) return "Falta la lista de Trabajo: agrégala en Ajustes › Correo.";
   if (seccion === "pendientes") return noLeidos ? "No hay pendientes sin leer." : "No hay pendientes. Marca un correo con estrella en Gmail para verlo aquí.";
-  const que = { trabajo: "correos de Trabajo", publicidad: "publicidad", avisos: "avisos", recibidos: "correos en Recibidos" }[seccion] ?? "correos";
+  const que = { trabajo: "correos de Trabajo", publicidad: "publicidad", avisos: "avisos", recibidos: "correos" }[seccion] ?? "correos";
   return `No hay ${que}${noLeidos ? " sin leer" : ""} de los últimos ${dias} días.`;
 }
 

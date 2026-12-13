@@ -78,7 +78,7 @@ test("textos de archivar y papelera en bloque", () => {
 
 test("Importantes: primera sección, sale de D1 y su texto vacío", () => {
   assert.equal(SECCIONES_CORREO[0].id, "importantes");
-  assert.equal(rutaMensajes({ seccion: "importantes", dias: 30, noLeidos: true, pagina: "x" }), "/correo/importantes?dias=30");
+  assert.equal(rutaMensajes({ seccion: "importantes", dias: 30, noLeidos: true, pagina: "x" }), "/correo/importantes?dias=30&no_leidos=1");
   assert.equal(textoVacioCorreo("importantes"), "No hay correos importantes de los últimos 7 días.");
   assert.match(textoVacioCorreo("importantes", { sinClaude: true }), /llave de Claude/);
   assert.equal(seccionConLote("importantes"), false);
@@ -108,6 +108,9 @@ test("iCloud: secciones, rutas por cuenta y por id", async () => {
   assert.equal(l.rutaMensajes({ cuenta: "icloud", seccion: "importantes", dias: 30 }), "/correo/importantes?dias=30&cuenta=icloud");
   assert.equal(l.rutaMensajes({ cuenta: "icloud", seccion: "recibidos", dias: 7, noLeidos: true, pagina: "104" }), "/correo/icloud/mensajes?dias=7&no_leidos=1&pagina=104");
   assert.equal(l.rutaMensajes({ seccion: "importantes" }), "/correo/importantes?dias=7");
+  assert.equal(l.rutaMensajes({ cuenta: "icloud", seccion: "importantes", noLeidos: true }), "/correo/importantes?dias=7&cuenta=icloud&no_leidos=1");
+  assert.equal(l.textoVacioCorreo("importantes", { dias: 7, noLeidos: true }), "No hay correos importantes sin leer de los últimos 7 días.");
+  assert.equal(l.SECCIONES_ICLOUD[1].etiqueta, "Todos");
   assert.equal(l.cuentaDeId("ic-1700000000-102"), "icloud");
   assert.equal(l.cuentaDeId("18c2f0a9b1"), "gmail");
   assert.equal(l.rutaDetalleCorreo("ic-1-2"), "/correo/icloud/mensajes/ic-1-2");
@@ -116,5 +119,5 @@ test("iCloud: secciones, rutas por cuenta y por id", async () => {
   assert.equal(l.rutaMarcarLeido({ id: "m1", hilo: "h1" }), "/correo/hilos/h1");
   assert.equal(l.enlaceMail("123@simulado"), "message://%3C123%40simulado%3E");
   assert.equal(l.enlaceMail(null), null);
-  assert.equal(l.textoVacioCorreo("recibidos", { dias: 7 }), "No hay correos en Recibidos de los últimos 7 días.");
+  assert.equal(l.textoVacioCorreo("recibidos", { dias: 7 }), "No hay correos de los últimos 7 días.");
 });

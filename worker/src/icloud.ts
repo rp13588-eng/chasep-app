@@ -1,14 +1,16 @@
-// Correo › iCloud (13-dic-2026). Lee el Recibidos de iCloud por IMAP (imap.mail.me.com:993, TLS) con una contraseña de
+// Correo › iCloud (13-dic-2026). Lee el correo de iCloud por IMAP (imap.mail.me.com:993, TLS) con una contraseña de
 // app de Apple. Secretos que pone Alejandro: ICLOUD_USUARIO (su correo de iCloud) e ICLOUD_CLAVE_APP. Solo lee y
 // marca leído / no leído (IMAP \Seen); no envía ni borra nada. Leer un correo no lo marca leído (BODY.PEEK).
-// Los ids son "ic-<UIDVALIDITY>-<UID>": si iCloud renumera el buzón, un id viejo da "ya no existe" en vez de otro correo.
+// Lee todas las carpetas menos Enviados, Borradores, Papelera y No deseado (buzonesQueSeLeen).
+// Los ids son "ic-<UIDVALIDITY>-<UID>" en el Recibidos e "ic-x<carpeta en hex>-<UIDVALIDITY>-<UID>" en otra carpeta:
+// si iCloud renumera la carpeta, un id viejo da "ya no existe" en vez de otro correo.
 // En local y en pruebas (CORREO_SIMULADO=1 o ICLOUD_SIMULADO=1) habla con un servidor IMAP simulado con correos inventados.
 import PostalMime from "postal-mime";
 import { paginaCorreo, tieneImagenesRemotas } from "./gmail-mime";
 import { textoDeHtml, type Mensaje } from "./gmail";
 import {
-  ClienteImap, ErrorImap, RechazoImap, datosDeFetch, entreComillas, fechaImap, isoDeInternal, uidValidity, uidsDeBusqueda,
-  type DatosFetch, type Transporte,
+  ClienteImap, ErrorImap, RechazoImap, buzonesDeLista, datosDeFetch, entreComillas, fechaImap, isoDeInternal, uidValidity,
+  uidsDeBusqueda, type Buzon, type DatosFetch, type Transporte,
 } from "./imap";
 
 const SERVIDOR = { hostname: "imap.mail.me.com", port: 993 };
@@ -22,7 +24,7 @@ const SECCION_CABECERAS = "BODY[HEADER.FIELDS (FROM SUBJECT DATE)]";
 export class SinIcloud extends Error {}
 /** iCloud no respondió como se esperaba (red, tiempo, protocolo). */
 export class ErrorIcloud extends Error {}
-/** Ese correo ya no está en el Recibidos de iCloud (se borró, se movió o el buzón se renumeró). */
+/** Ese correo ya no está en su carpeta de iCloud (se borró, se movió o la carpeta se renumeró). */
 export class NoExisteIcloud extends Error {}
 
 const simulado = (env: Cloudflare.Env) => env.CORREO_SIMULADO === "1" || env.ICLOUD_SIMULADO === "1";
@@ -34,9 +36,33 @@ export const icloudConfigurado = (env: Cloudflare.Env) => simulado(env) || (Bool
 export const correoIcloud = (env: Cloudflare.Env): string | null =>
   simulado(env) ? "alejandro@icloud.simulado" : env.ICLOUD_USUARIO?.trim() || null;
 
-const ID = /^ic-(\d{1,10})-(\d{1,10})$/;
+const ID = /^ic-(?:x((?:[0-9a-f]{2}){1,200})-)?(\d{1,10})-(\d{1,10})$/;
 export const esIdIcloud = (id: string) => ID.test(id);
-const idDe = (validez: string, uid: number) => `ic-${validez}-${uid}`;
+const esRecibidos = (buzon: string) => buzon.toUpperCase() === "INBOX";
+const aHex = (t: string) => [...new TextEncoder().encode(t)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const deHex = (h: string) => new TextDecoder().decode(new Uint8Array((h.match(/../g) ?? []).map((x) => parseInt(x, 16))));
+const idDe = (buzon: string, validez: string, uid: number) =>
+  esRecibidos(buzon) ? `ic-${validez}-${uid}` : `ic-x${aHex(buzon)}-${validez}-${uid}`;
+/** Carpeta, UIDVALIDITY y UID de un id. */
+function partesDe(id: string): { buzon: string; validez: string; uid: number } {
+  const m = ID.exec(id);
+  if (!m) throw new NoExisteIcloud("id no válido");
+  return { buzon: m[1] ? deHex(m[1]) : "INBOX", validez: m[2], uid: Number(m[3]) };
+}
+
+/** Carpetas que no se leen: lo que mandó o tiró Alejandro y el correo no deseado. */
+const MARCAS_FUERA = new Set(["\\noselect", "\\nonexistent", "\\sent", "\\drafts", "\\trash", "\\junk", "\\all"]);
+const NOMBRES_FUERA = new Set(["sent messages", "sent", "deleted messages", "trash", "drafts", "junk", "spam", "notes"]);
+const MAX_BUZONES = 20;
+
+/** Las carpetas que se leen, el Recibidos primero. */
+export function buzonesQueSeLeen(lista: Buzon[]): string[] {
+  const buenos = lista
+    .filter((b) => !b.marcas.some((m) => MARCAS_FUERA.has(m.toLowerCase())) && !NOMBRES_FUERA.has(b.nombre.toLowerCase()))
+    .map((b) => b.nombre);
+  const recibidos = buenos.filter(esRecibidos);
+  return [...(recibidos.length ? recibidos : ["INBOX"]), ...buenos.filter((b) => !esRecibidos(b))].slice(0, MAX_BUZONES);
+}
 
 // --- Sesión IMAP
 
@@ -72,10 +98,9 @@ function conLimite<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * Abre una sesión: entra, abre el Recibidos (EXAMINE para leer; SELECT para cambiar marcas), corre `f` y sale.
- * Convierte los errores: LOGIN rechazado → SinIcloud; red o protocolo → ErrorIcloud.
+ * Abre una sesión: entra, corre `f` y sale. Convierte los errores: LOGIN rechazado → SinIcloud; red o protocolo → ErrorIcloud.
  */
-async function sesion<T>(env: Cloudflare.Env, modo: "leer" | "cambiar", f: (c: ClienteImap, validez: string) => Promise<T>): Promise<T> {
+async function sesion<T>(env: Cloudflare.Env, f: (c: ClienteImap) => Promise<T>): Promise<T> {
   if (!icloudConfigurado(env)) throw new SinIcloud("faltan los secretos de iCloud");
   const t = transporteDePrueba ? transporteDePrueba() : simulado(env) ? servidorSimulado() : await abrirSocket().catch((e) => {
     throw new ErrorIcloud(`no se pudo conectar: ${e instanceof Error ? e.message : e}`);
@@ -92,8 +117,7 @@ async function sesion<T>(env: Cloudflare.Env, modo: "leer" | "cambiar", f: (c: C
         if (e instanceof RechazoImap) throw new SinIcloud("iCloud no aceptó el usuario o la contraseña de app");
         throw e;
       }
-      const validez = uidValidity(await c.comando(`${modo === "leer" ? "EXAMINE" : "SELECT"} INBOX`)) ?? "0";
-      const r = await f(c, validez);
+      const r = await f(c);
       await c.comando("LOGOUT").catch(() => {});
       return r;
     })(), LIMITE_MS);
@@ -105,11 +129,25 @@ async function sesion<T>(env: Cloudflare.Env, modo: "leer" | "cambiar", f: (c: C
   }
 }
 
-/** El UID de un id, si es de este buzón (misma UIDVALIDITY); si no, ya no existe. */
-function uidDe(id: string, validez: string): number {
-  const m = ID.exec(id);
-  if (!m || m[1] !== validez) throw new NoExisteIcloud("el buzón cambió");
-  return Number(m[2]);
+/** Abre una carpeta (EXAMINE para leer; SELECT para cambiar marcas) y da su UIDVALIDITY. */
+async function abrir(c: ClienteImap, buzon: string, modo: "leer" | "cambiar"): Promise<string> {
+  return uidValidity(await c.comando(`${modo === "leer" ? "EXAMINE" : "SELECT"} ${entreComillas(buzon)}`)) ?? "0";
+}
+
+/** Las carpetas de la cuenta que se leen. */
+async function buzones(c: ClienteImap): Promise<string[]> {
+  return buzonesQueSeLeen(buzonesDeLista(await c.comando('LIST "" "*"')));
+}
+
+/** Abre la carpeta de un id y da su UID; si la carpeta se renumeró, ya no existe. */
+async function abrirDeId(c: ClienteImap, id: string, modo: "leer" | "cambiar"): Promise<number> {
+  const p = partesDe(id);
+  const validez = await abrir(c, p.buzon, modo).catch((e) => {
+    if (e instanceof RechazoImap) throw new NoExisteIcloud("la carpeta ya no existe");
+    throw e;
+  });
+  if (validez !== p.validez) throw new NoExisteIcloud("la carpeta cambió");
+  return p.uid;
 }
 
 // --- Leer cabeceras y cuerpos
@@ -120,10 +158,10 @@ const remitente = (d: { name?: string; address?: string } | undefined) => {
 };
 
 /** Una fila de la lista a partir de sus cabeceras (From, Subject, Date) y sus marcas. */
-async function mensajeDe(d: DatosFetch, validez: string): Promise<Mensaje> {
+async function mensajeDe(d: DatosFetch, buzon: string, validez: string): Promise<Mensaje> {
   const crudo = d.cuerpos.get(SECCION_CABECERAS) ?? new Uint8Array();
   const e = await PostalMime.parse(crudo);
-  const id = idDe(validez, d.uid);
+  const id = idDe(buzon, validez, d.uid);
   return {
     id,
     hilo: id,
@@ -136,24 +174,77 @@ async function mensajeDe(d: DatosFetch, validez: string): Promise<Mensaje> {
   };
 }
 
+type Entrada = { buzon: string; validez: string; uid: number; ms: number; id: string };
+const masNuevo = (a: { ms: number; id: string }, b: { ms: number; id: string }) => b.ms - a.ms || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+
+/** Las fechas (INTERNALDATE) de unos UID de la carpeta abierta, en un solo FETCH por rango. */
+async function fechasDe(c: ClienteImap, uids: number[]): Promise<Map<number, number>> {
+  const quiero = new Set(uids);
+  const r = new Map<number, number>();
+  if (!uids.length) return r;
+  const datos = datosDeFetch(await c.comando(`UID FETCH ${Math.min(...uids)}:${Math.max(...uids)} (UID INTERNALDATE)`));
+  for (const d of datos) if (quiero.has(d.uid)) r.set(d.uid, Date.parse(isoDeInternal(d.fecha) ?? "") || 0);
+  return r;
+}
+
+/** Cursor de página: fecha (ms) e id del último correo que ya se vio. */
+export const CURSOR = /^(\d{1,15})_(ic-[0-9a-fx-]{3,420})$/;
+
 /**
- * Una página del Recibidos, del más nuevo al más viejo. `pagina`: el UID más viejo que ya se vio (sigue con los
- * anteriores). Uno por correo: iCloud no tiene conversaciones.
+ * Una página de todas las carpetas que se leen, del más nuevo al más viejo. `pagina`: el cursor del último correo que
+ * ya se vio (sigue con los anteriores). Uno por correo: iCloud no tiene conversaciones.
  */
 export async function listar(
   env: Cloudflare.Env,
   op: { dias: number; noLeidos: boolean; pagina: string | null; ahoraMs?: number },
 ): Promise<{ mensajes: Mensaje[]; siguiente: string | null }> {
-  return sesion(env, "leer", async (c, validez) => {
+  return sesion(env, async (c) => {
     const desde = fechaImap((op.ahoraMs ?? Date.now()) - op.dias * 86_400_000);
-    let uids = uidsDeBusqueda(await c.comando(`UID SEARCH SINCE ${desde}${op.noLeidos ? " UNSEEN" : ""}`)).sort((a, b) => b - a);
-    if (op.pagina) uids = uids.filter((u) => u < Number(op.pagina));
-    const pagina = uids.slice(0, POR_PAGINA);
+    const todas: Entrada[] = [];
+    for (const buzon of await buzones(c)) {
+      const validez = await abrir(c, buzon, "leer").catch((e) => { if (e instanceof RechazoImap) return null; throw e; });
+      if (validez === null) continue;
+      const uids = uidsDeBusqueda(await c.comando(`UID SEARCH SINCE ${desde}${op.noLeidos ? " UNSEEN" : ""}`));
+      const fechas = await fechasDe(c, uids);
+      for (const uid of uids) todas.push({ buzon, validez, uid, ms: fechas.get(uid) ?? 0, id: idDe(buzon, validez, uid) });
+    }
+    todas.sort(masNuevo);
+    const cursor = op.pagina ? CURSOR.exec(op.pagina) : null;
+    const resto = cursor ? todas.filter((x) => masNuevo({ ms: Number(cursor[1]), id: cursor[2] }, x) < 0) : todas;
+    const pagina = resto.slice(0, POR_PAGINA);
     if (!pagina.length) return { mensajes: [], siguiente: null };
-    const datos = datosDeFetch(await c.comando(`UID FETCH ${pagina.join(",")} (UID FLAGS INTERNALDATE ${CABECERAS})`));
-    const mensajes = await Promise.all(datos.map((d) => mensajeDe(d, validez)));
+    const mensajes: Mensaje[] = [];
+    for (const buzon of [...new Set(pagina.map((x) => x.buzon))]) {
+      const deAqui = pagina.filter((x) => x.buzon === buzon);
+      const validez = await abrir(c, buzon, "leer");
+      const datos = datosDeFetch(await c.comando(`UID FETCH ${deAqui.map((x) => x.uid).join(",")} (UID FLAGS INTERNALDATE ${CABECERAS})`));
+      mensajes.push(...(await Promise.all(datos.map((d) => mensajeDe(d, buzon, validez)))));
+    }
     mensajes.sort((a, b) => Date.parse(b.fecha) - Date.parse(a.fecha));
-    return { mensajes, siguiente: uids.length > POR_PAGINA ? String(pagina[pagina.length - 1]) : null };
+    const ultimo = pagina[pagina.length - 1];
+    return { mensajes, siguiente: resto.length > POR_PAGINA ? `${ultimo.ms}_${ultimo.id}` : null };
+  });
+}
+
+/** De unos ids, los que siguen sin leer (para Importantes). Los que ya no existen no salen. */
+export async function sinLeer(env: Cloudflare.Env, ids: string[]): Promise<Set<string>> {
+  const r = new Set<string>();
+  const validos = ids.filter(esIdIcloud);
+  if (!validos.length) return r;
+  return sesion(env, async (c) => {
+    const porBuzon = new Map<string, { validez: string; uid: number; id: string }[]>();
+    for (const id of validos) {
+      const p = partesDe(id);
+      porBuzon.set(p.buzon, [...(porBuzon.get(p.buzon) ?? []), { validez: p.validez, uid: p.uid, id }]);
+    }
+    for (const [buzon, lista] of porBuzon) {
+      const validez = await abrir(c, buzon, "leer").catch((e) => { if (e instanceof RechazoImap) return null; throw e; });
+      const deAqui = lista.filter((x) => x.validez === validez);
+      if (!deAqui.length) continue;
+      const sin = new Set(uidsDeBusqueda(await c.comando(`UID SEARCH UNSEEN UID ${deAqui.map((x) => x.uid).join(",")}`)));
+      for (const x of deAqui) if (sin.has(x.uid)) r.add(x.id);
+    }
+    return r;
   });
 }
 
@@ -185,9 +276,10 @@ export type DetalleIcloud = Mensaje & {
 
 /** Un correo con sus cabeceras y adjuntos. Leerlo no lo marca leído. */
 export async function leer(env: Cloudflare.Env, id: string): Promise<DetalleIcloud> {
-  return sesion(env, "leer", async (c, validez) => {
-    const { d, e } = await bajar(c, uidDe(id, validez));
-    const m = await mensajeDe({ ...d, cuerpos: new Map() }, validez);
+  return sesion(env, async (c) => {
+    const { d, e } = await bajar(c, await abrirDeId(c, id, "leer"));
+    const p = partesDe(id);
+    const m = await mensajeDe({ ...d, cuerpos: new Map() }, p.buzon, p.validez);
     const html = e.html ?? null;
     const texto = html ? textoDeHtml(html) : e.text ?? "";
     return {
@@ -197,7 +289,7 @@ export async function leer(env: Cloudflare.Env, id: string): Promise<DetalleIclo
       extracto: texto.replace(/\s+/g, " ").trim().slice(0, 200),
       para: direcciones(e.to),
       cc: direcciones(e.cc),
-      en_recibidos: true,
+      en_recibidos: esRecibidos(p.buzon),
       adjuntos: (e.attachments ?? [])
         .filter((a) => a.disposition !== "inline" || a.filename)
         .map((a) => ({ nombre: a.filename || "(adjunto)", tamano: typeof a.content === "string" ? a.content.length : a.content.byteLength })),
@@ -212,8 +304,8 @@ export async function leer(env: Cloudflare.Env, id: string): Promise<DetalleIclo
 
 /** La página (HTML) del cuerpo para el iframe. */
 export async function paginaDe(env: Cloudflare.Env, id: string): Promise<string> {
-  return sesion(env, "leer", async (c, validez) => {
-    const { e } = await bajar(c, uidDe(id, validez));
+  return sesion(env, async (c) => {
+    const { e } = await bajar(c, await abrirDeId(c, id, "leer"));
     if (e.html) return paginaCorreo({ tipo: "html", contenido: e.html });
     return paginaCorreo(e.text ? { tipo: "texto", contenido: e.text } : null);
   });
@@ -221,8 +313,8 @@ export async function paginaDe(env: Cloudflare.Env, id: string): Promise<string>
 
 /** Marca leído o no leído (\Seen). */
 export async function marcarLeido(env: Cloudflare.Env, id: string, leido: boolean): Promise<void> {
-  await sesion(env, "cambiar", async (c, validez) => {
-    const uid = uidDe(id, validez);
+  await sesion(env, async (c) => {
+    const uid = await abrirDeId(c, id, "cambiar");
     const r = await c.comando(`UID STORE ${uid} ${leido ? "+" : "-"}FLAGS.SILENT (\\Seen)`);
     // STORE de un UID que ya no existe no falla: se revisa que siga ahí.
     const hay = uidsDeBusqueda(await c.comando(`UID SEARCH UID ${uid}`));
@@ -232,32 +324,41 @@ export async function marcarLeido(env: Cloudflare.Env, id: string, leido: boolea
 }
 
 /**
- * Importantes: los correos del Recibidos de las últimas 24 h (hasta `max`) que `falta(id)` diga, cada uno con el
- * inicio de su texto para Claude. Una sola sesión.
+ * Importantes: los correos de las últimas 24 h de todas las carpetas que se leen (hasta `max`, el Recibidos primero) que
+ * `falta(ids)` diga, cada uno con el inicio de su texto para Claude. Una sola sesión.
  */
 export async function recientes(
   env: Cloudflare.Env,
   falta: (ids: string[]) => Promise<Set<string>>,
   op: { ahoraMs: number; max?: number; maxTexto?: number },
 ): Promise<{ m: Mensaje; texto: string }[]> {
-  return sesion(env, "leer", async (c, validez) => {
-    const uids = uidsDeBusqueda(await c.comando(`UID SEARCH SINCE ${fechaImap(op.ahoraMs - 86_400_000)}`)).sort((a, b) => b - a);
+  return sesion(env, async (c) => {
     const desde = op.ahoraMs - 86_400_000;
-    const pendientes = await falta(uids.map((u) => idDe(validez, u)));
-    const elegidos = uids.filter((u) => pendientes.has(idDe(validez, u))).slice(0, op.max ?? 20);
-    if (!elegidos.length) return [];
-    const datos = datosDeFetch(await c.comando(`UID FETCH ${elegidos.join(",")} (UID FLAGS INTERNALDATE BODY.PEEK[]<0.60000>)`));
+    const vistos: { buzon: string; validez: string; uid: number; id: string }[] = [];
+    for (const buzon of await buzones(c)) {
+      const validez = await abrir(c, buzon, "leer").catch((e) => { if (e instanceof RechazoImap) return null; throw e; });
+      if (validez === null) continue;
+      const uids = uidsDeBusqueda(await c.comando(`UID SEARCH SINCE ${fechaImap(desde)}`)).sort((a, b) => b - a);
+      for (const uid of uids) vistos.push({ buzon, validez, uid, id: idDe(buzon, validez, uid) });
+    }
+    const pendientes = await falta(vistos.map((x) => x.id));
+    const elegidos = vistos.filter((x) => pendientes.has(x.id)).slice(0, op.max ?? 20);
     const salida: { m: Mensaje; texto: string }[] = [];
-    for (const d of datos) {
-      const e = await PostalMime.parse(d.cuerpos.get("BODY[]") ?? new Uint8Array());
-      const id = idDe(validez, d.uid);
-      const fecha = isoDeInternal(d.fecha) ?? new Date(op.ahoraMs).toISOString();
-      if (Date.parse(fecha) < desde) continue; // SINCE compara solo el día
-      const texto = (e.html ? textoDeHtml(e.html) : e.text ?? "").replace(/[ \t\r\f\v]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
-      salida.push({
-        m: { id, hilo: id, de: remitente(e.from), asunto: (e.subject ?? "").trim() || "(sin asunto)", fecha, extracto: "", no_leido: true, estrella: false },
-        texto: texto.slice(0, op.maxTexto ?? 1500),
-      });
+    for (const buzon of [...new Set(elegidos.map((x) => x.buzon))]) {
+      const validez = await abrir(c, buzon, "leer");
+      const uids = elegidos.filter((x) => x.buzon === buzon).map((x) => x.uid);
+      const datos = datosDeFetch(await c.comando(`UID FETCH ${uids.join(",")} (UID FLAGS INTERNALDATE BODY.PEEK[]<0.60000>)`));
+      for (const d of datos) {
+        const e = await PostalMime.parse(d.cuerpos.get("BODY[]") ?? new Uint8Array());
+        const id = idDe(buzon, validez, d.uid);
+        const fecha = isoDeInternal(d.fecha) ?? new Date(op.ahoraMs).toISOString();
+        if (Date.parse(fecha) < desde) continue; // SINCE compara solo el día
+        const texto = (e.html ? textoDeHtml(e.html) : e.text ?? "").replace(/[ \t\r\f\v]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+        salida.push({
+          m: { id, hilo: id, de: remitente(e.from), asunto: (e.subject ?? "").trim() || "(sin asunto)", fecha, extracto: "", no_leido: !d.flags.some((f) => f.toLowerCase() === "\\seen"), estrella: false },
+          texto: texto.slice(0, op.maxTexto ?? 1500),
+        });
+      }
     }
     return salida;
   });
@@ -266,8 +367,10 @@ export async function recientes(
 // --- Servidor IMAP simulado (local y pruebas): correos inventados, en memoria mientras viva el Worker.
 
 type CorreoSimulado = { uid: number; flags: Set<string>; fecha: number; crudo: string };
-let buzonSimulado: CorreoSimulado[] | null = null;
+type CarpetaSimulada = { marcas: string; validez: string; correos: CorreoSimulado[] };
+let cuentaSimulada: Record<string, CarpetaSimulada> | null = null;
 export const VALIDEZ_SIMULADA = "1700000000";
+export const VALIDEZ_FAMILIA_SIMULADA = "1700000001";
 
 /** Solo pruebas: vuelve a los correos inventados de inicio (con fechas contadas desde `ahoraMs`). */
 export function reiniciarIcloudSimulado(ahoraMs = Date.now()) {
@@ -276,13 +379,27 @@ export function reiniciarIcloudSimulado(ahoraMs = Date.now()) {
   const correo = (de: string, asunto: string, fecha: number, resto: string) =>
     [`From: ${de}`, "To: Alejandro <alejandro@icloud.simulado>", `Subject: ${asunto}`, `Date: ${new Date(fecha).toUTCString()}`,
       `Message-ID: <${fecha}@simulado>`, "MIME-Version: 1.0", resto].join("\r\n");
-  buzonSimulado = [
+  const recibidos: CorreoSimulado[] = [
     { uid: 101, flags: new Set(["\\Seen"]), fecha: h(200), crudo: correo("Club Deportivo <avisos@club.example>", "Cuota de diciembre", h(200), 'Content-Type: text/plain; charset="utf-8"\r\n\r\nTu cuota de diciembre ya está disponible.') },
     { uid: 102, flags: new Set(), fecha: h(30), crudo: correo("Banco Ejemplo <alertas@banco.example>", "=?UTF-8?B?Q2FyZ28gcG9yIGF1dG9yaXphcjogJDQsNTAw?=", h(30), 'Content-Type: text/html; charset="utf-8"\r\n\r\n<p>Hay un <b>cargo por autorizar</b> de $4,500 en tu tarjeta.</p><img src="https://banco.example/logo.png">') },
     { uid: 103, flags: new Set(["\\Seen"]), fecha: h(5), crudo: correo("Laura Méndez <laura@familia.example>", "Fotos del domingo", h(5),
       'Content-Type: multipart/mixed; boundary="xyz"\r\n\r\n--xyz\r\nContent-Type: text/plain; charset="utf-8"\r\n\r\nTe mando las fotos del domingo.\r\n--xyz\r\nContent-Type: image/jpeg; name="foto.jpg"\r\nContent-Disposition: attachment; filename="foto.jpg"\r\nContent-Transfer-Encoding: base64\r\n\r\n/9j/4AAQSkZJRgABAQ==\r\n--xyz--') },
     { uid: 104, flags: new Set(), fecha: h(1), crudo: correo("Tienda en Línea <ofertas@tienda.example>", "Solo hoy: 30% de descuento", h(1), 'List-Unsubscribe: <https://tienda.example/baja>\r\nContent-Type: text/plain; charset="utf-8"\r\n\r\nAprovecha el 30% en toda la tienda.') },
   ];
+  // Una carpeta propia con correo de una persona (como las que deja una regla de Mail), y las que no se leen.
+  const texto = 'Content-Type: text/plain; charset="utf-8"\r\n\r\n';
+  cuentaSimulada = {
+    INBOX: { marcas: "\\HasNoChildren", validez: VALIDEZ_SIMULADA, correos: recibidos },
+    Familia: { marcas: "\\HasNoChildren", validez: VALIDEZ_FAMILIA_SIMULADA, correos: [
+      { uid: 7, flags: new Set(), fecha: h(3), crudo: correo("Mamá <mama@familia.example>", "¿Vienes a comer el domingo?", h(3), `${texto}Hijo, ¿vienes a comer el domingo? Avísame.`) },
+    ] },
+    "Sent Messages": { marcas: "\\HasNoChildren \\Sent", validez: "1700000002", correos: [
+      { uid: 1, flags: new Set(["\\Seen"]), fecha: h(2), crudo: correo("Alejandro <alejandro@icloud.simulado>", "Enviado por mí", h(2), `${texto}No debe salir.`) },
+    ] },
+    "Deleted Messages": { marcas: "\\HasNoChildren \\Trash", validez: "1700000003", correos: [
+      { uid: 1, flags: new Set(), fecha: h(2), crudo: correo("Basura <x@basura.example>", "Tirado", h(2), `${texto}No debe salir.`) },
+    ] },
+  };
 }
 
 function internal(ms: number): string {
@@ -292,8 +409,9 @@ function internal(ms: number): string {
 }
 
 function servidorSimulado(): Transporte {
-  if (!buzonSimulado) reiniciarIcloudSimulado();
-  const buzon = buzonSimulado as CorreoSimulado[];
+  if (!cuentaSimulada) reiniciarIcloudSimulado();
+  const cuenta = cuentaSimulada as Record<string, CarpetaSimulada>;
+  let buzon: CorreoSimulado[] = [];
   const enc = new TextEncoder();
   const salida: Uint8Array[] = [enc.encode("* OK [CAPABILITY IMAP4rev1] simulado listo\r\n")];
   let esperando: ((d: Uint8Array | null) => void) | null = null;
@@ -318,7 +436,19 @@ function servidorSimulado(): Transporte {
     const cmd = resto.join(" ");
     const ok = (txt = "listo") => mandar(`${etiqueta} OK ${txt}\r\n`);
     if (/^LOGIN /i.test(cmd)) return ok();
-    if (/^(SELECT|EXAMINE) INBOX/i.test(cmd)) { mandar(`* ${buzon.length} EXISTS\r\n* OK [UIDVALIDITY ${VALIDEZ_SIMULADA}] UIDs\r\n`); return ok(); }
+    if (/^LIST /i.test(cmd)) {
+      for (const [nombre, x] of Object.entries(cuenta)) mandar(`* LIST (${x.marcas}) "/" "${nombre}"\r\n`);
+      return ok();
+    }
+    const abre = /^(?:SELECT|EXAMINE) (?:"([^"]*)"|(\S+))$/i.exec(cmd);
+    if (abre) {
+      const nombre = abre[1] ?? abre[2];
+      const x = Object.entries(cuenta).find(([n]) => n === nombre || (n === "INBOX" && nombre.toUpperCase() === "INBOX"))?.[1];
+      if (!x) return mandar(`${etiqueta} NO no existe\r\n`);
+      buzon = x.correos;
+      mandar(`* ${buzon.length} EXISTS\r\n* OK [UIDVALIDITY ${x.validez}] UIDs\r\n`);
+      return ok();
+    }
     if (/^LOGOUT/i.test(cmd)) { mandar("* BYE adiós\r\n"); return ok(); }
     let m = /^UID SEARCH (.*)$/i.exec(cmd);
     if (m) {
@@ -330,8 +460,8 @@ function servidorSimulado(): Transporte {
         lista = lista.filter((x) => x.fecha >= ms);
       }
       if (/UNSEEN/i.test(q)) lista = lista.filter((x) => !x.flags.has("\\Seen"));
-      const uid = /UID (\d+)/i.exec(q);
-      if (uid) lista = lista.filter((x) => x.uid === Number(uid[1]));
+      const uid = /UID ([\d,]+)/i.exec(q);
+      if (uid) { const quiero = uid[1].split(",").map(Number); lista = lista.filter((x) => quiero.includes(x.uid)); }
       mandar(`* SEARCH${lista.map((x) => ` ${x.uid}`).join("")}\r\n`);
       return ok();
     }
@@ -340,7 +470,7 @@ function servidorSimulado(): Transporte {
       const uids = conjunto(m[1]);
       const items = m[2];
       for (const x of buzon.filter((y) => uids.includes(y.uid))) {
-        const partes: (string | Uint8Array)[] = [`* ${x.uid - 100} FETCH (UID ${x.uid} FLAGS (${[...x.flags].join(" ")}) INTERNALDATE "${internal(x.fecha)}"`];
+        const partes: (string | Uint8Array)[] = [`* ${buzon.indexOf(x) + 1} FETCH (UID ${x.uid} FLAGS (${[...x.flags].join(" ")}) INTERNALDATE "${internal(x.fecha)}"`];
         if (/HEADER\.FIELDS/i.test(items)) {
           const l = literal(`${x.crudo.split("\r\n\r\n")[0].split("\r\n").filter((y) => /^(From|Subject|Date):/i.test(y)).join("\r\n")}\r\n\r\n`);
           partes.push(` ${SECCION_CABECERAS} ${l.cabeza}`, l.b);

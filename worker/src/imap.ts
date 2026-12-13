@@ -235,3 +235,25 @@ export function isoDeInternal(s: string | null): string | null {
   const ms = Date.UTC(Number(m[3]), mes, Number(m[1]), Number(m[4]), Number(m[5]), Number(m[6])) - desfase * 60_000;
   return new Date(ms).toISOString();
 }
+
+/** Un buzón de LIST: su nombre (tal como lo usa el servidor) y sus marcas (\Noselect, \Sent, \Trash…). */
+export type Buzon = { nombre: string; marcas: string[] };
+
+/** `* LIST (\HasNoChildren \Sent) "/" "Sent Messages"` → [{ nombre: "Sent Messages", marcas: ["\\HasNoChildren", "\\Sent"] }]. */
+export function buzonesDeLista(rs: Respuesta[]): Buzon[] {
+  const r: Buzon[] = [];
+  for (const x of rs) {
+    const m = /^\* LIST \(([^)]*)\) (?:"(?:[^"\\]|\\.)*"|NIL) (.+)$/i.exec(x.texto);
+    if (!m) continue;
+    const marcas = m[1].trim() ? m[1].trim().split(/\s+/) : [];
+    const crudo = m[2].trim();
+    let nombre: string | null = null;
+    if (crudo.startsWith('"') && crudo.endsWith('"')) nombre = crudo.slice(1, -1).replace(/\\(.)/g, "$1");
+    else if (/^\u0000\d+\u0000$/.test(crudo)) {
+      const b = x.literales[Number(crudo.slice(1, -1))];
+      nombre = b ? new TextDecoder().decode(b) : null;
+    } else if (!/\s/.test(crudo)) nombre = crudo;
+    if (nombre) r.push({ nombre, marcas });
+  }
+  return r;
+}

@@ -184,3 +184,18 @@ describe("rutas", () => {
     expect((await pedir("/correo/importantes/s01", { method: "PATCH", body: "{}" })).status).toBe(401);
   });
 });
+
+describe("Importantes: leídos", () => {
+  it("Importantes de Gmail: bolita y \"Solo no leídos\" con lo que diga Gmail", async () => {
+    await conectar();
+    const reciente = new Date(Date.now() - 3_600_000).toISOString();
+    for (const [m, de] of [["s06", "Banco Ejemplo"], ["s04", "Distribuidor Norte"]]) {
+      await env.DB.prepare(`INSERT INTO correo_importancia (mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon)
+        VALUES (?, ?, ?, 'x@ejemplo.com', 'Asunto', ?, 1, 'Porque sí')`).bind(m, m, de, reciente).run();
+    }
+    const todo = (await (await pedir("/correo/importantes?dias=7")).json()) as { mensajes: { id: string; no_leido: boolean }[] };
+    expect(Object.fromEntries(todo.mensajes.map((m) => [m.id, m.no_leido]))).toEqual({ s06: true, s04: false });
+    const solo = (await (await pedir("/correo/importantes?dias=7&no_leidos=1")).json()) as { mensajes: { id: string }[] };
+    expect(solo.mensajes.map((m) => m.id)).toEqual(["s06"]);
+  });
+});

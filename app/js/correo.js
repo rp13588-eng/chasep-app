@@ -433,7 +433,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     if (error) partes.push(h("p", { class: "nota" }, error instanceof SinConexion ? "Sin conexión: se ve lo último que se cargó." : "No se pudo actualizar el correo."));
     if (filtros.seccion === "pendientes") partes.push(h("p", { class: "nota" }, "Pendientes: los de estrella, de cualquier fecha."));
     if (filtros.seccion === "importantes") partes.push(h("p", { class: "nota" }, "Claude revisa el correo nuevo cada 10 minutos."));
-    if (filtros.cuenta === "icloud" && filtros.seccion !== "importantes") partes.push(h("p", { class: "nota" }, "Desliza un correo a la derecha para marcarlo leído."));
+    if (filtros.cuenta === "icloud" && filtros.seccion !== "importantes") partes.push(h("p", { class: "nota" }, "Todas tus carpetas de iCloud. Desliza un correo a la derecha para marcarlo leído."));
     partes.push(...[barraLote()].flat().filter(Boolean));
     const conLote = eligiendo && seccionConLote(filtros.seccion);
     partes.push(h("div", { class: "lista lista-correo" }, mensajes.map((m) => {
@@ -468,8 +468,6 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     // Pendientes no tiene límite de días: los botones de días se apagan ahí.
     chip7.disabled = chip30.disabled = filtros.seccion === "pendientes";
     chipNoLeidos.setAttribute("aria-pressed", String(filtros.noLeidos));
-    // Importantes sale de lo que guardó Claude: no sabe si ya se leyó.
-    chipNoLeidos.disabled = filtros.seccion === "importantes";
     contenido.replaceChildren(...dibujarContenido(new Date()));
   }
 

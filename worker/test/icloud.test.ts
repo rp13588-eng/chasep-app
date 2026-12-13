@@ -2,17 +2,19 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  ErrorIcloud, NoExisteIcloud, SinIcloud, VALIDEZ_SIMULADA, correoIcloud, icloudConfigurado, leer, listar, marcarLeido, paginaDe,
-  recientes, reiniciarIcloudSimulado, usarTransporte,
+  ErrorIcloud, NoExisteIcloud, SinIcloud, VALIDEZ_FAMILIA_SIMULADA, VALIDEZ_SIMULADA, buzonesQueSeLeen, correoIcloud,
+  icloudConfigurado, leer, listar, marcarLeido, paginaDe, recientes, reiniciarIcloudSimulado, usarTransporte,
 } from "../src/icloud";
 import { revisarImportantesIcloud } from "../src/importantes";
 import { app } from "../src/index";
 import { sesionDePrueba } from "./ayudas";
-import { datosDeFetch, entreComillas, fechaImap, isoDeInternal, uidsDeBusqueda, type Transporte } from "../src/imap";
+import { buzonesDeLista, datosDeFetch, entreComillas, fechaImap, isoDeInternal, uidsDeBusqueda, type Transporte } from "../src/imap";
 
 const E = { ...env, ICLOUD_SIMULADO: "1" } as Cloudflare.Env;
 const AHORA = Date.parse("2026-12-13T12:00:00Z");
 const id = (uid: number) => `ic-${VALIDEZ_SIMULADA}-${uid}`;
+// La carpeta "Familia" del servidor simulado: "Familia" en hex.
+const FAMILIA = `ic-x${[..."Familia"].map((c) => c.charCodeAt(0).toString(16)).join("")}-${VALIDEZ_FAMILIA_SIMULADA}-7`;
 
 beforeEach(() => reiniciarIcloudSimulado(AHORA));
 afterEach(() => usarTransporte(null));
@@ -45,12 +47,41 @@ describe("icloud", () => {
 
   it("lista del más nuevo al más viejo, con remitente y asunto decodificados", async () => {
     const r = await listar(E, { dias: 7, noLeidos: false, pagina: null, ahoraMs: AHORA });
-    expect(r.mensajes.map((m) => m.id)).toEqual([id(104), id(103), id(102)]); // 101 es de hace 8 días
-    expect(r.mensajes[2]).toMatchObject({ de: { nombre: "Banco Ejemplo", correo: "alertas@banco.example" }, asunto: "Cargo por autorizar: $4,500", no_leido: true });
-    expect(r.mensajes[1].no_leido).toBe(false);
+    // Todas las carpetas menos Enviados y Papelera; 101 es de hace 8 días.
+    expect(r.mensajes.map((m) => m.id)).toEqual([id(104), FAMILIA, id(103), id(102)]);
+    expect(r.mensajes[1]).toMatchObject({ de: { nombre: "Mamá" }, no_leido: true });
+    expect(r.mensajes[3]).toMatchObject({ de: { nombre: "Banco Ejemplo", correo: "alertas@banco.example" }, asunto: "Cargo por autorizar: $4,500", no_leido: true });
+    expect(r.mensajes[2].no_leido).toBe(false);
     expect(r.siguiente).toBeNull();
     const noLeidos = await listar(E, { dias: 30, noLeidos: true, pagina: null, ahoraMs: AHORA });
-    expect(noLeidos.mensajes.map((m) => m.id)).toEqual([id(104), id(102)]);
+    expect(noLeidos.mensajes.map((m) => m.id)).toEqual([id(104), FAMILIA, id(102)]);
+  });
+
+  it("solo lee las carpetas de correo recibido; el cursor sigue con los más viejos", async () => {
+    const lista = buzonesDeLista([
+      { texto: '* LIST (\\HasNoChildren) "/" "INBOX"', literales: [] },
+      { texto: '* LIST (\\HasNoChildren \\Sent) "/" "Sent Messages"', literales: [] },
+      { texto: '* LIST (\\HasNoChildren) "/" "Deleted Messages"', literales: [] },
+      { texto: '* LIST (\\HasNoChildren \\Junk) "/" Junk', literales: [] },
+      { texto: '* LIST (\\HasNoChildren) "/" "Archive"', literales: [] },
+      { texto: '* LIST (\\Noselect \\HasChildren) "/" "Clientes"', literales: [] },
+      { texto: '* LIST (\\HasNoChildren) "/" "Clientes/Norte"', literales: [] },
+    ]);
+    expect(buzonesQueSeLeen(lista)).toEqual(["INBOX", "Archive", "Clientes/Norte"]);
+    const primera = await listar(E, { dias: 7, noLeidos: false, pagina: null, ahoraMs: AHORA });
+    const fam = primera.mensajes[1];
+    const cursor = `${Date.parse(fam.fecha)}_${fam.id}`;
+    const resto = await listar(E, { dias: 7, noLeidos: false, pagina: cursor, ahoraMs: AHORA });
+    expect(resto.mensajes.map((m) => m.id)).toEqual([id(103), id(102)]);
+  });
+
+  it("un correo de otra carpeta se lee y se marca en su carpeta", async () => {
+    const d = await leer(E, FAMILIA);
+    expect(d).toMatchObject({ asunto: "¿Vienes a comer el domingo?", en_recibidos: false, no_leido: true });
+    expect(await paginaDe(E, FAMILIA)).toContain("vienes a comer");
+    await marcarLeido(E, FAMILIA, true);
+    expect((await leer(E, FAMILIA)).no_leido).toBe(false);
+    await expect(leer(E, `ic-x${"4f747261"}-${VALIDEZ_FAMILIA_SIMULADA}-7`)).rejects.toBeInstanceOf(NoExisteIcloud);
   });
 
   it("lee un correo sin marcarlo leído, con adjuntos e imágenes remotas", async () => {
@@ -77,7 +108,7 @@ describe("icloud", () => {
 
   it("recientes: solo las últimas 24 h que falten, con su texto", async () => {
     const r = await recientes(E, async (ids) => new Set(ids.filter((x) => x !== id(104))), { ahoraMs: AHORA });
-    expect(r.map((x) => x.m.id)).toEqual([id(103)]); // 102 es de hace 30 h; 104 ya estaba clasificado
+    expect(r.map((x) => x.m.id)).toEqual([id(103), FAMILIA]); // 102 es de hace 30 h; 104 ya estaba clasificado
     expect(r[0].texto).toContain("fotos del domingo");
   });
 
@@ -109,7 +140,7 @@ describe("rutas de iCloud", () => {
   it("estado, lista, lector con su página y marcar leído", async () => {
     expect(await (await pedir("/correo/icloud/estado")).json()).toEqual({ configurado: true, correo: "alejandro@icloud.simulado" });
     const lista = (await (await pedir("/correo/icloud/mensajes?dias=7")).json()) as { mensajes: { id: string }[] };
-    expect(lista.mensajes.map((m) => m.id)).toEqual([id(104), id(103), id(102)]);
+    expect(lista.mensajes.map((m) => m.id)).toEqual([id(104), FAMILIA, id(103), id(102)]);
     const d = (await (await pedir(`/correo/icloud/mensajes/${id(102)}`)).json()) as { ver: string; importancia: unknown; no_leido: boolean };
     expect(d.no_leido).toBe(true);
     expect(d.importancia).toBeNull();
@@ -148,6 +179,15 @@ describe("rutas de iCloud", () => {
     const gm = (await (await pedir("/correo/importantes?dias=7")).json()) as { mensajes: unknown[] };
     expect(gm.mensajes).toEqual([]);
     expect((await pedir("/correo/importantes?cuenta=otra")).status).toBe(400);
+    // Si sigue sin leer lo dice iCloud en ese momento: bolita y "Solo no leídos".
+    const conLeido = (await (await pedir("/correo/importantes?dias=7&cuenta=icloud")).json()) as { leidos_conocidos: boolean; mensajes: { id: string; no_leido: boolean }[] };
+    expect(conLeido.leidos_conocidos).toBe(true);
+    expect(conLeido.mensajes.every((m) => m.no_leido)).toBe(true);
+    await pedir(`/correo/icloud/mensajes/${id(102)}`, { method: "PATCH", body: JSON.stringify({ leido: true }) });
+    const ya = (await (await pedir("/correo/importantes?dias=7&cuenta=icloud")).json()) as { mensajes: { id: string; no_leido: boolean }[] };
+    expect(ya.mensajes.find((m) => m.id === id(102))?.no_leido).toBe(false);
+    const solo = (await (await pedir("/correo/importantes?dias=7&cuenta=icloud&no_leidos=1")).json()) as { mensajes: { id: string }[] };
+    expect(solo.mensajes.map((m) => m.id)).not.toContain(id(102));
     expect(await revisarImportantesIcloud(R, ahora)).toEqual([]); // ya estaban
   });
 });
