@@ -1,6 +1,7 @@
 // Correo › iCloud (13-dic-2026). Lee el correo de iCloud por IMAP (imap.mail.me.com:993, TLS) con una contraseña de
 // app de Apple. Secretos que pone Alejandro: ICLOUD_USUARIO (su correo de iCloud) e ICLOUD_CLAVE_APP. Solo lee y
 // marca leído / no leído (IMAP \Seen); no envía ni borra nada. Leer un correo no lo marca leído (BODY.PEEK).
+// Un correo ya respondido (\Answered, lo pone Mail al responder) cuenta como leído, y el cron le pone \Seen en iCloud.
 // Lee todas las carpetas menos Enviados, Borradores, Papelera, No deseado y Bloqueados (buzonesQueSeLeen).
 // Los ids son "ic-<UIDVALIDITY>-<UID>" en el Recibidos e "ic-x<carpeta en hex>-<UIDVALIDITY>-<UID>" en otra carpeta:
 // si iCloud renumera la carpeta, un id viejo da "ya no existe" en vez de otro correo.
@@ -157,6 +158,9 @@ const remitente = (d: { name?: string; address?: string } | undefined) => {
   return { nombre: (d?.name ?? "").trim() || correo || "(sin remitente)", correo };
 };
 
+/** Sin leer = ni visto ni respondido: lo que Alejandro ya respondió (en Mail) no se le vuelve a mostrar como nuevo. */
+const sinLeerSegun = (flags: string[]) => !flags.some((f) => ["\\seen", "\\answered"].includes(f.toLowerCase()));
+
 /** Una fila de la lista a partir de sus cabeceras (From, Subject, Date) y sus marcas. */
 async function mensajeDe(d: DatosFetch, buzon: string, validez: string): Promise<Mensaje> {
   const crudo = d.cuerpos.get(SECCION_CABECERAS) ?? new Uint8Array();
@@ -169,7 +173,7 @@ async function mensajeDe(d: DatosFetch, buzon: string, validez: string): Promise
     asunto: (e.subject ?? "").trim() || "(sin asunto)",
     fecha: isoDeInternal(d.fecha) ?? (e.date ? new Date(e.date).toISOString() : new Date(0).toISOString()),
     extracto: "",
-    no_leido: !d.flags.some((f) => f.toLowerCase() === "\\seen"),
+    no_leido: sinLeerSegun(d.flags),
     estrella: d.flags.some((f) => f.toLowerCase() === "\\flagged"),
   };
 }
@@ -204,7 +208,7 @@ export async function listar(
     for (const buzon of await buzones(c)) {
       const validez = await abrir(c, buzon, "leer").catch((e) => { if (e instanceof RechazoImap) return null; throw e; });
       if (validez === null) continue;
-      const uids = uidsDeBusqueda(await c.comando(`UID SEARCH SINCE ${desde}${op.noLeidos ? " UNSEEN" : ""}`));
+      const uids = uidsDeBusqueda(await c.comando(`UID SEARCH SINCE ${desde}${op.noLeidos ? " UNSEEN UNANSWERED" : ""}`));
       const fechas = await fechasDe(c, uids);
       for (const uid of uids) todas.push({ buzon, validez, uid, ms: fechas.get(uid) ?? 0, id: idDe(buzon, validez, uid) });
     }
@@ -241,7 +245,7 @@ export async function sinLeer(env: Cloudflare.Env, ids: string[]): Promise<Set<s
       const validez = await abrir(c, buzon, "leer").catch((e) => { if (e instanceof RechazoImap) return null; throw e; });
       const deAqui = lista.filter((x) => x.validez === validez);
       if (!deAqui.length) continue;
-      const sin = new Set(uidsDeBusqueda(await c.comando(`UID SEARCH UNSEEN UID ${deAqui.map((x) => x.uid).join(",")}`)));
+      const sin = new Set(uidsDeBusqueda(await c.comando(`UID SEARCH UNSEEN UNANSWERED UID ${deAqui.map((x) => x.uid).join(",")}`)));
       for (const x of deAqui) if (sin.has(x.uid)) r.add(x.id);
     }
     return r;
@@ -325,7 +329,8 @@ export async function marcarLeido(env: Cloudflare.Env, id: string, leido: boolea
 
 /**
  * Importantes: los correos de las últimas 24 h de todas las carpetas que se leen (hasta `max`, el Recibidos primero) que
- * `falta(ids)` diga, cada uno con el inicio de su texto para Claude. Una sola sesión.
+ * `falta(ids)` diga, cada uno con el inicio de su texto para Claude. Una sola sesión. De paso, lo respondido en los
+ * últimos 30 días que siga sin leer queda leído en iCloud (respondido = leído).
  */
 export async function recientes(
   env: Cloudflare.Env,
@@ -336,8 +341,9 @@ export async function recientes(
     const desde = op.ahoraMs - 86_400_000;
     const vistos: { buzon: string; validez: string; uid: number; id: string }[] = [];
     for (const buzon of await buzones(c)) {
-      const validez = await abrir(c, buzon, "leer").catch((e) => { if (e instanceof RechazoImap) return null; throw e; });
+      const validez = await abrir(c, buzon, "cambiar").catch((e) => { if (e instanceof RechazoImap) return null; throw e; });
       if (validez === null) continue;
+      await respondidosLeidos(c, buzon, op.ahoraMs);
       const uids = uidsDeBusqueda(await c.comando(`UID SEARCH SINCE ${fechaImap(desde)}`)).sort((a, b) => b - a);
       for (const uid of uids) vistos.push({ buzon, validez, uid, id: idDe(buzon, validez, uid) });
     }
@@ -355,13 +361,24 @@ export async function recientes(
         if (Date.parse(fecha) < desde) continue; // SINCE compara solo el día
         const texto = (e.html ? textoDeHtml(e.html) : e.text ?? "").replace(/[ \t\r\f\v]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
         salida.push({
-          m: { id, hilo: id, de: remitente(e.from), asunto: (e.subject ?? "").trim() || "(sin asunto)", fecha, extracto: "", no_leido: !d.flags.some((f) => f.toLowerCase() === "\\seen"), estrella: false },
+          m: { id, hilo: id, de: remitente(e.from), asunto: (e.subject ?? "").trim() || "(sin asunto)", fecha, extracto: "", no_leido: sinLeerSegun(d.flags), estrella: false },
           texto: texto.slice(0, op.maxTexto ?? 1500),
         });
       }
     }
     return salida;
   });
+}
+
+/** En la carpeta abierta para cambiar: lo respondido (últimos 30 días) que siga sin \Seen, queda leído. Si falla, sigue. */
+async function respondidosLeidos(c: ClienteImap, buzon: string, ahoraMs: number): Promise<void> {
+  try {
+    const uids = uidsDeBusqueda(await c.comando(`UID SEARCH UNSEEN ANSWERED SINCE ${fechaImap(ahoraMs - 30 * 86_400_000)}`));
+    if (uids.length) await c.comando(`UID STORE ${uids.slice(0, 200).join(",")} +FLAGS.SILENT (\\Seen)`);
+  } catch (e) {
+    if (!(e instanceof RechazoImap)) throw e;
+    console.error("icloud respondidos sin marcar leído", buzon, e.message);
+  }
 }
 
 // --- Servidor IMAP simulado (local y pruebas): correos inventados, en memoria mientras viva el Worker.
@@ -373,6 +390,13 @@ export const VALIDEZ_SIMULADA = "1700000000";
 export const VALIDEZ_FAMILIA_SIMULADA = "1700000001";
 
 /** Solo pruebas: vuelve a los correos inventados de inicio (con fechas contadas desde `ahoraMs`). */
+/** Pruebas: las marcas de un correo simulado, y ponerle una (como hace Mail al responder: \Answered). */
+export function marcasIcloudSimuladas(buzon: string, uid: number, poner?: string): string[] {
+  const x = cuentaSimulada?.[buzon]?.correos.find((y) => y.uid === uid);
+  if (x && poner) x.flags.add(poner);
+  return x ? [...x.flags] : [];
+}
+
 export function reiniciarIcloudSimulado(ahoraMs = Date.now()) {
   const h = (n: number) => ahoraMs - n * 3_600_000;
   // `resto`: las demás cabeceras, una línea en blanco y el cuerpo.
@@ -460,6 +484,8 @@ function servidorSimulado(): Transporte {
         lista = lista.filter((x) => x.fecha >= ms);
       }
       if (/UNSEEN/i.test(q)) lista = lista.filter((x) => !x.flags.has("\\Seen"));
+      if (/\bUNANSWERED\b/i.test(q)) lista = lista.filter((x) => !x.flags.has("\\Answered"));
+      else if (/\bANSWERED\b/i.test(q)) lista = lista.filter((x) => x.flags.has("\\Answered"));
       const uid = /UID ([\d,]+)/i.exec(q);
       if (uid) { const quiero = uid[1].split(",").map(Number); lista = lista.filter((x) => quiero.includes(x.uid)); }
       mandar(`* SEARCH${lista.map((x) => ` ${x.uid}`).join("")}\r\n`);
@@ -484,10 +510,10 @@ function servidorSimulado(): Transporte {
       }
       return ok();
     }
-    m = /^UID STORE (\d+) ([+-])FLAGS\.SILENT \((.*)\)$/i.exec(cmd);
+    m = /^UID STORE ([\d,]+) ([+-])FLAGS\.SILENT \((.*)\)$/i.exec(cmd);
     if (m) {
-      const x = buzon.find((y) => y.uid === Number(m?.[1]));
-      for (const f of m[3].split(" ")) if (x) { if (m[2] === "+") x.flags.add(f); else x.flags.delete(f); }
+      const quiero = m[1].split(",").map(Number);
+      for (const x of buzon.filter((y) => quiero.includes(y.uid))) for (const f of m[3].split(" ")) { if (m[2] === "+") x.flags.add(f); else x.flags.delete(f); }
       return ok();
     }
     mandar(`${etiqueta} BAD no entiendo\r\n`);

@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ErrorIcloud, NoExisteIcloud, SinIcloud, VALIDEZ_FAMILIA_SIMULADA, VALIDEZ_SIMULADA, buzonesQueSeLeen, correoIcloud,
-  icloudConfigurado, leer, listar, marcarLeido, paginaDe, recientes, reiniciarIcloudSimulado, usarTransporte,
+  icloudConfigurado, leer, listar, marcarLeido, marcasIcloudSimuladas, paginaDe, recientes, reiniciarIcloudSimulado, usarTransporte,
 } from "../src/icloud";
 import { revisarImportantesIcloud } from "../src/importantes";
 import { app } from "../src/index";
@@ -105,6 +105,16 @@ describe("icloud", () => {
     await expect(marcarLeido(E, "ic-1-102", true)).rejects.toBeInstanceOf(NoExisteIcloud);
     await expect(marcarLeido(E, id(999), true)).rejects.toBeInstanceOf(NoExisteIcloud);
     await expect(leer(E, id(999))).rejects.toBeInstanceOf(NoExisteIcloud);
+  });
+
+  it("respondido = leído: no sale como no leído y el cron le pone \\Seen en iCloud", async () => {
+    marcasIcloudSimuladas("INBOX", 102, "\\Answered"); // Alejandro lo respondió en Mail
+    expect((await leer(E, id(102))).no_leido).toBe(false);
+    expect((await listar(E, { dias: 30, noLeidos: true, pagina: null, ahoraMs: AHORA })).mensajes.map((m) => m.id)).not.toContain(id(102));
+    expect(marcasIcloudSimuladas("INBOX", 102)).not.toContain("\\Seen");
+    await recientes(E, async () => new Set(), { ahoraMs: AHORA });
+    expect(marcasIcloudSimuladas("INBOX", 102)).toContain("\\Seen");
+    expect(marcasIcloudSimuladas("INBOX", 104)).not.toContain("\\Seen"); // sin responder: sigue sin leer
   });
 
   it("recientes: solo las últimas 24 h que falten, con su texto", async () => {
