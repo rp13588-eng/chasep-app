@@ -486,12 +486,12 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
 7. Después: `GET /salud`, `GET /correo/estado` sin sesión da 401, watcher corriendo. Alejandro: Correo › Conectar Gmail (paso 8), revisar que Trabajo traiga lo que debe y probar Responder con un correo suyo.
 - Regreso: Worker y app de hoy (`18922414-fd9d-4af6-88b8-610982ddabf3` y `3c78836`; lo anota `regresar.sh`). Si se regresa el Worker y luego se vuelve a publicar, revisar con `wrangler secret list` que sigan los tres secretos.
 
-**Importantes (encargo del 12-dic-2026, opción C; Alejandro eligió Claude Haiku 5.5 el 12-dic, 22:55: "Si haniku").** Diseño: `docs/correo/importantes.md`. Rama `importantes`, sin publicar.
+**Importantes (encargo del 12-dic-2026, opción C; Alejandro eligió Claude Haiku 5.5 el 12-dic, 22:55: "Si haniku").** Diseño: `docs/correo/importantes.md`. Publicado el 12-dic-2026.
 - [x] Worker: el cron clasifica el correo nuevo (Recibidos de 24 h, sin Promociones ni Redes sociales, hasta 20 por vuelta) con `claude-haiku-5-5`, esfuerzo bajo y salida estructurada. Avisa cada importante (en silencio, al resumen de las 6:00); la primera vuelta no avisa. Migración `0012_importantes.sql`; `GET /correo/importantes` y `PATCH /correo/importantes/:id`; el veredicto en el detalle; Claude simulado (`CLAUDE_SIMULADO`).
 - [x] App: "Importantes" es la primera sección del Correo (con la razón de Claude) y el lector trae "¿Era importante? Sí era / No era".
 - [x] `app/privacidad.html`: qué se manda a Anthropic y qué guarda la app (términos de Anthropic revisados el 13-dic: la API no entrena y borra a los 30 días).
-- [ ] Alejandro: cuenta en platform.claude.com, créditos y tope mensual, y la llave con `cd ~/chasep-app/worker && npx wrangler secret put ANTHROPIC_API_KEY` (fuera de las ventanas).
-- [ ] Publicar con su OK: `prueba-e2e.py`, `regresar.sh --anotar`, migración 0012 remota, `wrangler deploy`, `publicar-app.sh`. Costo estimado con Haiku: alrededor de 1 USD al mes con 100 correos al día.
+- [x] Alejandro: cuenta en platform.claude.com, créditos y tope mensual, y la llave `ANTHROPIC_API_KEY` (12-dic, 23:10).
+- [x] Publicado el 12-dic, 23:13, con su OK ("Sí, publica Importantes"): prueba-e2e pasó, migración 0012 remota, Worker `cafdc214-52be-4761-aac7-12c036865b7b`, app `7fb9750`. Regreso: `scripts/regresar.sh --worker 93d9f4d6-3963-48df-818d-fc93c0403b5d --cron "*/10 * * * *" --app be305bb` (D1 no; la tabla nueva no estorba). Costo estimado con Haiku: alrededor de 1 USD al mes con 100 correos al día.
 
 ## Terminado cuando
 
