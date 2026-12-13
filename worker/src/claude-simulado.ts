@@ -1,0 +1,52 @@
+// Claude de mentira para Importantes: solo con CLAUDE_SIMULADO = "1" (vista previa local y pruebas). Recibe la misma
+// petición que mandaría el SDK a la API de Anthropic y contesta con un mensaje en el formato de la API, así se prueba
+// el camino completo (SDK, salida estructurada, guardado y avisos) sin llamar a Anthropic ni gastar nada.
+// Regla inventada: es importante si el correo habla de cargos, pagos, facturas, depósitos o pedidos.
+
+const IMPORTANTE = /cargo|pago|factura|dep[oó]sito|pedido|estado de cuenta/i;
+
+/** Lo que "pidió" el Worker: el cuerpo JSON de cada petición, para que las pruebas lo revisen. */
+let PETICIONES: Record<string, unknown>[] = [];
+/** Respuesta forzada para la siguiente petición (p. ej. una negativa o un error 500), y luego vuelve a lo normal. */
+let FORZADA: Response | null = null;
+export const peticionesClaude = () => PETICIONES;
+export function forzarRespuestaClaude(r: Response): void {
+  FORZADA = r;
+}
+export function reiniciarClaudeSimulado(): void {
+  PETICIONES = [];
+  FORZADA = null;
+}
+
+const json = (datos: unknown, status = 200) => new Response(JSON.stringify(datos), { status, headers: { "Content-Type": "application/json" } });
+
+/** Un mensaje de la API con el texto dado. */
+export function mensajeClaude(texto: string, stop_reason = "end_turn") {
+  return json({
+    id: `msg_simulado_${PETICIONES.length}`,
+    type: "message",
+    role: "assistant",
+    model: "claude-haiku-5-5",
+    content: texto ? [{ type: "text", text: texto }] : [],
+    stop_reason,
+    stop_sequence: null,
+    usage: { input_tokens: 900, output_tokens: 60 },
+  });
+}
+
+export async function fetchClaudeSimulado(entrada: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const pedido = entrada instanceof Request ? entrada : new Request(entrada, init);
+  if (new URL(pedido.url).pathname !== "/v1/messages") return json({ type: "error", error: { type: "not_found_error", message: "simulado" } }, 404);
+  const cuerpo = (await pedido.json()) as { messages?: { content: string | { type: string; text?: string }[] }[] };
+  PETICIONES.push(cuerpo as Record<string, unknown>);
+  if (FORZADA) {
+    const r = FORZADA;
+    FORZADA = null;
+    return r;
+  }
+  const ultimo = cuerpo.messages?.at(-1)?.content ?? "";
+  const texto = typeof ultimo === "string" ? ultimo : ultimo.map((b) => b.text ?? "").join("\n");
+  const correo = /<correo>([\s\S]*)<\/correo>/.exec(texto)?.[1] ?? "";
+  const importante = IMPORTANTE.test(correo);
+  return mensajeClaude(JSON.stringify({ importante, razon: importante ? "Habla de dinero o de un pedido que te toca revisar" : "Aviso informativo" }));
+}

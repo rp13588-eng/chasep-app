@@ -84,8 +84,10 @@ function coincide(f: Ficticio, q: string): boolean {
   if (q.includes("in:inbox") && !f.recibidos) return false;
   if (q.includes("is:starred") && !f.estrella) return false;
   if (q.includes("is:unread") && !f.no_leido) return false;
-  if (q.includes("category:promotions") && f.cat !== "promo") return false;
-  if (q.includes("category:updates") && f.cat !== "avisos") return false;
+  // "-category:x" excluye (Importantes); "category:x" sola exige. Los inventados no tienen "social": son "avisos".
+  if (/(?:^| )-category:promotions/.test(q) && f.cat === "promo") return false;
+  if (/(?:^| )category:promotions/.test(q) && f.cat !== "promo") return false;
+  if (/(?:^| |\{)category:updates/.test(q) && f.cat !== "avisos") return false;
   const dias = /newer_than:(\d+)d/.exec(q);
   if (dias && f.horas > Number(dias[1]) * 24) return false;
   return true;

@@ -15,6 +15,10 @@ declare namespace Cloudflare {
     CORREO_CLAVE?: string;
     /** "1" solo en local (`wrangler dev --var CORREO_SIMULADO:1`) o en pruebas: Google y Gmail simulados. */
     CORREO_SIMULADO?: string;
+    /** Correo › Importantes: llave de la API de Anthropic (Claude). Secreto que pone Alejandro con `wrangler secret put`. */
+    ANTHROPIC_API_KEY?: string;
+    /** "1" solo en local o en pruebas: Claude simulado (`claude-simulado.ts`), sin llamar a Anthropic. */
+    CLAUDE_SIMULADO?: string;
     TEST_MIGRATIONS: import("@cloudflare/vitest-pool-workers").D1Migration[];
   }
 }

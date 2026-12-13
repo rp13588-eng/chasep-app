@@ -499,3 +499,35 @@ export async function firmaVerValida(env: Cloudflare.Env, id: string, firma: str
   if (!Number.isFinite(expira) || expira < Date.now() || !sello || !/^[A-Za-z0-9_-]+$/.test(sello)) return false;
   return crypto.subtle.verify("HMAC", await llaveVer(env), deBase64Url(sello), new TextEncoder().encode(`${id}|${expira}`));
 }
+
+// --- Importantes: el texto que se manda a Claude para clasificar un correo nuevo.
+
+/** HTML → texto: sin estilos, scripts ni etiquetas, con las entidades resueltas y los espacios juntos. */
+export function textoDeHtml(html: string): string {
+  return sinEntidades(
+    html
+      .replace(/<(style|script|head)\b[\s\S]*?<\/\1\s*>/gi, " ")
+      .replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, "\n")
+      .replace(/<[^>]+>/g, " "),
+  );
+}
+
+/** El inicio del cuerpo de un correo en texto plano, hasta `max` caracteres. Leerlo no lo marca como leído. */
+export async function inicioDelTexto(env: Cloudflare.Env, id: string, max = 1500): Promise<string> {
+  const token = await acceso(env);
+  const m = await completo(env, token, id);
+  const cuerpo = await textoCuerpo(env, token, id, m.payload);
+  const texto = !cuerpo ? sinEntidades(m.snippet ?? "") : cuerpo.tipo === "html" ? textoDeHtml(cuerpo.contenido) : cuerpo.contenido;
+  return texto.replace(/[ \t\r\f\v]+/g, " ").replace(/\s*\n\s*/g, "\n").trim().slice(0, max);
+}
+
+/** La lista de Trabajo guardada en D1 (`config.correo_trabajo`). Rota o vacía: sin dominios ni remitentes. */
+export async function leerTrabajo(env: Cloudflare.Env): Promise<ListaTrabajo> {
+  const f = await env.DB.prepare("SELECT valor FROM config WHERE clave = 'correo_trabajo'").first<{ valor: string }>();
+  try {
+    const v = JSON.parse(f?.valor ?? "{}") as Partial<ListaTrabajo>;
+    return { dominios: v.dominios ?? [], remitentes: v.remitentes ?? [] };
+  } catch {
+    return { dominios: [], remitentes: [] };
+  }
+}

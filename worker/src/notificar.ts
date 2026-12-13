@@ -94,7 +94,8 @@ const juntar = (partes: string[]) => partes.filter(Boolean).join(" · ");
 /**
  * Corre cada hora (cron). Solo trabaja en la primera hora después del silencio: un solo aviso con lo que
  * llegó o cambió de noche y sigue sin reenviar, y lo que lleva más de 24 h sin reenviar (de los tipos con
- * aviso). Borra solo los pendientes que leyó, después de enviar. Devuelve lo que mandó (o null).
+ * aviso), más los correos importantes que llegaron de noche. Borra solo los pendientes que leyó, después de enviar.
+ * Devuelve lo que mandó (o null).
  */
 export async function resumenDeLas7(env: Cloudflare.Env, ahoraMs: number): Promise<DatosAviso | null> {
   const config = await leerConfig(env.DB);
@@ -138,16 +139,29 @@ export async function resumenDeLas7(env: Cloudflare.Env, ahoraMs: number): Promi
     .filter((f) => f.llego === 0)
     .map((f) => ({ titulo: `⚠️ No llegó ${config.tipos.find((t) => t.id === f.tipo)?.nombre ?? f.tipo}` }));
 
+  // Correos importantes que llegaron en silencio (importantes.ts los deja sin `avisado`). Sin la migración 0012, sin ellos.
+  const correos = await env.DB.prepare(
+    "SELECT mensaje, de_nombre, asunto FROM correo_importancia WHERE importante = 1 AND avisado IS NULL ORDER BY recibido",
+  )
+    .all<{ mensaje: string; de_nombre: string; asunto: string }>()
+    .then((r) => r.results)
+    .catch((e) => {
+      console.error("importantes del resumen", e);
+      return [] as { mensaje: string; de_nombre: string; asunto: string }[];
+    });
+  const deCorreo = correos.map((c) => ({ titulo: `⭐ ${c.de_nombre}: ${c.asunto}` }));
+
   let enviado: DatosAviso | null = null;
-  if (vigentes.length + atrasadas.length + faltas.length > 0) {
+  if (vigentes.length + atrasadas.length + faltas.length + correos.length > 0) {
     const s = (n: number, uno: string, varios: string) => (n === 0 ? "" : `${n} ${n === 1 ? uno : varios}`);
-    const titulos = [...nuevas, ...cambiadas, ...atrasadas, ...faltas].map((f) => `• ${f.titulo}`);
+    const titulos = [...nuevas, ...cambiadas, ...atrasadas, ...faltas, ...deCorreo].map((f) => `• ${f.titulo}`);
     enviado = {
       titulo: `📬 ${juntar([
         s(nuevas.length, "nueva", "nuevas"),
         s(cambiadas.length, "cambió", "cambiaron"),
         s(atrasadas.length, "atrasada", "atrasadas"),
         s(faltas.length, "no llegó", "no llegaron"),
+        s(correos.length, "correo importante", "correos importantes"),
       ])}`,
       cuerpo: titulos.slice(0, 6).join("\n") + (titulos.length > 6 ? `\n… y ${titulos.length - 6} más` : ""),
       url: "#/",
@@ -159,6 +173,11 @@ export async function resumenDeLas7(env: Cloudflare.Env, ahoraMs: number): Promi
   if (pendientes.length > 0) {
     await env.DB.prepare("DELETE FROM avisos_pendientes WHERE card_id IN (SELECT value FROM json_each(?))")
       .bind(JSON.stringify(pendientes.map((f) => f.card_id)))
+      .run();
+  }
+  if (correos.length > 0) {
+    await env.DB.prepare("UPDATE correo_importancia SET avisado = ? WHERE avisado IS NULL AND mensaje IN (SELECT value FROM json_each(?))")
+      .bind(new Date(ahoraMs).toISOString(), JSON.stringify(correos.map((c) => c.mensaje)))
       .run();
   }
   // Solo las que leyó: una falta que se anote mientras sale el resumen espera al siguiente.

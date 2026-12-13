@@ -29,8 +29,10 @@ import {
   type AccionLote,
   CambioDestinatarios,
   responder,
+  leerTrabajo,
 } from "./gmail";
 import { cspCorreo } from "./gmail-mime";
+import { claudeListo } from "./importantes";
 import { ahoraISO } from "./util";
 
 type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
@@ -101,16 +103,6 @@ correo.post("/correo/desconectar", exigirSesion, async (c) => {
   return c.json({ ok: true });
 });
 
-async function leerTrabajo(env: Cloudflare.Env): Promise<ListaTrabajo> {
-  const f = await env.DB.prepare("SELECT valor FROM config WHERE clave = ?").bind(CLAVE_TRABAJO).first<{ valor: string }>();
-  try {
-    const v = JSON.parse(f?.valor ?? "{}") as Partial<ListaTrabajo>;
-    return { dominios: v.dominios ?? [], remitentes: v.remitentes ?? [] };
-  } catch {
-    return { dominios: [], remitentes: [] };
-  }
-}
-
 correo.get("/correo/trabajo", exigirSesion, async (c) => c.json(await leerTrabajo(c.env)));
 
 correo.put("/correo/trabajo", exigirSesion, async (c) => {
@@ -179,7 +171,7 @@ correo.get("/correo/mensajes/:id", exigirSesion, async (c) => {
   if (!idValido(id)) return c.json({ error: "Correo no válido", campo: "id" }, 400);
   try {
     const detalle = await leer(c.env, id);
-    return c.json({ ...detalle, ver: `/correo/ver/${id}?f=${encodeURIComponent(await firmaVer(c.env, id))}` });
+    return c.json({ ...detalle, importancia: await importanciaDe(c.env, id), ver: `/correo/ver/${id}?f=${encodeURIComponent(await firmaVer(c.env, id))}` });
   } catch (e) {
     return errorGmail(c, e, "correo leer");
   }
@@ -274,4 +266,55 @@ correo.post("/correo/responder", exigirSesion, async (c) => {
     }
     return errorGmail(c, e, "correo responder");
   }
+});
+
+// --- Importantes (13-dic-2026): lo que Claude decidió de cada correo nuevo (importantes.ts) y la opinión de Alejandro.
+
+type FilaImportancia = { mensaje: string; hilo: string; de_nombre: string; de_correo: string; asunto: string; recibido: string; importante: number | null; razon: string | null; opinion: "si" | "no" | null };
+
+/** El veredicto de un correo para el lector ("¿Era importante?"), o null si no se clasificó. */
+async function importanciaDe(env: Cloudflare.Env, id: string) {
+  const f = await env.DB.prepare("SELECT importante, razon, opinion FROM correo_importancia WHERE mensaje = ? AND importante IS NOT NULL")
+    .bind(id)
+    .first<{ importante: number; razon: string | null; opinion: "si" | "no" | null }>()
+    .catch(() => null);
+  return f ? { importante: f.importante === 1, razon: f.razon, opinion: f.opinion } : null;
+}
+
+// La sección Importantes: lo que Claude marcó (o Alejandro dijo "Sí era"), del más nuevo al más viejo. Sale de D1:
+// no pregunta a Gmail, así que un correo que ya se borró allá sigue aquí y al abrirlo dice que ya no existe.
+correo.get("/correo/importantes", exigirSesion, async (c) => {
+  const dias = Number(c.req.query("dias") ?? 7);
+  if (dias !== 7 && dias !== 30) return c.json({ error: "Días: 7 o 30", campo: "dias" }, 400);
+  const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
+  const { results } = await c.env.DB.prepare(
+    `SELECT mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, opinion FROM correo_importancia
+     WHERE recibido >= ? AND (importante = 1 OR opinion = 'si') ORDER BY recibido DESC LIMIT 100`,
+  ).bind(desde).all<FilaImportancia>();
+  return c.json({
+    activo: claudeListo(c.env),
+    mensajes: results.map((f) => ({
+      id: f.mensaje,
+      hilo: f.hilo,
+      de: { nombre: f.de_nombre, correo: f.de_correo },
+      asunto: f.asunto,
+      fecha: f.recibido,
+      razon: f.razon,
+      opinion: f.opinion,
+    })),
+  });
+});
+
+// "Sí era" / "No era" (o null para quitar la opinión). Solo de correos ya clasificados.
+correo.patch("/correo/importantes/:id", exigirSesion, async (c) => {
+  const id = c.req.param("id");
+  if (!idValido(id)) return c.json({ error: "Correo no válido", campo: "id" }, 400);
+  const cuerpo = (await c.req.json().catch(() => null)) as { opinion?: unknown } | null;
+  const opinion = cuerpo?.opinion;
+  if (opinion !== "si" && opinion !== "no" && opinion !== null) return c.json({ error: "Opinión: si, no o null", campo: "opinion" }, 400);
+  const r = await c.env.DB.prepare("UPDATE correo_importancia SET opinion = ?, opinion_en = ? WHERE mensaje = ? AND importante IS NOT NULL")
+    .bind(opinion, opinion === null ? null : ahoraISO(), id)
+    .run();
+  if (!r.meta.changes) return c.json({ error: "Ese correo no está clasificado" }, 404);
+  return c.json({ ok: true, opinion });
 });
