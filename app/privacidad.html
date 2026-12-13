@@ -34,7 +34,7 @@ a { color: var(--azul); }
   <img src="icons/emblema.png" alt="CHASEP" width="42" height="45">
   <h1>Política de privacidad</h1>
 </header>
-<p class="suave">CHASEP Reportes · última actualización: 12 de diciembre de 2026.</p>
+<p class="suave">CHASEP Reportes · última actualización: 13 de diciembre de 2026.</p>
 
 <section>
   <h2>Qué es esta app</h2>
@@ -48,6 +48,7 @@ a { color: var(--azul); }
     <li>Lee la lista de correos y el correo que se abre, para mostrarlos en la app.</li>
     <li>Marca como leído o no leído, pone o quita la estrella, archiva y manda a la papelera de Gmail, siempre porque el dueño lo pide.</li>
     <li>Envía una respuesta solo después de que el dueño ve a quién va y el texto completo, y confirma.</li>
+    <li>Separa los correos importantes (sección "Importantes"). Cada 10 minutos manda el remitente, el asunto y el inicio del texto (hasta 1,500 caracteres) de cada correo nuevo del Recibidos a Claude, el modelo de inteligencia artificial de Anthropic. Claude contesta si es importante y por qué, en una línea. No se mandan los correos de Promociones ni de Redes sociales.</li>
   </ul>
   <p>La app no borra correos para siempre: la papelera es la de Gmail, que se vacía sola a los 30 días.</p>
 </section>
@@ -57,13 +58,15 @@ a { color: var(--azul); }
   <ul>
     <li>El permiso de Google (los tokens de acceso) y la dirección de la cuenta conectada, cifrados, en la base de datos de la app en Cloudflare.</li>
     <li>La lista de remitentes y dominios de trabajo que el dueño escribe en Ajustes.</li>
+    <li>De cada correo que se clasifica: su remitente, su asunto, si es importante, la razón de una línea y si el dueño dijo "Sí era" o "No era".</li>
   </ul>
-  <p>El contenido de los correos no se guarda: se pide a Gmail cada vez que se abre y solo se muestra.</p>
+  <p>El texto de los correos no se guarda en la app: se pide a Gmail cada vez que se abre y solo se muestra.</p>
 </section>
 
 <section>
   <h2>Con quién se comparte</h2>
-  <p>Con nadie. Los datos de Gmail no se venden, no se comparten con terceros, no se usan para publicidad y no se usan para entrenar modelos de inteligencia artificial.</p>
+  <p>Los datos de Gmail no se venden, no se usan para publicidad y no se usan para entrenar modelos de inteligencia artificial.</p>
+  <p>El único tercero que recibe algo es Anthropic, por su API, y solo para clasificar los correos nuevos (lo que dice la sección anterior). Según su <a href="https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training">centro de privacidad</a>, Anthropic no usa lo que llega por su API para entrenar sus modelos y lo borra de sus sistemas a los 30 días. La excepción es lo que sus sistemas de seguridad marquen como violación de sus políticas de uso, que puede guardar más tiempo.</p>
   <p>El uso y la transferencia a cualquier otra app de la información recibida de las APIs de Google cumple con la <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Datos del Usuario de los Servicios de las APIs de Google</a>, incluidos los requisitos de Uso Limitado.</p>
 </section>
 
@@ -79,7 +82,7 @@ a { color: var(--azul); }
 
 <section lang="en">
   <h2>In English</h2>
-  <p>CHASEP Reportes is a personal app used only by its owner. With the owner's consent it reads, labels, archives, trashes and replies to the owner's Gmail messages, always at the owner's request; replies are sent only after the owner reviews and confirms them. Google tokens are stored encrypted; message content is not stored. Gmail data is never sold, shared with third parties, used for advertising or used to train AI models. The app's use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
+  <p>CHASEP Reportes is a personal app used only by its owner. With the owner's consent it reads, labels, archives, trashes and replies to the owner's Gmail messages, always at the owner's request; replies are sent only after the owner reviews and confirms them. To sort important mail, the sender, subject and first 1,500 characters of each new inbox message (not Promotions or Social) are sent to Anthropic's Claude API, which answers whether it is important and why; Anthropic does not train on API data and deletes it within 30 days, except content flagged for policy violations. The app keeps only the sender, subject, verdict and one-line reason. Google tokens are stored encrypted; message text is not stored. Gmail data is never sold, used for advertising or used to train AI models, and is shared with no one else. The app's use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
 </section>
 </main>
 </body>
