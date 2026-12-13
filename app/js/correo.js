@@ -665,8 +665,10 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     pintarRespuesta();
     const { para, cc } = destinatariosDe();
     try {
-      await pedir("/correo/responder", { metodo: "POST", cuerpo: { id: detalle.id, texto: respuesta.texto, todos: respuesta.todos, para, cc } });
+      const r = await pedir("/correo/responder", { metodo: "POST", cuerpo: { id: detalle.id, texto: respuesta.texto, todos: respuesta.todos, para, cc } });
       respuesta = null;
+      // Respondido = leído: el Worker ya le quitó a la conversación lo no leído en Gmail.
+      if (r?.leido) { detalle.no_leido = false; actualizarEnLista({ no_leido: false }); }
       listaVieja = true;
       pintarLector();
       aviso(`Respuesta enviada a ${para.join(", ")}${cc.length ? ` y ${cc.length} en copia` : ""}`);

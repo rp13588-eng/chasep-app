@@ -455,7 +455,7 @@ describe("responder (parte 4)", () => {
     await conectar(SIMULADO);
     const r = await enviar({ id: "s01", texto: "Recibido, gracias.", todos: true, para: ["avisos@hycite.com"], cc: ["contabilidad@ejemplo.com"] });
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true, para: ["avisos@hycite.com"], cc: ["contabilidad@ejemplo.com"], asunto: "Re: Estado de cuenta de noviembre" });
+    expect(await r.json()).toEqual({ ok: true, para: ["avisos@hycite.com"], cc: ["contabilidad@ejemplo.com"], asunto: "Re: Estado de cuenta de noviembre", leido: true });
     expect(enviadosSimulados()).toHaveLength(1);
     const { raw, threadId } = enviadosSimulados()[0];
     expect(threadId).toBe("h-s01");
@@ -463,6 +463,16 @@ describe("responder (parte 4)", () => {
     expect(mime).toContain("From: alejandro@ejemplo.com\r\nTo: avisos@hycite.com\r\nCc: contabilidad@ejemplo.com\r\n");
     expect(mime).toContain("In-Reply-To: <s01@simulado.ejemplo>");
     expect(cuerpoDe(mime)).toBe("Recibido, gracias.");
+  });
+
+  it("al responder, la conversación queda leída en Gmail", async () => {
+    await conectar(SIMULADO);
+    const antes = (await (await pedirCon(SIMULADO, "/correo/mensajes/s01")).json()) as { no_leido: boolean };
+    expect(antes.no_leido).toBe(true);
+    const r = await enviar({ id: "s01", texto: "Recibido.", para: ["avisos@hycite.com"], cc: [] });
+    expect(((await r.json()) as { leido: boolean }).leido).toBe(true);
+    const despues = (await (await pedirCon(SIMULADO, "/correo/mensajes/s01")).json()) as { no_leido: boolean };
+    expect(despues.no_leido).toBe(false);
   });
 
   it("no envía si los destinatarios no son los que se vieron, ni sin texto, ni sin sesión o sin Gmail", async () => {

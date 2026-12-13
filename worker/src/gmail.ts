@@ -467,6 +467,7 @@ const igual = (a: string[], b: string[]) => a.length === b.length && [...a].sort
 /**
  * Manda la respuesta a un correo, en su conversación. Los destinatarios los arma el Worker con el original (nunca los
  * escribe la app) y deben ser los mismos que la app mostró y Alejandro confirmó (`vistos`); si no, no se envía.
+ * Enviada, la conversación queda leída en Gmail (`leido`); si eso falla, la respuesta ya salió y solo dice `leido: false`.
  */
 export async function responder(
   env: Cloudflare.Env,
@@ -474,7 +475,7 @@ export async function responder(
   texto: string,
   todos: boolean,
   vistos: Destinatarios,
-): Promise<Destinatarios & { asunto: string }> {
+): Promise<Destinatarios & { asunto: string; leido: boolean }> {
   const token = await acceso(env);
   const propio = (await cuenta(env))?.correo;
   if (!propio) throw new SinGmail("sin cuenta");
@@ -493,7 +494,14 @@ export async function responder(
   const asunto = asuntoRespuesta(cab("subject"));
   const raw = mimeRespuesta({ de: propio, ...d, asunto, enRespuestaA: cab("message-id"), referencias: cab("references"), texto });
   await postGmail(env, token, "/messages/send", { raw, threadId: m.threadId });
-  return { ...d, asunto };
+  let leido = true;
+  try {
+    await postGmail(env, token, `/threads/${m.threadId}/modify`, { removeLabelIds: ["UNREAD"] });
+  } catch (e) {
+    leido = false;
+    console.error("correo responder: no se marcó leído", e instanceof Error ? e.message : e);
+  }
+  return { ...d, asunto, leido };
 }
 
 /** Firma de la dirección de la página de un correo: vale 15 min, sin pasar por la sesión (un iframe no manda encabezados). */
