@@ -515,7 +515,7 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
 - [x] iCloud real: el cron de las 00:40 entró y clasificó 18 correos de las últimas 24 h (9 importantes, 0 errores; primera vuelta sin avisos).
 - [ ] Que Alejandro deslice un correo real y lo vea leído en Gmail / Mail.
 - [x] Arreglos del correo (OK: "Sí, publícalo"), publicados el 13-dic 01:02: "Solo no leídos" y bolita también en Importantes (Gmail e iCloud), e iCloud lee todas las carpetas menos Enviados, Borradores, Papelera y No deseado (sección "Todos"). Worker `27af5c74-2ff3-4e3e-aad9-05e463c9e6d7`, app `327cd43`. Regreso: `scripts/regresar.sh --worker 8c9a78b5-23e2-4dd6-8f6f-a2adcba32a75 --cron "*/10 * * * *" --app 4a4a80c`. El cron de las 01:10 leyó INBOX y dos carpetas más: una propia y "Blocked" (remitentes bloqueados), sin errores.
-- [ ] Decidir con Alejandro si "Blocked" se deja de leer.
+- [x] "Blocked" ya no se lee (su OK: "Sí, quítala"); Worker `09a59045-c0f3-4ba3-b2d8-c83d3713b3b5`, publicado el 13-dic 01:16 (la app no cambió). Regreso: `scripts/regresar.sh --worker 27af5c74-2ff3-4e3e-aad9-05e463c9e6d7 --cron "*/10 * * * *" --app 327cd43`.
 
 ## Terminado cuando
 
