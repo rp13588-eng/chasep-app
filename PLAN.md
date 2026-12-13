@@ -506,6 +506,15 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
 - [x] Publicado el 13-dic, 00:05, con su OK ("Publica el inicio Apple"): prueba-e2e pasó, Worker `e912cb3e-8de2-40ba-8c92-38577d41f31b`, app `a57de4a`. Regreso: `scripts/regresar.sh --worker dc9a18d3-5666-407b-aec6-6de30c67b102 --cron "*/10 * * * *" --app 6b36042`.
 - [ ] Que Alejandro lo vea en su iPhone (la app se actualiza sola al volver a abrirla; si no, cerrarla y abrirla de nuevo).
 
+**Ajustes del 13-dic-2026 (rama `ajustes-app`; OK para publicar: "Sí, publícalo").**
+- [x] Correo en dos pestañas, Gmail e iCloud. iCloud por IMAP, solo lectura, con contraseña de app (secretos `ICLOUD_USUARIO` e `ICLOUD_CLAVE_APP`), también en Importantes.
+- [x] Deslizar a la derecha marca leído (o no leído) en el correo real: Gmail quita UNREAD (permiso `gmail.modify` de siempre) e iCloud pone `\Seen`.
+- [x] Cada reporte muestra solo su tipo; un grupo muestra un botón por tipo. "Abrir dashboard" va hasta arriba.
+- [x] Cifras en color (verde alto, ámbar medio, rojo bajo; ritmo: ≥100 verde, 90–99 ámbar, <90 rojo).
+- [x] Publicado el 13-dic, 00:38: prueba-e2e pasó, Worker `8c9a78b5-23e2-4dd6-8f6f-a2adcba32a75`, app `4a4a80c`. Regreso: `scripts/regresar.sh --worker e912cb3e-8de2-40ba-8c92-38577d41f31b --cron "*/10 * * * *" --app a57de4a`.
+- [x] iCloud real: el cron de las 00:40 entró y clasificó 18 correos de las últimas 24 h (9 importantes, 0 errores; primera vuelta sin avisos).
+- [ ] Que Alejandro deslice un correo real y lo vea leído en Gmail / Mail.
+
 ## Terminado cuando
 
 Del encargo:
