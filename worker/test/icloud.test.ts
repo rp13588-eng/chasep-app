@@ -64,6 +64,7 @@ describe("icloud", () => {
       { texto: '* LIST (\\HasNoChildren) "/" "Deleted Messages"', literales: [] },
       { texto: '* LIST (\\HasNoChildren \\Junk) "/" Junk', literales: [] },
       { texto: '* LIST (\\HasNoChildren) "/" "Archive"', literales: [] },
+      { texto: '* LIST (\\HasNoChildren) "/" "Blocked"', literales: [] },
       { texto: '* LIST (\\Noselect \\HasChildren) "/" "Clientes"', literales: [] },
       { texto: '* LIST (\\HasNoChildren) "/" "Clientes/Norte"', literales: [] },
     ]);

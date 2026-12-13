@@ -1,7 +1,7 @@
 // Correo › iCloud (13-dic-2026). Lee el correo de iCloud por IMAP (imap.mail.me.com:993, TLS) con una contraseña de
 // app de Apple. Secretos que pone Alejandro: ICLOUD_USUARIO (su correo de iCloud) e ICLOUD_CLAVE_APP. Solo lee y
 // marca leído / no leído (IMAP \Seen); no envía ni borra nada. Leer un correo no lo marca leído (BODY.PEEK).
-// Lee todas las carpetas menos Enviados, Borradores, Papelera y No deseado (buzonesQueSeLeen).
+// Lee todas las carpetas menos Enviados, Borradores, Papelera, No deseado y Bloqueados (buzonesQueSeLeen).
 // Los ids son "ic-<UIDVALIDITY>-<UID>" en el Recibidos e "ic-x<carpeta en hex>-<UIDVALIDITY>-<UID>" en otra carpeta:
 // si iCloud renumera la carpeta, un id viejo da "ya no existe" en vez de otro correo.
 // En local y en pruebas (CORREO_SIMULADO=1 o ICLOUD_SIMULADO=1) habla con un servidor IMAP simulado con correos inventados.
@@ -50,9 +50,9 @@ function partesDe(id: string): { buzon: string; validez: string; uid: number } {
   return { buzon: m[1] ? deHex(m[1]) : "INBOX", validez: m[2], uid: Number(m[3]) };
 }
 
-/** Carpetas que no se leen: lo que mandó o tiró Alejandro y el correo no deseado. */
+/** Carpetas que no se leen: lo que mandó o tiró Alejandro, el correo no deseado y el de remitentes bloqueados ("Blocked"). */
 const MARCAS_FUERA = new Set(["\\noselect", "\\nonexistent", "\\sent", "\\drafts", "\\trash", "\\junk", "\\all"]);
-const NOMBRES_FUERA = new Set(["sent messages", "sent", "deleted messages", "trash", "drafts", "junk", "spam", "notes"]);
+const NOMBRES_FUERA = new Set(["sent messages", "sent", "deleted messages", "trash", "drafts", "junk", "spam", "notes", "blocked"]);
 const MAX_BUZONES = 20;
 
 /** Las carpetas que se leen, el Recibidos primero. */
