@@ -1,0 +1,225 @@
+import { env } from "cloudflare:workers";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { eventosDe } from "../src/agenda";
+import { forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
+import { fijarAgendaSimulada } from "../src/gmail-simulado";
+import { app } from "../src/index";
+import { armarResumen, avisoDe, avisosDeCalendario, resumenDeLas6 } from "../src/resumen";
+import { ingestar, sesionDePrueba, subirArchivo } from "./ayudas";
+
+const E = { ...env, CLAUDE_SIMULADO: "1", CORREO_SIMULADO: "1" } as Cloudflare.Env;
+/** Martes 15-dic-2026, 6:00 de CDMX: quincena. */
+const SEIS = Date.parse("2026-12-15T12:00:00Z");
+
+let auth: Record<string, string>;
+const pedir = (ruta: string, init: RequestInit = {}) =>
+  Promise.resolve(app.request(`https://worker.prueba${ruta}`, { ...init, headers: { ...auth, ...(init.headers ?? {}) } }, E));
+
+async function conectar() {
+  const r = await pedir("/correo/conectar", { method: "POST" });
+  const state = new URL(((await r.json()) as { url: string }).url).searchParams.get("state") as string;
+  expect((await pedir(`/correo/oauth/callback?state=${encodeURIComponent(state)}&code=simulado`)).status).toBe(200);
+}
+
+async function reporte(id: string, tipo: string, fecha: string, kpi: string | null, archivo: { nombre: string; mime: string }) {
+  const datos = `${id}-datos`;
+  const sha = await subirArchivo(datos, archivo.mime);
+  const r = await ingestar({ id, tipo, fecha, generado: fecha, kpi, archivos: [{ ...archivo, bytes: datos.length, sha256: sha }] });
+  expect(r.status).toBeLessThan(300);
+}
+
+async function reportesDeVentas() {
+  await reporte("budget-X-2026-12-09", "budget", "2026-12-09T17:05:00-06:00", "CHASEP DIRECTO: $74,028 de $309,068 (24.0%) · ritmo 83%", {
+    nombre: "01 Global por subterritorio X09.png", mime: "image/png",
+  });
+  await reporte("chasep-interno-2026-12-14", "chasep_interno", "2026-12-14T09:28:00-06:00", "Compras mes -8.8% · año -4.2% vs 2025", {
+    nombre: "CHASEP_interno_2026-12-14.pdf", mime: "application/pdf",
+  });
+  await reporte("hycite-2026-12-01", "hycite", "2026-12-01T10:00:00-06:00", null, { nombre: "Compras_HyCite_2026-12-01.pdf", mime: "application/pdf" });
+}
+
+const importante = (mensaje: string, recibido: string, opinion: string | null = null) =>
+  env.DB.prepare(
+    `INSERT INTO correo_importancia (mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, clasificado, intentos, opinion)
+     VALUES (?1, 'h-' || ?1, 'Banco', 'avisos@banco.ejemplo', 'Asunto ' || ?1, ?2, 1, 'Te toca revisarlo', ?2, 1, ?3)`,
+  ).bind(mensaje, recibido, opinion).run();
+
+beforeEach(async () => {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM cards"),
+    env.DB.prepare("DELETE FROM resumen_diario"),
+    env.DB.prepare("DELETE FROM correo_importancia"),
+    env.DB.prepare("DELETE FROM correo_cuenta"),
+    env.DB.prepare("DELETE FROM avisos_pendientes"),
+    env.DB.prepare("DELETE FROM faltas"),
+    env.DB.prepare("DELETE FROM llegadas"),
+  ]);
+  auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
+  reiniciarClaudeSimulado();
+  fijarAgendaSimulada("ok");
+  // Silencio de 22:00 a 6:00, como en producción: el resumen sale a las 6:00.
+  const config = await (await pedir("/config")).json<Record<string, unknown>>();
+  const r = await pedir("/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...config, silencio: { activo: true, inicio: "22:00", fin: "06:00" } }) });
+  expect(r.status).toBe(200);
+});
+afterEach(() => fijarAgendaSimulada("ok"));
+
+describe("piezas", () => {
+  it("quincena, víspera y cierre de mes", () => {
+    expect(avisosDeCalendario("2026-12-15")).toEqual(["Hoy toca quincena"]);
+    expect(avisosDeCalendario("2026-12-14")).toEqual(["Mañana toca quincena"]);
+    expect(avisosDeCalendario("2026-12-30")).toEqual(["Mañana toca quincena"]);
+    expect(avisosDeCalendario("2026-12-31")).toEqual(["Hoy toca quincena", "Hoy cierra el mes"]);
+    expect(avisosDeCalendario("2027-02-28")).toEqual(["Hoy toca quincena", "Hoy cierra el mes"]);
+    expect(avisosDeCalendario("2026-12-09")).toEqual([]);
+  });
+
+  it("agenda: sin cancelados ni rechazados, los de todo el día primero", () => {
+    const ev = eventosDe([
+      { status: "confirmed", summary: "Junta", start: { dateTime: "2026-12-15T09:00:00-06:00" }, end: { dateTime: "2026-12-15T10:00:00-06:00" } },
+      { status: "cancelled", summary: "Cancelado", start: { dateTime: "2026-12-15T11:00:00-06:00" } },
+      { status: "confirmed", summary: "Rechazada", start: { dateTime: "2026-12-15T12:00:00-06:00" }, attendees: [{ self: true, responseStatus: "declined" }] },
+      { status: "confirmed", summary: "  Pago   de la renta ", start: { date: "2026-12-15" } },
+      { status: "confirmed", start: { dateTime: "2026-12-15T18:00:00-06:00" } },
+    ]);
+    expect(ev.map((e) => e.titulo)).toEqual(["Pago de la renta", "Junta", "(Sin título)"]);
+    expect(ev[0]).toMatchObject({ todo_el_dia: true, inicio: null });
+  });
+
+  it("el aviso: primera línea de Ventas y los conteos", () => {
+    const d = avisoDe({
+      fecha: "2026-12-15",
+      ventas: { lineas: [{ tema: "budget", texto: "Budget al 24.0%." }], fuente: "claude", reportes: [] },
+      correo: [{ id: "a", cuenta: "gmail", de: "Banco", asunto: "x", razon: null, recibido: "" }],
+      agenda: { estado: "ok", eventos: [] },
+      urgente: [{ texto: "Hoy toca quincena", ruta: "#/inicio" }, { texto: "2 por reenviar", ruta: "#/bandeja" }],
+    }, 3);
+    expect(d).toEqual({
+      titulo: "☀️ Tu resumen de hoy",
+      cuerpo: "Budget al 24.0%.\n1 correo importante · 2 pendientes urgentes",
+      url: "#/resumen",
+      badge: 3,
+      tag: "resumen",
+    });
+  });
+});
+
+describe("armarResumen", () => {
+  it("junta ventas (Claude), correo, agenda y urgente", async () => {
+    await conectar();
+    await reportesDeVentas();
+    await importante("g1", "2026-12-15T03:00:00Z");
+    await importante("ic-1-7", "2026-12-15T04:00:00Z");
+    await importante("g-no-era", "2026-12-15T05:00:00Z", "no");
+    await importante("g-viejo", "2026-12-12T05:00:00Z");
+    await reporte("portal-2026-12-15", "portal", "2026-12-15T05:30:00-06:00", null, { nombre: "x.png", mime: "image/png" });
+    await env.DB.prepare("INSERT INTO faltas (tipo, esperada, detectada, avisada) VALUES ('compras', '2026-12-14T23:52:00.000Z', '2026-12-15T00:30:00.000Z', NULL)").run();
+    await env.DB.prepare("INSERT INTO avisos_pendientes (card_id, motivo, creado) VALUES ('chasep-interno-2026-12-14', 'nueva', '2026-12-15T03:00:00Z')").run();
+
+    const { contenido, nocheIds } = await armarResumen(E, SEIS);
+    expect(contenido.fecha).toBe("2026-12-15");
+    expect(contenido.ventas.fuente).toBe("claude");
+    expect(contenido.ventas.lineas).toEqual([
+      { tema: "budget", texto: "CHASEP DIRECTO: $74,028 de $309,068 (24.0%) · ritmo 83%." },
+      { tema: "mes", texto: "Compras mes -8.8% · año -4.2% vs 2025." },
+    ]);
+    expect(contenido.ventas.reportes.map((r) => r.tipo)).toEqual(["budget", "chasep_interno", "hycite"]);
+    // A Claude le llegan la imagen Global y los dos PDF.
+    const p = peticionesClaude().at(-1) as { messages: { content: { type: string; source?: { media_type: string } }[] }[] };
+    expect(p.messages[0].content.filter((b) => b.type !== "text").map((b) => b.source?.media_type)).toEqual(["image/png", "application/pdf", "application/pdf"]);
+
+    expect(contenido.correo.map((c) => [c.id, c.cuenta])).toEqual([["ic-1-7", "icloud"], ["g1", "gmail"]]);
+    expect(contenido.agenda.estado).toBe("ok");
+    expect(contenido.agenda.eventos.map((e) => e.titulo)).toEqual(["Pago de la renta", "Junta de líderes", "Zoom TMR"]);
+    expect(contenido.urgente.map((u) => u.texto)).toEqual([
+      "No llegó Compras CHASEP (se esperaba a las 17:52)",
+      "3 por reenviar · 1 llegó de noche · 2 con más de un día",
+      "Entrar al portal Hycite: sigue pendiente",
+      "Hoy toca quincena",
+    ]);
+    expect(contenido.urgente[2].ruta).toBe("#/tarjeta/portal-2026-12-15");
+    expect(nocheIds).toEqual(["chasep-interno-2026-12-14"]);
+  });
+
+  it("si Claude cita una cifra que no está en los reportes, salen los KPI", async () => {
+    await reportesDeVentas();
+    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ lineas: [{ tema: "hycite", texto: "HyCite subió 31.4% en noviembre." }], cifras: [] })));
+    const errores: string[] = [];
+    const { contenido } = await armarResumen(E, SEIS, errores);
+    expect(contenido.ventas.fuente).toBe("kpi");
+    expect(contenido.ventas.lineas.map((l) => l.texto)).toEqual([
+      "Budget: CHASEP DIRECTO: $74,028 de $309,068 (24.0%) · ritmo 83%",
+      "CHASEP interno: Compras mes -8.8% · año -4.2% vs 2025",
+    ]);
+    expect(errores.join()).toContain("31.4");
+  });
+
+  it("agenda: sin Gmail, conexión vieja sin el permiso, o Calendar sin activar", async () => {
+    expect((await armarResumen(E, SEIS)).contenido.agenda.estado).toBe("sin_conexion");
+    await conectar();
+    fijarAgendaSimulada("no_activada");
+    expect((await armarResumen(E, SEIS)).contenido.agenda.estado).toBe("no_activada");
+    fijarAgendaSimulada("sin_permiso");
+    expect((await armarResumen(E, SEIS)).contenido.agenda.estado).toBe("sin_permiso");
+    fijarAgendaSimulada("ok");
+    await env.DB.prepare("UPDATE correo_cuenta SET permisos = NULL").run();
+    expect((await armarResumen(E, SEIS)).contenido.agenda).toEqual({ estado: "sin_permiso", eventos: [] });
+    const estado = (await (await pedir("/correo/estado")).json()) as { agenda: boolean };
+    expect(estado.agenda).toBe(false);
+  });
+});
+
+describe("resumenDeLas6 y GET /resumen", () => {
+  it("a las 6:00 guarda el resumen, manda el aviso y vacía lo de la noche; a las 7:00 no hace nada", async () => {
+    await reportesDeVentas();
+    await importante("g1", "2026-12-15T03:00:00Z");
+    await env.DB.prepare("INSERT INTO avisos_pendientes (card_id, motivo, creado) VALUES ('hycite-2026-12-01', 'nueva', '2026-12-15T03:00:00Z')").run();
+
+    expect(await resumenDeLas6(E, SEIS + 3_600_000)).toBeNull();
+    const enviado = await resumenDeLas6(E, SEIS);
+    expect(enviado).toMatchObject({ titulo: "☀️ Tu resumen de hoy", url: "#/resumen", tag: "resumen" });
+    expect(enviado?.cuerpo).toContain("$74,028");
+    expect((await env.DB.prepare("SELECT count(*) AS n FROM avisos_pendientes").first<{ n: number }>())?.n).toBe(0);
+    expect((await env.DB.prepare("SELECT avisado FROM correo_importancia WHERE mensaje = 'g1'").first<{ avisado: string }>())?.avisado).toBe(new Date(SEIS).toISOString());
+
+    const r = await pedir("/resumen");
+    expect(r.status).toBe(200);
+    const cuerpo = (await r.json()) as { fecha: string; anterior: string | null; ventas: { fuente: string }; correo: unknown[] };
+    expect(cuerpo).toMatchObject({ fecha: "2026-12-15", anterior: null, ventas: { fuente: "claude" } });
+    expect(cuerpo.correo).toHaveLength(1);
+  });
+
+  it("al día siguiente, el correo cuenta desde el resumen anterior", async () => {
+    await resumenDeLas6(E, SEIS);
+    await importante("antes", "2026-12-15T11:00:00Z");
+    await importante("despues", "2026-12-15T20:00:00Z");
+    const { contenido } = await armarResumen(E, SEIS + 86_400_000);
+    expect(contenido.correo.map((c) => c.id)).toEqual(["despues"]);
+  });
+
+  it("si armarlo truena, sale el resumen de conteos de antes", async () => {
+    await env.DB.prepare("INSERT INTO avisos_pendientes (card_id, motivo, creado) VALUES ('nada', 'nueva', '2026-12-15T03:00:00Z')").run();
+    await env.DB.prepare("ALTER TABLE resumen_diario RENAME TO resumen_x").run();
+    try {
+      const enviado = await resumenDeLas6(E, SEIS);
+      // Sin tarjetas vigentes, el resumen de antes no manda nada; pero sí limpia lo de la noche.
+      expect(enviado).toBeNull();
+      expect((await env.DB.prepare("SELECT count(*) AS n FROM avisos_pendientes").first<{ n: number }>())?.n).toBe(0);
+    } finally {
+      await env.DB.prepare("ALTER TABLE resumen_x RENAME TO resumen_diario").run();
+    }
+  });
+
+  it("GET /resumen: 404 sin resumen, 400 con fecha mala, y pide sesión", async () => {
+    expect((await pedir("/resumen")).status).toBe(404);
+    expect((await pedir("/resumen?fecha=ayer")).status).toBe(400);
+    auth = {};
+    expect((await pedir("/resumen")).status).toBe(401);
+  });
+
+  it("POST /resumen/generar solo existe en modo simulado", async () => {
+    expect((await pedir("/resumen/generar", { method: "POST" })).status).toBe(200);
+    const real = await app.request("https://worker.prueba/resumen/generar", { method: "POST", headers: auth }, env);
+    expect(real.status).toBe(404);
+  });
+});

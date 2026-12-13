@@ -53,6 +53,23 @@ export async function fetchClaudeSimulado(entrada: RequestInfo | URL, init?: Req
     const lineas = [`El reporte dice: ${kpis[0]}.`, ...(kpis[1] ? [`En el corte anterior: ${kpis[1]}.`] : [])];
     return mensajeClaude(JSON.stringify({ explicable: true, lineas, cifras: kpis }));
   }
+  // Resumen de las 6:00: una línea por reporte con su KPI (budget → budget, CHASEP interno → mes, HyCite → hycite).
+  if (cuerpo.system?.startsWith("Escribes la sección de Ventas")) {
+    const temas: Record<string, string> = { "Reporte de budget": "budget", "Reporte CHASEP interno": "mes", "Reporte HyCite": "hycite" };
+    const lineas: { tema: string; texto: string }[] = [];
+    const cifras: string[] = [];
+    let tema = "";
+    for (const renglon of texto.split("\n")) {
+      const rotulo = /^(Reporte [^:]+):/.exec(renglon)?.[1];
+      if (rotulo) tema = temas[rotulo] ?? "";
+      const kpi = /^KPI: (.+)$/.exec(renglon)?.[1];
+      if (kpi && tema) {
+        lineas.push({ tema, texto: `${kpi}.` });
+        cifras.push(kpi);
+      }
+    }
+    return mensajeClaude(JSON.stringify({ lineas, cifras }));
+  }
   const correo = /<correo>([\s\S]*)<\/correo>/.exec(texto)?.[1] ?? "";
   const importante = IMPORTANTE.test(correo);
   return mensajeClaude(JSON.stringify({ importante, razon: importante ? "Habla de dinero o de un pedido que te toca revisar" : "Aviso informativo" }));

@@ -79,15 +79,15 @@ describe("conectar Gmail", () => {
     expect((await pedirCon(REAL, "/correo/mensajes")).status).toBe(401);
     auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
     const e = await pedirCon(env, "/correo/estado");
-    expect(await e.json()).toEqual({ configurado: false, conectado: false, correo: null, conectado_en: null });
+    expect(await e.json()).toEqual({ configurado: false, conectado: false, correo: null, conectado_en: null, agenda: false });
     expect((await pedirCon(env, "/correo/conectar", { method: "POST" })).status).toBe(503);
   });
 
-  it("el link pide solo gmail.modify, permiso duradero y PKCE, y vuelve al Worker", async () => {
+  it("el link pide gmail.modify y leer la agenda, permiso duradero y PKCE, y vuelve al Worker", async () => {
     const r = await pedirCon(REAL, "/correo/conectar", { method: "POST" });
     const url = new URL(((await r.json()) as { url: string }).url);
     expect(url.origin + url.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
-    expect(url.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/gmail.modify");
+    expect(url.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly");
     expect(url.searchParams.get("access_type")).toBe("offline");
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("redirect_uri")).toBe("https://worker.prueba/correo/oauth/callback");

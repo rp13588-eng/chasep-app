@@ -10,6 +10,7 @@ import {
   configurado,
   consultaGmail,
   cuenta,
+  tieneAgenda,
   NoExiste,
   cambiarHilo,
   desconectar,
@@ -52,7 +53,13 @@ const redireccion = (url: string) => `${new URL(url).origin}/correo/oauth/callba
 
 correo.get("/correo/estado", exigirSesion, async (c) => {
   const cta = await cuenta(c.env);
-  return c.json({ configurado: configurado(c.env), conectado: Boolean(cta), correo: cta?.correo ?? null, conectado_en: cta?.conectado ?? null });
+  return c.json({
+    configurado: configurado(c.env),
+    conectado: Boolean(cta),
+    correo: cta?.correo ?? null,
+    conectado_en: cta?.conectado ?? null,
+    agenda: tieneAgenda(cta),
+  });
 });
 
 // El link a la pantalla de permiso de Google. La app lo pide al pintar "Conectar Gmail" y lo pone en un <a>, así el

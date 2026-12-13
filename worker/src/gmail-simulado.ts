@@ -103,12 +103,13 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
         access_token: ACCESO,
         expires_in: 3600,
         refresh_token: PERMISO,
-        scope: "https://www.googleapis.com/auth/gmail.modify",
+        scope: "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly",
       });
     }
     return json({ access_token: ACCESO, expires_in: 3600 });
   }
   if (u.hostname === "oauth2.googleapis.com" && u.pathname === "/revoke") return json({});
+  if (u.hostname === "www.googleapis.com" && u.pathname === "/calendar/v3/calendars/primary/events") return eventosSimulados(u);
   if (u.hostname !== "gmail.googleapis.com") return json({ error: "simulado" }, 404);
   const ruta = u.pathname.replace("/gmail/v1/users/me", "");
   if (ruta === "/profile") return json({ emailAddress: "alejandro@ejemplo.com" });
@@ -164,5 +165,34 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
     payload: u.searchParams.get("format") === "full"
       ? cuerpo(f)
       : u.searchParams.has("metadataHeaders") ? { headers: cuerpo(f).headers } : { headers: [{ name: "From", value: f.de }, { name: "Subject", value: f.asunto }] },
+  });
+}
+
+/**
+ * Agenda de mentira (resumen de las 6:00): tres eventos del día que pide `timeMin` (hora de CDMX) y uno cancelado que
+ * no debe salir. Con AGENDA_SIMULADA = "no_activada" contesta como Google cuando falta activar Calendar en Google Cloud.
+ */
+let AGENDA_SIMULADA: "ok" | "no_activada" | "sin_permiso" = "ok";
+export function fijarAgendaSimulada(modo: typeof AGENDA_SIMULADA): void {
+  AGENDA_SIMULADA = modo;
+}
+
+function eventosSimulados(u: URL): Response {
+  if (AGENDA_SIMULADA === "no_activada")
+    return json({ error: { code: 403, message: "Google Calendar API has not been used in project 1 before or it is disabled.", errors: [{ reason: "accessNotConfigured" }] } }, 403);
+  if (AGENDA_SIMULADA === "sin_permiso")
+    return json({ error: { code: 403, message: "Request had insufficient authentication scopes.", errors: [{ reason: "insufficientPermissions" }] } }, 403);
+  const dia = (u.searchParams.get("timeMin") ?? "2026-12-14T00:00:00-06:00").slice(0, 10);
+  return json({
+    items: [
+      { status: "confirmed", summary: "Pago de la renta", start: { date: dia }, end: { date: dia } },
+      { status: "confirmed", summary: "Junta de líderes", location: "Oficina Boulevares", start: { dateTime: `${dia}T09:00:00-06:00` }, end: { dateTime: `${dia}T10:30:00-06:00` } },
+      { status: "cancelled", summary: "Comida cancelada", start: { dateTime: `${dia}T14:00:00-06:00` }, end: { dateTime: `${dia}T15:00:00-06:00` } },
+      {
+        status: "confirmed", summary: "Llamada que rechacé", start: { dateTime: `${dia}T16:00:00-06:00` }, end: { dateTime: `${dia}T16:30:00-06:00` },
+        attendees: [{ self: true, responseStatus: "declined" }],
+      },
+      { status: "confirmed", summary: "Zoom TMR", start: { dateTime: `${dia}T19:00:00-06:00` }, end: { dateTime: `${dia}T20:00:00-06:00` } },
+    ],
   });
 }

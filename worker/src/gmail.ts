@@ -8,6 +8,8 @@ import { asuntoRespuesta, destinatarios, mimeRespuesta, type Destinatarios } fro
 import { aBase64Url, ahoraISO, deBase64Url, sha256Hex, tokenAleatorio } from "./util";
 
 export const PERMISO = "https://www.googleapis.com/auth/gmail.modify";
+/** Agenda del resumen de las 6:00 (13-dic-2026): solo leer el calendario. Si Alejandro no lo da, Gmail sigue igual. */
+export const PERMISO_AGENDA = "https://www.googleapis.com/auth/calendar.readonly";
 const AUTORIZAR = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN = "https://oauth2.googleapis.com/token";
 const REVOCAR = "https://oauth2.googleapis.com/revoke";
@@ -71,7 +73,8 @@ export async function urlConectar(env: Cloudflare.Env, redireccion: string): Pro
     client_id: clienteId(env),
     redirect_uri: redireccion,
     response_type: "code",
-    scope: PERMISO,
+    scope: `${PERMISO} ${PERMISO_AGENDA}`,
+    include_granted_scopes: "true",
     access_type: "offline",
     prompt: "consent",
     state,
@@ -127,8 +130,8 @@ export async function completarConexion(env: Cloudflare.Env, codigo: string, ver
   const ahora = Date.now();
   await env.DB
     .prepare(
-      `INSERT INTO correo_cuenta (id, correo, refresh_cifrado, acceso_cifrado, acceso_expira, conectado) VALUES (1, ?1, ?2, ?3, ?4, ?5)
-       ON CONFLICT (id) DO UPDATE SET correo = ?1, refresh_cifrado = ?2, acceso_cifrado = ?3, acceso_expira = ?4, conectado = ?5`,
+      `INSERT INTO correo_cuenta (id, correo, refresh_cifrado, acceso_cifrado, acceso_expira, conectado, permisos) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)
+       ON CONFLICT (id) DO UPDATE SET correo = ?1, refresh_cifrado = ?2, acceso_cifrado = ?3, acceso_expira = ?4, conectado = ?5, permisos = ?6`,
     )
     .bind(
       correo,
@@ -136,13 +139,30 @@ export async function completarConexion(env: Cloudflare.Env, codigo: string, ver
       await cifrar(k, PARA_ACCESO, datos.access_token),
       new Date(ahora + (datos.expires_in ?? 3600) * 1000).toISOString(),
       new Date(ahora).toISOString(),
+      datos.scope ?? "",
     )
     .run();
   return correo;
 }
 
-export async function cuenta(env: Cloudflare.Env): Promise<{ correo: string; conectado: string } | null> {
-  return env.DB.prepare("SELECT correo, conectado FROM correo_cuenta WHERE id = 1").first<{ correo: string; conectado: string }>();
+export async function cuenta(env: Cloudflare.Env): Promise<{ correo: string; conectado: string; permisos: string | null } | null> {
+  return env.DB.prepare("SELECT correo, conectado, permisos FROM correo_cuenta WHERE id = 1").first<{ correo: string; conectado: string; permisos: string | null }>();
+}
+
+/** ¿La conexión trae el permiso de la agenda? Las de antes del 13-dic-2026 no (permisos NULL). */
+export const tieneAgenda = (cta: { permisos: string | null } | null) => Boolean(cta?.permisos?.split(" ").includes(PERMISO_AGENDA));
+
+/** GET a otra API de Google (Calendar) con el mismo acceso. 401: SinGmail; red caída: ErrorGmail. Devuelve la respuesta tal cual. */
+export async function pedirConAcceso(env: Cloudflare.Env, url: string): Promise<Response> {
+  const token = await acceso(env);
+  let r: Response;
+  try {
+    r = await pedirGoogle(env, url, { headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    throw new ErrorGmail("Google no respondió");
+  }
+  if (r.status === 401) throw new SinGmail("Google rechazó el acceso");
+  return r;
 }
 
 /** Acceso vigente para llamar a Gmail: el guardado si le queda más de 1 min; si no, uno nuevo con el permiso. */

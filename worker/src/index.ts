@@ -8,7 +8,8 @@ import { auth } from "./auth";
 import { estadoTareas } from "./estado-tareas";
 import { ingest } from "./ingest";
 import { portalAbrir } from "./portal-abrir";
-import { resumenDeLas7, revisarFaltas } from "./notificar";
+import { revisarFaltas } from "./notificar";
+import { resumen, resumenDeLas6 } from "./resumen";
 import { recordarPortal } from "./portal";
 import { revisarImportantes, revisarImportantesIcloud } from "./importantes";
 import { revisarExplicaciones } from "./explicacion";
@@ -39,6 +40,7 @@ app.route("/", vanessa);
 app.route("/", estadoTareas);
 app.route("/", portalAbrir);
 app.route("/", correo);
+app.route("/", resumen);
 
 /** Lo que hace cada disparo del cron. Una falla al revisar las faltas, al recordar el portal, al clasificar el correo o al explicar un reporte no detiene el resumen. */
 export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise<void> {
@@ -47,13 +49,13 @@ export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise
   await revisarImportantes(env, programadoMs).catch((e) => console.error("importantes", e));
   await revisarImportantesIcloud(env, programadoMs).catch((e) => console.error("importantes icloud", e));
   await revisarExplicaciones(env, programadoMs).catch((e) => console.error("explicaciones", e));
-  if (new Date(programadoMs).getUTCMinutes() === 0) await resumenDeLas7(env, programadoMs);
+  if (new Date(programadoMs).getUTCMinutes() === 0) await resumenDeLas6(env, programadoMs);
 }
 
 export default {
   fetch: app.fetch,
   // Cron cada 10 min: revisa los reportes que no llegaron, recuerda el portal pendiente y clasifica el correo nuevo (Importantes). En el minuto 0 de cada hora corre además el
-  // resumen, que solo sale en la primera hora después del silencio (7:00 CDMX).
+  // resumen de la mañana (resumen.ts), que solo sale en la primera hora después del silencio (6:00 CDMX).
   scheduled(evento, env, ctx) {
     ctx.waitUntil(alCron(env, evento.scheduledTime));
   },
