@@ -15,6 +15,7 @@ import { textoFecha, textoFechaHora, textoErrorCarga, controlPintado } from "./l
 import {
   SECCIONES_CORREO, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo,
   seccionConLote, trozos, textoConfirmarLote, textoLote, opinionNueva, accionDeslizar, textoDeslizar,
+  CUENTAS_CORREO, seccionesDe, cuentaDeId, rutaDetalleCorreo, rutaMarcarLeido, enlaceMail,
 } from "./correo-logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { botonCargarMas, mensajePanel } from "./lista.js";
@@ -34,11 +35,16 @@ const CLIP = ["M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2
 
 // Se conservan al cambiar de pestaña (la vista se vuelve a crear).
 // Importantes (lo que Claude marcó) es la primera sección y la que abre.
-const filtros = { seccion: "importantes", dias: 7, noLeidos: false };
+// iCloud (13-dic-2026): la cuenta es la pestaña de arriba; cada cuenta recuerda su sección.
+const filtros = { cuenta: "gmail", seccion: "importantes", dias: 7, noLeidos: false };
+const seccionPorCuenta = { gmail: "importantes", icloud: "importantes" };
 
-/** El inicio abre el Correo en una sección (Importantes o Trabajo): se fija antes de ir a #/correo. */
+/** El inicio abre el Correo de Gmail en una sección (Importantes o Trabajo): se fija antes de ir a #/correo. */
 export function abrirSeccionCorreo(seccion) {
-  if (SECCIONES_CORREO.some((s) => s.id === seccion)) filtros.seccion = seccion;
+  if (SECCIONES_CORREO.some((s) => s.id === seccion)) {
+    filtros.cuenta = "gmail";
+    filtros.seccion = seccionPorCuenta.gmail = seccion;
+  }
 }
 
 /** Pide el link de "Conectar Gmail" y lo pone en `enlace` (un <a>): así el toque abre Google sin bloqueo de ventanas. */
@@ -122,6 +128,9 @@ function hacerDeslizable(fila, m, alSoltar) {
     fila.classList.toggle("listo", accionDeslizar(dx, m.no_leido) !== null);
   };
   fila.dataset.accion = textoDeslizar(m.no_leido);
+  // Con mouse, arrastrar un link lo saca como "link arrastrado" y corta el gesto.
+  fila.setAttribute("draggable", "false");
+  fila.addEventListener("dragstart", (e) => e.preventDefault());
   fila.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     inicio = { x: e.clientX, y: e.clientY, id: e.pointerId };
@@ -135,7 +144,7 @@ function hacerDeslizable(fila, m, alSoltar) {
       if (Math.abs(e.clientY - inicio.y) > 10 && Math.abs(e.clientY - inicio.y) > Math.abs(x)) { inicio = null; return; }
       if (x < 10) return;
       movida = true;
-      fila.setPointerCapture?.(e.pointerId);
+      try { fila.setPointerCapture?.(e.pointerId); } catch { /* sin puntero activo (eventos simulados): sigue sin captura */ }
     }
     mover(x);
   });
@@ -154,6 +163,15 @@ function hacerDeslizable(fila, m, alSoltar) {
   fila.addEventListener("click", (e) => { if (movida) { e.preventDefault(); movida = false; } });
   fila.classList.add("deslizable");
   return fila;
+}
+
+/** iCloud sin secretos (o con una contraseña de app que ya no vale): qué falta, sin botón (los secretos los pone Alejandro). */
+function panelIcloud({ rechazado }) {
+  return h("section", { class: "panel correo-conectar" },
+    h("h2", { class: "correo-subtitulo" }, rechazado ? "iCloud no aceptó la contraseña" : "iCloud no está conectado"),
+    h("p", { class: "texto-suave" }, rechazado
+      ? "La contraseña de app ya no vale (se borró o se cambió). Crea otra en account.apple.com y guárdala en el Worker como ICLOUD_CLAVE_APP."
+      : "Faltan ICLOUD_USUARIO e ICLOUD_CLAVE_APP en el Worker."));
 }
 
 /** Aviso abajo con un botón (Deshacer). Se quita solo a los 8 s o al tocar el botón. */
@@ -198,13 +216,16 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   let cajaRespuesta = null;
 
   const subtitulo = h("span", { class: "subtitulo" }, " ");
-  const chipsSeccion = SECCIONES_CORREO.map((s) =>
-    h("button", { class: "chip", type: "button", onclick: () => elegir({ seccion: s.id }) }, s.etiqueta));
+  // Las dos cuentas, como pestañas.
+  const pestanas = CUENTAS_CORREO.map((x) =>
+    h("button", { class: "correo-cuenta", type: "button", role: "tab", onclick: () => elegirCuenta(x.id) }, x.etiqueta));
+  const barraCuentas = h("div", { class: "correo-cuentas", role: "tablist", "aria-label": "Cuenta" }, pestanas);
+  const grupoSecciones = h("div", { class: "filtros", role: "group", "aria-label": "Sección" });
   const chip7 = h("button", { class: "chip", type: "button", onclick: () => elegir({ dias: 7 }) }, "7 días");
   const chip30 = h("button", { class: "chip", type: "button", onclick: () => elegir({ dias: 30 }) }, "30 días");
   const chipNoLeidos = h("button", { class: "chip", type: "button", onclick: () => elegir({ noLeidos: !filtros.noLeidos }) }, "Solo no leídos");
   const controles = h("div", { class: "correo-controles" },
-    h("div", { class: "filtros", role: "group", "aria-label": "Sección" }, chipsSeccion),
+    grupoSecciones,
     h("div", { class: "filtros filtros-correo", role: "group", "aria-label": "Filtros" }, chip7, chip30, chipNoLeidos));
   const contenido = h("div", { class: "correo-contenido" });
   const lista = h("div", { class: "correo-lista" },
@@ -212,6 +233,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
       h("span", { class: "marca" }, "CHASEP REPORTES"),
       h("h1", { class: "titulo" }, "Correo"),
       subtitulo),
+    barraCuentas,
     controles,
     contenido);
   const lector = h("div", { class: "correo-lector", hidden: true });
@@ -224,9 +246,10 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     if (mas) { pintado.alEmpezarMas(); pintar(); }
     try {
       if (!estado?.conectado || !mas) {
-        const e = await pedir("/correo/estado");
+        const icloud = filtros.cuenta === "icloud";
+        const e = await pedir(icloud ? "/correo/icloud/estado" : "/correo/estado");
         if (t !== turno) return;
-        estado = e;
+        estado = icloud ? { configurado: e.configurado, conectado: e.configurado, correo: e.correo, cuenta: "icloud" } : { ...e, cuenta: "gmail" };
       }
       if (estado.conectado) {
         const r = await pedir(rutaMensajes({ ...filtros, pagina: mas ? siguiente : null }));
@@ -241,7 +264,8 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     } catch (err) {
       if (t !== turno) return;
       // 409: Google ya no acepta el permiso (se quitó en la cuenta): la app vuelve a ofrecer "Conectar Gmail".
-      if (err instanceof ErrorApi && err.estado === 409) estado = { ...estado, conectado: false, correo: null };
+      // En iCloud: la contraseña de app ya no vale.
+      if (err instanceof ErrorApi && err.estado === 409) estado = { ...estado, conectado: false, correo: null, rechazado: true };
       else error = err;
     }
     cargando = false;
@@ -266,6 +290,22 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     reintentos++;
     cargando = true;
     error = null;
+    pintado.invalidar();
+    pintar();
+    cargar();
+  }
+
+  function elegirCuenta(cuenta) {
+    if (cuenta === filtros.cuenta) return;
+    seccionPorCuenta[filtros.cuenta] = filtros.seccion;
+    filtros.cuenta = cuenta;
+    filtros.seccion = seccionPorCuenta[cuenta];
+    estado = null;
+    salirDeSeleccion();
+    mensajes = [];
+    siguiente = null;
+    error = null;
+    cargando = true;
     pintado.invalidar();
     pintar();
     cargar();
@@ -332,11 +372,11 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   async function marcarDeslizado(m, accion) {
     const leido = accion === "leido";
     const antes = m.no_leido;
-    const delHilo = mensajes.filter((x) => x.hilo === m.hilo);
+    const delHilo = mensajes.filter((x) => x.hilo === m.hilo); // en iCloud, hilo = id
     for (const x of delHilo) x.no_leido = !leido;
     repintarLista();
     try {
-      await pedir(`/correo/hilos/${encodeURIComponent(m.hilo)}`, { metodo: "PATCH", cuerpo: { leido } });
+      await pedir(rutaMarcarLeido(m), { metodo: "PATCH", cuerpo: { leido } });
       aviso(leido ? "Marcado como leído" : "Marcado como no leído");
     } catch (err) {
       for (const x of delHilo) x.no_leido = antes;
@@ -345,7 +385,8 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
         estado = { ...estado, conectado: false, correo: null };
         return repintarLista();
       }
-      aviso(err instanceof SinConexion ? "Sin conexión: no se cambió nada" : err instanceof ErrorApi && err.estado === 404 ? "Ese correo ya no existe en Gmail" : "Gmail no respondió: no se cambió nada");
+      const donde = filtros.cuenta === "icloud" ? "iCloud" : "Gmail";
+      aviso(err instanceof SinConexion ? "Sin conexión: no se cambió nada" : err instanceof ErrorApi && err.estado === 404 ? `Ese correo ya no existe en ${donde}` : `${donde} no respondió: no se cambió nada`);
     }
   }
 
@@ -380,7 +421,9 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
       return [mensajePanel(textoErrorCarga("el correo", error instanceof SinConexion, reintentos, false), { alReintentar: reintentar })];
     }
     if (!estado) return [mensajePanel("Cargando…")];
-    if (!estado.conectado) return [panelConectar({ configurado: estado.configurado, soloLectura })];
+    if (!estado.conectado) {
+      return [estado.cuenta === "icloud" ? panelIcloud({ rechazado: Boolean(estado.rechazado) }) : panelConectar({ configurado: estado.configurado, soloLectura })];
+    }
     if (!mensajes.length && cargando) return [mensajePanel("Cargando…")];
     if (!mensajes.length && error) {
       return [mensajePanel(textoErrorCarga("el correo", error instanceof SinConexion, reintentos, false), { alReintentar: reintentar })];
@@ -390,6 +433,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     if (error) partes.push(h("p", { class: "nota" }, error instanceof SinConexion ? "Sin conexión: se ve lo último que se cargó." : "No se pudo actualizar el correo."));
     if (filtros.seccion === "pendientes") partes.push(h("p", { class: "nota" }, "Pendientes: los de estrella, de cualquier fecha."));
     if (filtros.seccion === "importantes") partes.push(h("p", { class: "nota" }, "Claude revisa el correo nuevo cada 10 minutos."));
+    if (filtros.cuenta === "icloud" && filtros.seccion !== "importantes") partes.push(h("p", { class: "nota" }, "Desliza un correo a la derecha para marcarlo leído."));
     partes.push(...[barraLote()].flat().filter(Boolean));
     const conLote = eligiendo && seccionConLote(filtros.seccion);
     partes.push(h("div", { class: "lista lista-correo" }, mensajes.map((m) => {
@@ -415,7 +459,10 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     const conectado = Boolean(estado?.conectado);
     subtitulo.textContent = conectado ? estado.correo : " ";
     controles.hidden = !conectado;
-    chipsSeccion.forEach((b, i) => b.setAttribute("aria-pressed", String(SECCIONES_CORREO[i].id === filtros.seccion)));
+    pestanas.forEach((b, i) => b.setAttribute("aria-selected", String(CUENTAS_CORREO[i].id === filtros.cuenta)));
+    grupoSecciones.replaceChildren(...seccionesDe(filtros.cuenta).map((x) => h("button", {
+      class: "chip", type: "button", "aria-pressed": String(x.id === filtros.seccion), onclick: () => elegir({ seccion: x.id }),
+    }, x.etiqueta)));
     chip7.setAttribute("aria-pressed", String(filtros.dias === 7));
     chip30.setAttribute("aria-pressed", String(filtros.dias === 30));
     // Pendientes no tiene límite de días: los botones de días se apagan ahí.
@@ -436,6 +483,8 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
 
   async function abrir(idCorreo, { conImagenes = false } = {}) {
     const t = ++turnoLector;
+    // Un aviso de iCloud abre el correo en su cuenta: al regresar, la lista es la de iCloud.
+    if (cuentaDeId(idCorreo) !== filtros.cuenta) elegirCuenta(cuentaDeId(idCorreo));
     if (abierto !== idCorreo) {
       if (lector.hidden) scrollLista = window.scrollY;
       abierto = idCorreo;
@@ -450,7 +499,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     errorLector = null;
     pintarLector();
     try {
-      const d = await pedir(`/correo/mensajes/${encodeURIComponent(idCorreo)}`);
+      const d = await pedir(rutaDetalleCorreo(idCorreo));
       if (t !== turnoLector) return;
       detalle = d;
       imagenes = conImagenes;
@@ -482,11 +531,12 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     ocupado = true;
     pintarLector();
     try {
-      await pedir(`/correo/hilos/${encodeURIComponent(detalle.hilo)}`, { metodo: "PATCH", cuerpo });
+      await pedir(rutaMarcarLeido(detalle), { metodo: "PATCH", cuerpo });
       alTerminar();
       return true;
     } catch (err) {
-      aviso(err instanceof SinConexion ? "Sin conexión: no se cambió nada" : err instanceof ErrorApi && err.estado === 404 ? "Ese correo ya no existe en Gmail" : "Gmail no respondió: no se cambió nada");
+      const donde = cuentaDeId(detalle.id) === "icloud" ? "iCloud" : "Gmail";
+      aviso(err instanceof SinConexion ? "Sin conexión: no se cambió nada" : err instanceof ErrorApi && err.estado === 404 ? `Ese correo ya no existe en ${donde}` : `${donde} no respondió: no se cambió nada`);
       return false;
     } finally {
       ocupado = false;
@@ -571,6 +621,13 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   function botonesLector() {
     const d = detalle;
     const sinCambios = soloLectura || ocupado;
+    if (cuentaDeId(d.id) === "icloud") {
+      // iCloud: solo lectura más leído / no leído. "Abrir en Mail" lleva al correo en la app Mail.
+      const mail = enlaceMail(d.message_id);
+      return h("div", { class: "correo-acciones" },
+        mail ? h("a", { class: "boton-chico", href: mail }, icono(ABRIR, 16), "Abrir en Mail") : null,
+        h("button", { class: "boton-chico", type: "button", disabled: sinCambios, onclick: alternarLeido }, d.no_leido ? "Marcar leído" : "Marcar no leído"));
+    }
     const botones = h("div", { class: "correo-acciones" },
       d.respuesta?.para.length && !respuesta?.abierta
         ? h("button", { class: "boton-chico", type: "button", disabled: soloLectura, onclick: abrirRespuesta }, icono(RESPONDER, 16), "Responder")
@@ -678,7 +735,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     if (!detalle) {
       const texto = !errorLector ? "Cargando…"
         : errorLector instanceof SinConexion ? "Sin conexión: no se pudo abrir el correo."
-          : errorLector instanceof ErrorApi && errorLector.estado === 404 ? "Ese correo ya no existe en Gmail." : "No se pudo abrir el correo.";
+          : errorLector instanceof ErrorApi && errorLector.estado === 404 ? `Ese correo ya no existe en ${cuentaDeId(abierto) === "icloud" ? "iCloud" : "Gmail"}.` : "No se pudo abrir el correo.";
       return lector.replaceChildren(regresar, mensajePanel(texto, errorLector ? { alReintentar: () => abrir(abierto) } : {}));
     }
     const d = detalle;

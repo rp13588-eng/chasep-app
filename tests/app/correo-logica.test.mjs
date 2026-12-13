@@ -100,3 +100,21 @@ test("accionDeslizar: pasado el umbral a la derecha marca leído, o no leído si
   assert.equal(textoDeslizar(true), "Leído");
   assert.equal(textoDeslizar(false), "No leído");
 });
+
+test("iCloud: secciones, rutas por cuenta y por id", async () => {
+  const l = await import("../../app/js/correo-logica.js");
+  assert.deepEqual(l.seccionesDe("icloud").map((x) => x.id), ["importantes", "recibidos"]);
+  assert.equal(l.seccionesDe("gmail"), l.SECCIONES_CORREO);
+  assert.equal(l.rutaMensajes({ cuenta: "icloud", seccion: "importantes", dias: 30 }), "/correo/importantes?dias=30&cuenta=icloud");
+  assert.equal(l.rutaMensajes({ cuenta: "icloud", seccion: "recibidos", dias: 7, noLeidos: true, pagina: "104" }), "/correo/icloud/mensajes?dias=7&no_leidos=1&pagina=104");
+  assert.equal(l.rutaMensajes({ seccion: "importantes" }), "/correo/importantes?dias=7");
+  assert.equal(l.cuentaDeId("ic-1700000000-102"), "icloud");
+  assert.equal(l.cuentaDeId("18c2f0a9b1"), "gmail");
+  assert.equal(l.rutaDetalleCorreo("ic-1-2"), "/correo/icloud/mensajes/ic-1-2");
+  assert.equal(l.rutaDetalleCorreo("abc"), "/correo/mensajes/abc");
+  assert.equal(l.rutaMarcarLeido({ id: "ic-1-2", hilo: "ic-1-2" }), "/correo/icloud/mensajes/ic-1-2");
+  assert.equal(l.rutaMarcarLeido({ id: "m1", hilo: "h1" }), "/correo/hilos/h1");
+  assert.equal(l.enlaceMail("123@simulado"), "message://%3C123%40simulado%3E");
+  assert.equal(l.enlaceMail(null), null);
+  assert.equal(l.textoVacioCorreo("recibidos", { dias: 7 }), "No hay correos en Recibidos de los últimos 7 días.");
+});

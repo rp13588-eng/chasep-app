@@ -9,15 +9,43 @@ export const SECCIONES_CORREO = [
 ];
 const IDS = new Set(SECCIONES_CORREO.map((s) => s.id));
 
+// iCloud (13-dic-2026): segunda cuenta, de solo lectura (más leído / no leído). Sin Trabajo ni lotes: Importantes y Recibidos.
+export const CUENTAS_CORREO = [
+  { id: "gmail", etiqueta: "Gmail" },
+  { id: "icloud", etiqueta: "iCloud" },
+];
+export const SECCIONES_ICLOUD = [
+  { id: "importantes", etiqueta: "Importantes" },
+  { id: "recibidos", etiqueta: "Recibidos" },
+];
+export const seccionesDe = (cuenta) => (cuenta === "icloud" ? SECCIONES_ICLOUD : SECCIONES_CORREO);
+
+/** Los ids de iCloud empiezan con "ic-" (el Worker los arma así): con eso se sabe a qué cuenta va un correo. */
+export const esIdIcloud = (id) => /^ic-\d+-\d+$/.test(String(id ?? ""));
+export const cuentaDeId = (id) => (esIdIcloud(id) ? "icloud" : "gmail");
+
+/** La ruta de la API para un correo: leerlo y marcarlo. En Gmail se marca la conversación; en iCloud, el correo. */
+export const rutaDetalleCorreo = (id) => (esIdIcloud(id) ? `/correo/icloud/mensajes/${encodeURIComponent(id)}` : `/correo/mensajes/${encodeURIComponent(id)}`);
+export const rutaMarcarLeido = (m) => (esIdIcloud(m.id) ? `/correo/icloud/mensajes/${encodeURIComponent(m.id)}` : `/correo/hilos/${encodeURIComponent(m.hilo)}`);
+
+/** "Abrir en Mail": el correo por su Message-ID (message://), en el iPhone y la Mac. */
+export const enlaceMail = (messageId) => (messageId ? `message://${encodeURIComponent(`<${messageId}>`)}` : null);
+
 /** "#/correo/avisos" → "avisos"; lo desconocido o vacío → "trabajo". */
 export function seccionDeRuta(id) {
   return IDS.has(id) ? id : "trabajo";
 }
 
 /** La página de `GET /correo/mensajes` que toca. */
-export function rutaMensajes({ seccion, dias = 7, noLeidos = false, pagina = null }) {
+export function rutaMensajes({ cuenta = "gmail", seccion, dias = 7, noLeidos = false, pagina = null }) {
   // Importantes sale de D1 (lo que clasificó Claude): sin páginas ni "Solo no leídos".
-  if (seccion === "importantes") return `/correo/importantes?dias=${dias}`;
+  if (seccion === "importantes") return cuenta === "icloud" ? `/correo/importantes?dias=${dias}&cuenta=icloud` : `/correo/importantes?dias=${dias}`;
+  if (cuenta === "icloud") {
+    const q = new URLSearchParams({ dias: String(dias) });
+    if (noLeidos) q.set("no_leidos", "1");
+    if (pagina) q.set("pagina", pagina);
+    return `/correo/icloud/mensajes?${q}`;
+  }
   const p = new URLSearchParams({ seccion, dias: String(dias) });
   if (noLeidos) p.set("no_leidos", "1");
   if (pagina) p.set("pagina", pagina);
@@ -31,7 +59,7 @@ export function textoVacioCorreo(seccion, { dias = 7, noLeidos = false, sinLista
   }
   if (seccion === "trabajo" && sinLista) return "Falta la lista de Trabajo: agrégala en Ajustes › Correo.";
   if (seccion === "pendientes") return noLeidos ? "No hay pendientes sin leer." : "No hay pendientes. Marca un correo con estrella en Gmail para verlo aquí.";
-  const que = { trabajo: "correos de Trabajo", publicidad: "publicidad", avisos: "avisos" }[seccion] ?? "correos";
+  const que = { trabajo: "correos de Trabajo", publicidad: "publicidad", avisos: "avisos", recibidos: "correos en Recibidos" }[seccion] ?? "correos";
   return `No hay ${que}${noLeidos ? " sin leer" : ""} de los últimos ${dias} días.`;
 }
 

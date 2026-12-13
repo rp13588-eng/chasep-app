@@ -723,3 +723,9 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 .fila-correo.deslizable.regresando { transition: transform 0.2s ease; }
 .fila-correo.deslizando::after { content: attr(data-accion); position: absolute; top: 0; bottom: 0; right: 100%; width: 100vw; display: flex; align-items: center; justify-content: flex-end; padding-right: 20px; box-sizing: border-box; background: var(--plata-claro); color: #FFFFFF; font-weight: 600; font-size: 14px; }
 .fila-correo.deslizando.listo::after { background: var(--azul); }
+
+/* Correo: las dos cuentas (Gmail e iCloud) como pestañas, en un control segmentado blanco y plata. */
+.correo-cuentas { display: flex; gap: 4px; padding: 4px; margin: 0 0 12px; border-radius: 14px; background: var(--plata-claro); }
+.correo-cuenta { flex: 1; min-height: 36px; border: 0; border-radius: 10px; background: transparent; color: var(--navy); font: 600 15px var(--fuente-texto); cursor: pointer; }
+.correo-cuenta[aria-selected="true"] { background: var(--panel); color: var(--azul); box-shadow: 0 1px 3px rgba(14, 35, 80, 0.12); }
+.correo-cuenta:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
