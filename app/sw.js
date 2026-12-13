@@ -32,6 +32,8 @@ const ARCHIVOS_SHELL = [
   "js/dispositivos.js",
   "js/estado.js",
   "js/historial.js",
+  "js/inicio.js",
+  "js/inicio-logica.js",
   "js/lista.js",
   "js/logica.js",
   "js/reenviar.js",

@@ -1,7 +1,7 @@
-// Rutas por hash: #/bandeja (por defecto), #/tarjeta/<id>, #/reporte/<grupo>, #/correo, #/correo/<id del correo>, #/historial, #/estado, #/ajustes, #/bloqueo y #/alta.
-const SIMPLES = new Set(["bandeja", "correo", "historial", "estado", "ajustes", "bloqueo", "alta"]);
+// Rutas por hash: #/inicio (por defecto, 13-dic-2026), #/bandeja, #/tarjeta/<id>, #/reporte/<grupo>, #/correo, #/correo/<id del correo>, #/historial, #/estado, #/ajustes, #/bloqueo y #/alta.
+const SIMPLES = new Set(["inicio", "bandeja", "correo", "historial", "estado", "ajustes", "bloqueo", "alta"]);
 
-/** "#/tarjeta/abc" -> { nombre: "tarjeta", id: "abc" }. Lo desconocido cae en la bandeja. */
+/** "#/tarjeta/abc" -> { nombre: "tarjeta", id: "abc" }. Lo desconocido cae en el inicio. */
 export function analizar(hash) {
   const partes = String(hash ?? "").replace(/^#\/?/, "").split("/").filter(Boolean);
   const [nombre, id] = partes;
@@ -9,7 +9,7 @@ export function analizar(hash) {
     try { return { nombre, id: decodeURIComponent(id) }; } catch { /* id mal codificado */ }
   }
   if (SIMPLES.has(nombre)) return { nombre, id: null };
-  return { nombre: "bandeja", id: null };
+  return { nombre: "inicio", id: null };
 }
 
 export function ir(hash) {

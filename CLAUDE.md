@@ -34,6 +34,7 @@ PWA personal de Alejandro Sepúlveda (CHASEP 13588). Todo lo que sus tareas prog
 Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del Llavero) → R2 (archivos) + D1 (tarjetas, marcas ✓ y ajustes) → Web Push (Fase 2) → PWA en Cloudflare Pages que lee la API.
 - **PWA:** carpeta `app/`, publicada en https://chasep-app.pages.dev/ (Cloudflare Pages, proyecto `chasep-app`). Las passkeys usan el RP ID `chasep-app.pages.dev`.
   - Se publica con `scripts/publicar-app.sh`. GitHub Pages solo sirve la página de mudanza (`mudanza/`).
+  - Inicio (rama `diseno-apple`, 13-dic-2026, sin publicar): `#/inicio` es la pantalla de entrada (`app/js/inicio.js`): saludo, tres números de hoy y una tarjeta por tema (Ventas, Correo, Equipo, Finanzas; `TEMAS` en `app/js/inicio-logica.js` dice qué tipo va en cuál). Historial ya no tiene pestaña: se abre con "Buscar" de la bandeja o desde el pie del inicio.
 - **Worker:** carpeta `worker/`, con TypeScript y wrangler.
   - Worker `chasep-reportes`, D1 `chasep-reportes` y R2 `chasep-reportes-archivos`, en el plan gratis.
 - **Watcher:** carpeta `watcher/`, servicio launchd `com.chasep.reportes.watcher`.

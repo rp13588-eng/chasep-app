@@ -36,6 +36,11 @@ const CLIP = ["M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2
 // Importantes (lo que Claude marcó) es la primera sección y la que abre.
 const filtros = { seccion: "importantes", dias: 7, noLeidos: false };
 
+/** El inicio abre el Correo en una sección (Importantes o Trabajo): se fija antes de ir a #/correo. */
+export function abrirSeccionCorreo(seccion) {
+  if (SECCIONES_CORREO.some((s) => s.id === seccion)) filtros.seccion = seccion;
+}
+
 /** Pide el link de "Conectar Gmail" y lo pone en `enlace` (un <a>): así el toque abre Google sin bloqueo de ventanas. */
 function prepararConexion(enlace, nota) {
   let pedido = 0;

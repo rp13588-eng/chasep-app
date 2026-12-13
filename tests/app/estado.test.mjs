@@ -274,7 +274,7 @@ const { analizar } = await import("../../app/js/rutas.js");
 test("rutas: #/estado es una ruta de la app", () => {
   assert.deepEqual(analizar("#/estado"), { nombre: "estado", id: null });
   assert.deepEqual(analizar("#/reporte/Reportes%20CHASEP"), { nombre: "reporte", id: "Reportes CHASEP" });
-  assert.deepEqual(analizar("#/reporte"), { nombre: "bandeja", id: null }, "sin grupo, a la bandeja");
+  assert.deepEqual(analizar("#/reporte"), { nombre: "inicio", id: null }, "sin grupo, al inicio");
 });
 
 test("estado: una fila por tipo, primero lo que falta, cada punto con su texto", async (t) => {
