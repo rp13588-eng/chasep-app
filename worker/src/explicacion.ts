@@ -59,12 +59,18 @@ export function numeros(texto: string): string[] {
 }
 
 /**
- * ¿Cada número de las líneas está en lo que Claude dijo haber leído (o en el KPI y el pie)? Los menores de 10 no
- * cuentan ("3 subterritorios"). Es la red contra cifras inventadas: si falla, la explicación no se guarda.
+ * ¿Cada número de las líneas está en lo que Claude dijo haber leído (o en el KPI y el pie)? Los menores de 10 y los
+ * años no cuentan ("3 subterritorios", "mismo periodo de 2025"). Es la red contra cifras inventadas: si falla, la explicación no se guarda.
  */
 export function cifrasRespaldadas(lineas: string[], respaldo: string[]): boolean {
+  return !sinRespaldo(lineas, respaldo).length;
+}
+
+/** Los números de las líneas que no están en el respaldo (para el error que queda en D1). Los años (2000–2099) no cuentan. */
+export function sinRespaldo(lineas: string[], respaldo: string[]): string[] {
   const validos = new Set(respaldo.flatMap(numeros));
-  return lineas.flatMap(numeros).every((n) => Number(n) < 10 || validos.has(n));
+  const anio = (n: string) => /^20\d\d$/.test(n);
+  return lineas.flatMap(numeros).filter((n) => Number(n) >= 10 && !anio(n) && !validos.has(n));
 }
 
 function bloque(a: Archivo, datos: ArrayBuffer) {
@@ -111,7 +117,8 @@ export async function explicar(env: Cloudflare.Env, actual: Lectura, anterior: L
   const lineas = p.lineas.map((l) => l.replace(/\s+/g, " ").trim().slice(0, MAX_LINEA)).filter(Boolean).slice(0, 3);
   if (!p.explicable || !lineas.length) return { explicable: false, lineas: [], cifras: p.cifras };
   const respaldo = [...p.cifras, actual.tarjeta.kpi ?? "", actual.tarjeta.pie, anterior?.tarjeta.kpi ?? "", anterior?.tarjeta.pie ?? ""];
-  if (!cifrasRespaldadas(lineas, respaldo)) throw new SinExplicacion("cifra sin respaldo");
+  const faltan = sinRespaldo(lineas, respaldo);
+  if (faltan.length) throw new SinExplicacion(`cifra sin respaldo: ${faltan.join(", ")} · ${lineas.join(" | ")}`);
   return { explicable: true, lineas, cifras: p.cifras };
 }
 

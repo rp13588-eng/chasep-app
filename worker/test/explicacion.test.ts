@@ -46,6 +46,7 @@ describe("piezas", () => {
     const cifras = ["$26,922", "72.7%", "82.5%"];
     expect(cifrasRespaldadas(["Subieron $26,922; ritmo de 72.7% a 82.5% en 3 subterritorios."], cifras)).toBe(true);
     expect(cifrasRespaldadas(["Forza bajó 12% por menos órdenes."], cifras)).toBe(false);
+    expect(cifrasRespaldadas(["Subieron $26,922 frente al mismo periodo de 2025."], cifras)).toBe(true);
   });
 });
 
@@ -99,7 +100,7 @@ describe("cron", () => {
       await revisarExplicaciones(E, AHORA);
     }
     expect(await filas()).toMatchObject([{ card_id: "compras-1", lineas: null, explicable: null, intentos: 3 }]);
-    expect((await filas())[0].error).toContain("cifra sin respaldo");
+    expect((await filas())[0].error).toContain("cifra sin respaldo: 12 ·");
     expect(peticionesClaude()).toHaveLength(3);
   });
 
