@@ -493,6 +493,14 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
 - [x] Alejandro: cuenta en platform.claude.com, créditos y tope mensual, y la llave `ANTHROPIC_API_KEY` (12-dic, 23:10).
 - [x] Publicado el 12-dic, 23:13, con su OK ("Sí, publica Importantes"): prueba-e2e pasó, migración 0012 remota, Worker `cafdc214-52be-4761-aac7-12c036865b7b`, app `7fb9750`. Regreso: `scripts/regresar.sh --worker 93d9f4d6-3963-48df-818d-fc93c0403b5d --cron "*/10 * * * *" --app be305bb` (D1 no; la tabla nueva no estorba). Costo estimado con Haiku: alrededor de 1 USD al mes con 100 correos al día.
 
+**Reportes con explicación (encargo del 12-dic-2026; aprobada el 13-dic: Budget, Compras, CHASEP interno, HyCite, Icebreakers y Bootcamp, solo en la app).** Diseño: `docs/reportes/explicacion.md`. Publicado el 13-dic-2026.
+- [x] Worker: `worker/src/explicacion.ts` en el cron (después de Importantes), tabla `card_explicacion` (migración 0013), `PATCH /cards/:id/explicacion` y `explicacion` en `GET /cards/:id`. Solo cifras del reporte; la red rechaza números sin respaldo.
+- [x] App: bloque "Qué cambió" en el detalle con "No es correcto" / "Volver a mostrarla".
+- [x] Prueba con Haiku real el 13-dic (llave de pruebas del Llavero, servicio `chasep-reportes`, cuenta `anthropic`): 5 reportes reales, cifras revisadas contra los cortes. HyCite sin probar (no había reporte local).
+- [x] Publicado el 13-dic, 00:00, con su OK ("Sí, publica explicación"): prueba-e2e pasó, migración 0013 remota, Worker `dc9a18d3-5666-407b-aec6-6de30c67b102`, app `6b36042`. Regreso: `scripts/regresar.sh --worker 6bb94e7f-f4b9-4fff-b334-f87d8befc1b7 --cron "*/10 * * * *" --app 7fb9750` (D1 no; la tabla nueva no estorba).
+- [ ] Ver la primera explicación real: el corte Budget D13 (domingo 13-dic, ~17:00).
+- [ ] La primera línea como subtítulo en el inicio, cuando se publique el inicio tipo Apple.
+
 ## Terminado cuando
 
 Del encargo:
