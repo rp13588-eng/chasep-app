@@ -8,6 +8,7 @@ import { z } from "zod";
 import { fetchClaudeSimulado } from "./claude-simulado";
 import { leerConfig } from "./config";
 import { cuenta, inicioDelTexto, leerTrabajo, listar, type ListaTrabajo, type Mensaje } from "./gmail";
+import { icloudConfigurado, recientes as recientesIcloud } from "./icloud";
 import { contarPorReenviar, enviarATodos } from "./notificar";
 import { enSilencio } from "./silencio";
 
@@ -127,7 +128,39 @@ export async function revisarImportantes(env: Cloudflare.Env, ahoraMs: number): 
   });
   if (!pendientes.length) return [];
 
-  const primeraVuelta = !(await env.DB.prepare("SELECT 1 FROM correo_importancia LIMIT 1").first());
+  const primeraVuelta = !(await env.DB.prepare("SELECT 1 FROM correo_importancia WHERE mensaje NOT LIKE 'ic-%' LIMIT 1").first());
+  return clasificarYAvisar(env, pendientes.map((m) => ({ m, texto: () => inicioDelTexto(env, m.id) })), primeraVuelta, ahoraMs);
+}
+
+/**
+ * iCloud (13-dic-2026): lo mismo con el Recibidos de iCloud de las últimas 24 h (icloud.ts). Su primera vuelta (sin
+ * filas "ic-…") tampoco avisa. Sin credenciales de iCloud no hace nada.
+ */
+export async function revisarImportantesIcloud(env: Cloudflare.Env, ahoraMs: number): Promise<string[]> {
+  if (!claudeListo(env) || !icloudConfigurado(env)) return [];
+  const faltan = async (ids: string[]) => {
+    if (!ids.length) return new Set<string>();
+    const previos = (
+      await env.DB.prepare("SELECT mensaje, importante, intentos FROM correo_importancia WHERE mensaje IN (SELECT value FROM json_each(?))")
+        .bind(JSON.stringify(ids))
+        .all<Fila>()
+    ).results;
+    const vistos = new Map(previos.map((f) => [f.mensaje, f]));
+    return new Set(ids.filter((id) => { const f = vistos.get(id); return !f || (f.importante === null && f.intentos < MAX_INTENTOS); }));
+  };
+  const lista = await recientesIcloud(env, faltan, { ahoraMs });
+  if (!lista.length) return [];
+  const primeraVuelta = !(await env.DB.prepare("SELECT 1 FROM correo_importancia WHERE mensaje LIKE 'ic-%' LIMIT 1").first());
+  return clasificarYAvisar(env, lista.map((x) => ({ m: x.m, texto: async () => x.texto })), primeraVuelta, ahoraMs);
+}
+
+/** Clasifica cada correo con Claude, guarda el veredicto y avisa de los importantes (si no es la primera vuelta). */
+async function clasificarYAvisar(
+  env: Cloudflare.Env,
+  pendientes: { m: Mensaje; texto: () => Promise<string> }[],
+  primeraVuelta: boolean,
+  ahoraMs: number,
+): Promise<string[]> {
   const trabajo = await leerTrabajo(env);
   const ejemplos = (
     await env.DB.prepare(
@@ -137,7 +170,7 @@ export async function revisarImportantes(env: Cloudflare.Env, ahoraMs: number): 
 
   const ahora = new Date(ahoraMs).toISOString();
   const importantes: { m: Mensaje; razon: string }[] = [];
-  for (const m of pendientes) {
+  for (const { m, texto: textoDe } of pendientes) {
     const guardar = (campos: { importante: number | null; razon: string | null; error: string | null }) =>
       env.DB.prepare(
         `INSERT INTO correo_importancia (mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, modelo, clasificado, intentos, error, avisado)
@@ -148,7 +181,7 @@ export async function revisarImportantes(env: Cloudflare.Env, ahoraMs: number): 
           campos.importante === null ? null : ahora, campos.error, primeraVuelta ? "inicial" : null)
         .run();
     try {
-      const texto = await inicioDelTexto(env, m.id);
+      const texto = await textoDe();
       const v = await clasificar(env, textoConsulta(m, texto, esDeTrabajo(m.de.correo, trabajo), ejemplos));
       await guardar({ importante: v.importante ? 1 : 0, razon: v.razon, error: null });
       if (v.importante) importantes.push({ m, razon: v.razon });

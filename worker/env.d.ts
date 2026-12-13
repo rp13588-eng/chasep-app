@@ -19,6 +19,11 @@ declare namespace Cloudflare {
     ANTHROPIC_API_KEY?: string;
     /** "1" solo en local o en pruebas: Claude simulado (`claude-simulado.ts`), sin llamar a Anthropic. */
     CLAUDE_SIMULADO?: string;
+    /** Correo › iCloud (IMAP): su correo de iCloud y una contraseña de app de Apple. Secretos que pone Alejandro. */
+    ICLOUD_USUARIO?: string;
+    ICLOUD_CLAVE_APP?: string;
+    /** "1" solo en local o en pruebas: iCloud simulado (servidor IMAP de mentira en icloud.ts). CORREO_SIMULADO también lo enciende. */
+    ICLOUD_SIMULADO?: string;
     TEST_MIGRATIONS: import("@cloudflare/vitest-pool-workers").D1Migration[];
   }
 }

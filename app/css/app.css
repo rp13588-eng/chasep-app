@@ -717,3 +717,9 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 
 /* El dashboard del reporte, siempre hasta arriba. */
 .boton-dashboard { display: flex; justify-content: center; align-items: center; gap: 8px; width: 100%; margin: 0 0 14px; text-decoration: none; box-sizing: border-box; }
+
+/* Deslizar un correo a la derecha: lo marca leído (o no leído). El fondo azul con el texto va pegado a su izquierda. */
+.fila-correo.deslizable { touch-action: pan-y; background: var(--panel); -webkit-user-select: none; user-select: none; }
+.fila-correo.deslizable.regresando { transition: transform 0.2s ease; }
+.fila-correo.deslizando::after { content: attr(data-accion); position: absolute; top: 0; bottom: 0; right: 100%; width: 100vw; display: flex; align-items: center; justify-content: flex-end; padding-right: 20px; box-sizing: border-box; background: var(--plata-claro); color: #FFFFFF; font-weight: 600; font-size: 14px; }
+.fila-correo.deslizando.listo::after { background: var(--azul); }

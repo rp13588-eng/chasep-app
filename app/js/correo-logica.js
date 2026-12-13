@@ -109,3 +109,16 @@ export function textoLote(accion, hechos, fallidos = 0) {
 export function opinionNueva(actual, tocada) {
   return actual === tocada ? null : tocada;
 }
+
+// Deslizar un correo (13-dic-2026): a la derecha lo marca leído (o no leído si ya lo estaba). Gmail ya lo permite con
+// el permiso gmail.modify; iCloud, con la misma contraseña de app (IMAP \\Seen).
+export const UMBRAL_DESLIZAR = 80; // px: menos que esto regresa la fila a su lugar sin hacer nada
+
+/** Lo que haría soltar la fila ya deslizada `dx` px: "leido" | "no_leido" | null (poco, o hacia la izquierda). */
+export function accionDeslizar(dx, noLeido) {
+  if (!(dx >= UMBRAL_DESLIZAR)) return null;
+  return noLeido === false ? "no_leido" : "leido";
+}
+
+/** Lo que dice el fondo mientras se desliza. */
+export const textoDeslizar = (noLeido) => (noLeido === false ? "No leído" : "Leído");

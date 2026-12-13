@@ -10,7 +10,7 @@ import { ingest } from "./ingest";
 import { portalAbrir } from "./portal-abrir";
 import { resumenDeLas7, revisarFaltas } from "./notificar";
 import { recordarPortal } from "./portal";
-import { revisarImportantes } from "./importantes";
+import { revisarImportantes, revisarImportantesIcloud } from "./importantes";
 import { revisarExplicaciones } from "./explicacion";
 import { tarjetas } from "./tarjetas";
 import { vanessa } from "./vanessa";
@@ -45,6 +45,7 @@ export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise
   await revisarFaltas(env, programadoMs).catch((e) => console.error("faltas", e));
   await recordarPortal(env, programadoMs).catch((e) => console.error("portal", e));
   await revisarImportantes(env, programadoMs).catch((e) => console.error("importantes", e));
+  await revisarImportantesIcloud(env, programadoMs).catch((e) => console.error("importantes icloud", e));
   await revisarExplicaciones(env, programadoMs).catch((e) => console.error("explicaciones", e));
   if (new Date(programadoMs).getUTCMinutes() === 0) await resumenDeLas7(env, programadoMs);
 }

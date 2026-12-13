@@ -32,6 +32,7 @@ import {
   leerTrabajo,
 } from "./gmail";
 import { cspCorreo } from "./gmail-mime";
+import * as icloud from "./icloud";
 import { claudeListo } from "./importantes";
 import { ahoraISO } from "./util";
 
@@ -187,12 +188,12 @@ correo.get("/correo/ver/:id", async (c) => {
     return new Response("El link venció. Vuelve a abrir el correo en la app.", { status: 403, headers: { ...cabeceras, "Content-Type": "text/plain; charset=utf-8" } });
   }
   try {
-    const html = await paginaDe(c.env, id);
+    const html = icloud.esIdIcloud(id) ? await icloud.paginaDe(c.env, id) : await paginaDe(c.env, id);
     return new Response(html, {
       headers: { ...cabeceras, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": cspCorreo(c.env.APP_ORIGIN, c.req.query("imagenes") === "1") },
     });
   } catch (e) {
-    const r = errorGmail(c, e, "correo ver");
+    const r = icloud.esIdIcloud(id) ? errorIcloud(c, e, "icloud ver") : errorGmail(c, e, "correo ver");
     return new Response("No se pudo abrir el correo.", { status: r.status, headers: { ...cabeceras, "Content-Type": "text/plain; charset=utf-8" } });
   }
 });
@@ -286,10 +287,14 @@ async function importanciaDe(env: Cloudflare.Env, id: string) {
 correo.get("/correo/importantes", exigirSesion, async (c) => {
   const dias = Number(c.req.query("dias") ?? 7);
   if (dias !== 7 && dias !== 30) return c.json({ error: "Días: 7 o 30", campo: "dias" }, 400);
+  const cuentaPedida = c.req.query("cuenta") ?? "gmail";
+  if (cuentaPedida !== "gmail" && cuentaPedida !== "icloud") return c.json({ error: "Cuenta: gmail o icloud", campo: "cuenta" }, 400);
   const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
+  // Los de iCloud tienen id "ic-…" (icloud.ts); los de Gmail, no.
+  const deCuenta = cuentaPedida === "icloud" ? "mensaje LIKE 'ic-%'" : "mensaje NOT LIKE 'ic-%'";
   const { results } = await c.env.DB.prepare(
     `SELECT mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, opinion FROM correo_importancia
-     WHERE recibido >= ? AND (importante = 1 OR opinion = 'si') ORDER BY recibido DESC LIMIT 100`,
+     WHERE recibido >= ? AND (importante = 1 OR opinion = 'si') AND ${deCuenta} ORDER BY recibido DESC LIMIT 100`,
   ).bind(desde).all<FilaImportancia>();
   return c.json({
     activo: claudeListo(c.env),
@@ -317,4 +322,56 @@ correo.patch("/correo/importantes/:id", exigirSesion, async (c) => {
     .run();
   if (!r.meta.changes) return c.json({ error: "Ese correo no está clasificado" }, 404);
   return c.json({ ok: true, opinion });
+});
+
+// --- iCloud (13-dic-2026): el Recibidos de iCloud por IMAP (icloud.ts). Solo lectura más leído / no leído.
+
+/** Errores de iCloud como respuesta: 409 sin credenciales (o ya no valen), 404 si ya no existe, 502 si iCloud falla. */
+function errorIcloud(c: { json: (d: unknown, s: 409 | 404 | 502) => Response }, e: unknown, que: string): Response {
+  if (e instanceof icloud.SinIcloud) return c.json({ error: "iCloud no está conectado", campo: "icloud" }, 409);
+  if (e instanceof icloud.NoExisteIcloud) return c.json({ error: "Ese correo ya no está en iCloud" }, 404);
+  if (e instanceof icloud.ErrorIcloud) {
+    console.error(que, e.message);
+    return c.json({ error: "iCloud no respondió" }, 502);
+  }
+  throw e;
+}
+
+correo.get("/correo/icloud/estado", exigirSesion, (c) =>
+  c.json({ configurado: icloud.icloudConfigurado(c.env), correo: icloud.icloudConfigurado(c.env) ? icloud.correoIcloud(c.env) : null }));
+
+correo.get("/correo/icloud/mensajes", exigirSesion, async (c) => {
+  const dias = Number(c.req.query("dias") ?? 7);
+  if (dias !== 7 && dias !== 30) return c.json({ error: "Días: 7 o 30", campo: "dias" }, 400);
+  const pagina = c.req.query("pagina") ?? null;
+  if (pagina !== null && !/^\d{1,10}$/.test(pagina)) return c.json({ error: "Página no válida", campo: "pagina" }, 400);
+  try {
+    return c.json(await icloud.listar(c.env, { dias, noLeidos: c.req.query("no_leidos") === "1", pagina }));
+  } catch (e) {
+    return errorIcloud(c, e, "icloud listar");
+  }
+});
+
+correo.get("/correo/icloud/mensajes/:id", exigirSesion, async (c) => {
+  const id = c.req.param("id");
+  if (!icloud.esIdIcloud(id)) return c.json({ error: "Correo no válido", campo: "id" }, 400);
+  try {
+    const detalle = await icloud.leer(c.env, id);
+    return c.json({ ...detalle, importancia: await importanciaDe(c.env, id), ver: `/correo/ver/${id}?f=${encodeURIComponent(await firmaVer(c.env, id))}` });
+  } catch (e) {
+    return errorIcloud(c, e, "icloud leer");
+  }
+});
+
+correo.patch("/correo/icloud/mensajes/:id", exigirSesion, async (c) => {
+  const id = c.req.param("id");
+  if (!icloud.esIdIcloud(id)) return c.json({ error: "Correo no válido", campo: "id" }, 400);
+  const b = (await c.req.json().catch(() => null)) as { leido?: unknown } | null;
+  if (typeof b?.leido !== "boolean") return c.json({ error: "leido: sí o no", campo: "leido" }, 400);
+  try {
+    await icloud.marcarLeido(c.env, id, b.leido);
+    return c.json({ ok: true });
+  } catch (e) {
+    return errorIcloud(c, e, "icloud marcar");
+  }
 });

@@ -14,7 +14,7 @@ import { obtener } from "./sesion.js";
 import { textoFecha, textoFechaHora, textoErrorCarga, controlPintado } from "./logica.js";
 import {
   SECCIONES_CORREO, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo,
-  seccionConLote, trozos, textoConfirmarLote, textoLote, opinionNueva,
+  seccionConLote, trozos, textoConfirmarLote, textoLote, opinionNueva, accionDeslizar, textoDeslizar,
 } from "./correo-logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { botonCargarMas, mensajePanel } from "./lista.js";
@@ -105,6 +105,55 @@ function filaCorreo(m, { seccion, ahora, eligiendo = false, elegido = false, alT
   // Al seleccionar, tocar la fila la marca o desmarca (no abre el correo).
   if (eligiendo) return h("button", { class: `${clase} eligiendo`, type: "button", "aria-pressed": String(elegido), "data-id": m.id, onclick: alTocar }, partes);
   return h("a", { class: clase, href: rutaCorreo(m.id), "data-id": m.id }, partes);
+}
+
+/**
+ * Deslizar la fila a la derecha (dedo o mouse): pasado el umbral, `alSoltar(accion)` marca leído o no leído. El
+ * desplazamiento vertical sigue siendo del navegador (touch-action: pan-y); un deslizado no abre el correo.
+ */
+function hacerDeslizable(fila, m, alSoltar) {
+  let inicio = null; // { x, y, id }
+  let dx = 0;
+  let movida = false;
+  const mover = (x) => {
+    dx = Math.max(0, x);
+    fila.style.setProperty("transform", dx ? `translateX(${dx}px)` : "");
+    fila.classList.toggle("deslizando", dx > 0);
+    fila.classList.toggle("listo", accionDeslizar(dx, m.no_leido) !== null);
+  };
+  fila.dataset.accion = textoDeslizar(m.no_leido);
+  fila.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    inicio = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    dx = 0;
+    movida = false;
+  });
+  fila.addEventListener("pointermove", (e) => {
+    if (!inicio || e.pointerId !== inicio.id) return;
+    const x = e.clientX - inicio.x;
+    if (!movida) {
+      if (Math.abs(e.clientY - inicio.y) > 10 && Math.abs(e.clientY - inicio.y) > Math.abs(x)) { inicio = null; return; }
+      if (x < 10) return;
+      movida = true;
+      fila.setPointerCapture?.(e.pointerId);
+    }
+    mover(x);
+  });
+  const soltar = () => {
+    if (!inicio) return;
+    inicio = null;
+    const accion = movida ? accionDeslizar(dx, m.no_leido) : null;
+    fila.classList.add("regresando");
+    mover(0);
+    setTimeout(() => fila.classList.remove("regresando"), 200);
+    if (accion) alSoltar(accion);
+  };
+  fila.addEventListener("pointerup", soltar);
+  fila.addEventListener("pointercancel", () => { movida = false; soltar(); });
+  // Un deslizado no es un toque: no abre el correo.
+  fila.addEventListener("click", (e) => { if (movida) { e.preventDefault(); movida = false; } });
+  fila.classList.add("deslizable");
+  return fila;
 }
 
 /** Aviso abajo con un botón (Deshacer). Se quita solo a los 8 s o al tocar el botón. */
@@ -279,6 +328,27 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     });
   }
 
+  // Deslizar: marca leído (o no leído) la conversación en Gmail. Se ve al momento; si Gmail falla, regresa como estaba.
+  async function marcarDeslizado(m, accion) {
+    const leido = accion === "leido";
+    const antes = m.no_leido;
+    const delHilo = mensajes.filter((x) => x.hilo === m.hilo);
+    for (const x of delHilo) x.no_leido = !leido;
+    repintarLista();
+    try {
+      await pedir(`/correo/hilos/${encodeURIComponent(m.hilo)}`, { metodo: "PATCH", cuerpo: { leido } });
+      aviso(leido ? "Marcado como leído" : "Marcado como no leído");
+    } catch (err) {
+      for (const x of delHilo) x.no_leido = antes;
+      repintarLista();
+      if (err instanceof ErrorApi && err.estado === 409) {
+        estado = { ...estado, conectado: false, correo: null };
+        return repintarLista();
+      }
+      aviso(err instanceof SinConexion ? "Sin conexión: no se cambió nada" : err instanceof ErrorApi && err.estado === 404 ? "Ese correo ya no existe en Gmail" : "Gmail no respondió: no se cambió nada");
+    }
+  }
+
   function barraLote() {
     if (soloLectura || !seccionConLote(filtros.seccion)) return null;
     if (!eligiendo) {
@@ -322,18 +392,21 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     if (filtros.seccion === "importantes") partes.push(h("p", { class: "nota" }, "Claude revisa el correo nuevo cada 10 minutos."));
     partes.push(...[barraLote()].flat().filter(Boolean));
     const conLote = eligiendo && seccionConLote(filtros.seccion);
-    partes.push(h("div", { class: "lista lista-correo" }, mensajes.map((m) => filaCorreo(m, {
-      seccion: filtros.seccion,
-      ahora,
-      eligiendo: conLote,
-      elegido: elegidos.has(m.hilo),
-      alTocar: () => {
-        if (ocupadoLote) return;
-        if (elegidos.has(m.hilo)) elegidos.delete(m.hilo); else elegidos.add(m.hilo);
-        confirmandoLote = null;
-        repintarLista();
-      },
-    }))));
+    partes.push(h("div", { class: "lista lista-correo" }, mensajes.map((m) => {
+      const fila = filaCorreo(m, {
+        seccion: filtros.seccion,
+        ahora,
+        eligiendo: conLote,
+        elegido: elegidos.has(m.hilo),
+        alTocar: () => {
+          if (ocupadoLote) return;
+          if (elegidos.has(m.hilo)) elegidos.delete(m.hilo); else elegidos.add(m.hilo);
+          confirmandoLote = null;
+          repintarLista();
+        },
+      });
+      return conLote || soloLectura ? fila : hacerDeslizable(fila, m, (accion) => marcarDeslizado(m, accion));
+    })));
     if (siguiente) partes.push(botonCargarMas({ cargando: cargandoMas, alPulsar: () => cargar({ mas: true }) }));
     return partes;
   }

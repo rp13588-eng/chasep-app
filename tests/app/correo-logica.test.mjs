@@ -89,3 +89,14 @@ test("Sí era / No era: tocar el elegido lo quita", () => {
   assert.equal(opinionNueva("si", "no"), "no");
   assert.equal(opinionNueva("no", "no"), null);
 });
+
+test("accionDeslizar: pasado el umbral a la derecha marca leído, o no leído si ya lo estaba", async () => {
+  const { accionDeslizar, textoDeslizar, UMBRAL_DESLIZAR } = await import("../../app/js/correo-logica.js");
+  assert.equal(accionDeslizar(UMBRAL_DESLIZAR - 1, true), null);
+  assert.equal(accionDeslizar(UMBRAL_DESLIZAR, true), "leido");
+  assert.equal(accionDeslizar(200, false), "no_leido");
+  assert.equal(accionDeslizar(200, undefined), "leido", "Importantes no sabe si se leyó: marca leído");
+  assert.equal(accionDeslizar(-200, true), null);
+  assert.equal(textoDeslizar(true), "Leído");
+  assert.equal(textoDeslizar(false), "No leído");
+});
