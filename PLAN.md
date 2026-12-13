@@ -499,7 +499,12 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
 - [x] Prueba con Haiku real el 13-dic (llave de pruebas del Llavero, servicio `chasep-reportes`, cuenta `anthropic`): 5 reportes reales, cifras revisadas contra los cortes. HyCite sin probar (no había reporte local).
 - [x] Publicado el 13-dic, 00:00, con su OK ("Sí, publica explicación"): prueba-e2e pasó, migración 0013 remota, Worker `dc9a18d3-5666-407b-aec6-6de30c67b102`, app `6b36042`. Regreso: `scripts/regresar.sh --worker 6bb94e7f-f4b9-4fff-b334-f87d8befc1b7 --cron "*/10 * * * *" --app 7fb9750` (D1 no; la tabla nueva no estorba).
 - [ ] Ver la primera explicación real: el corte Budget D13 (domingo 13-dic, ~17:00).
-- [ ] La primera línea como subtítulo en el inicio, cuando se publique el inicio tipo Apple.
+- [x] La primera línea va bajo el KPI de cada tema en el inicio (`explicacion_breve` en `GET /cards`).
+
+**Inicio tipo Apple (encargo del 12-dic-2026; maqueta aprobada: "Me gusta, síguele", "Sí, pásalo a la app").** Maqueta: `docs/diseno/inicio-apple.html`. Publicado el 13-dic-2026.
+- [x] `#/inicio` es la entrada: saludo, tres números de hoy (por reenviar, correos importantes de hoy, portal) y una tarjeta por tema (Ventas, Correo, Equipo, Finanzas) con su KPI y la primera línea de "Qué cambió". Historial sale de la barra; se abre con "Buscar" o desde el pie del inicio.
+- [x] Publicado el 13-dic, 00:05, con su OK ("Publica el inicio Apple"): prueba-e2e pasó, Worker `e912cb3e-8de2-40ba-8c92-38577d41f31b`, app `a57de4a`. Regreso: `scripts/regresar.sh --worker dc9a18d3-5666-407b-aec6-6de30c67b102 --cron "*/10 * * * *" --app 6b36042`.
+- [ ] Que Alejandro lo vea en su iPhone (la app se actualiza sola al volver a abrirla; si no, cerrarla y abrirla de nuevo).
 
 ## Terminado cuando
 
