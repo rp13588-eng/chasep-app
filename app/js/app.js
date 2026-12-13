@@ -7,6 +7,7 @@ import { vistaBloqueo } from "./bloqueo.js";
 import { vistaAlta } from "./alta.js";
 import { vistaBandeja } from "./bandeja.js";
 import { vistaInicio } from "./inicio.js";
+import { vistaResumen } from "./resumen.js";
 import { vistaDetalle } from "./detalle.js";
 import { vistaReporte } from "./reporte.js";
 import { rutaReporte } from "./lista.js";
@@ -27,6 +28,7 @@ const PESTANAS = [
 
 const TITULOS = {
   inicio: "Inicio",
+  resumen: "Resumen",
   bandeja: "Bandeja",
   tarjeta: "Tarjeta",
   reporte: "Reporte",
@@ -55,7 +57,7 @@ function fijarSoloLectura(valor) {
 
 function dibujarBarra(ruta) {
   barra.replaceChildren(...PESTANAS.map((p) =>
-    h("a", { href: `#/${p.ruta}`, "aria-current": p.ruta === (ENLISTA.has(ruta.nombre) ? "bandeja" : ruta.nombre) ? "page" : null },
+    h("a", { href: `#/${p.ruta}`, "aria-current": p.ruta === (ENLISTA.has(ruta.nombre) ? "bandeja" : ruta.nombre === "resumen" ? "inicio" : ruta.nombre) ? "page" : null },
       icono(p.trazos), p.etiqueta)));
 }
 
@@ -76,6 +78,7 @@ function crearVista(ruta) {
   if (ruta.nombre === "alta") return vistaAlta({ alEntrar: entrar });
   if (ruta.nombre === "correo") return vistaCorreo({ soloLectura, id: ruta.id });
   if (ruta.nombre === "inicio") return vistaInicio();
+  if (ruta.nombre === "resumen") return vistaResumen();
   if (ruta.nombre === "historial") return vistaHistorial();
   if (ruta.nombre === "estado") return vistaEstado({ soloLectura });
   return vistaAjustes({ soloLectura });

@@ -854,7 +854,18 @@ export function panelCorreo({ soloLectura = false } = {}) {
             h("button", { class: "boton boton-claro", type: "button", onclick: () => { preguntando = false; pintar(); } }, "Cancelar"))));
     }
     return h("div", { class: "correo-cuenta-fila" }, texto,
-      h("button", { class: "boton boton-claro boton-chico", type: "button", disabled: soloLectura, onclick: () => { preguntando = true; pintar(); } }, "Desconectar Gmail"));
+      h("button", { class: "boton boton-claro boton-chico", type: "button", disabled: soloLectura, onclick: () => { preguntando = true; pintar(); } }, "Desconectar Gmail"),
+      estado.agenda ? h("p", { class: "ayuda-pie" }, "Agenda: conectada (sale en el resumen de las 6:00).") : filaAgenda());
+  }
+
+  /** Resumen de las 6:00: la conexión de antes no trae el permiso de la agenda; se vuelve a conectar una vez. */
+  function filaAgenda() {
+    const nota = h("p", { class: "ayuda-pie" },
+      "Para ver tu agenda en el resumen de las 6:00: primero activa Google Calendar en Google Cloud (te mandé la guía), luego toca «Conectar de nuevo» y acepta que la app vea tu calendario.");
+    if (soloLectura) return nota;
+    const enlace = h("a", { class: "boton boton-claro boton-chico boton-enlace", target: "_blank", rel: "noopener" }, "Conectar de nuevo");
+    prepararConexion(enlace, nota);
+    return h("div", { class: "correo-agenda" }, nota, enlace);
   }
 
   function pintar() {

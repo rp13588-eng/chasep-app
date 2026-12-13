@@ -34,6 +34,10 @@ export function vistaInicio() {
       h("div", {}, titulo, fecha),
       h("div", { class: "inicio-emblema", "aria-hidden": "true" }, h("img", { src: "icons/emblema.png", alt: "", width: 24, height: 26 }))),
     hoy,
+    h("a", { class: "inicio-resumen", href: "#/resumen" },
+      h("span", { class: "inicio-resumen-sol", "aria-hidden": "true" }, "☀"),
+      h("span", { class: "inicio-fila-textos" }, h("b", {}, "Resumen de las 6:00"), h("small", {}, "Ventas, correo, agenda y lo urgente")),
+      h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›")),
     temas,
     h("p", { class: "inicio-pie" }, h("a", { href: "#/historial" }, "Historial y búsqueda")));
 

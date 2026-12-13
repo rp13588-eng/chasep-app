@@ -519,6 +519,15 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
 - [x] Responder = leído en Gmail (OK: "Sí, publícalo"), publicado el 13-dic 09:50: al enviar la respuesta desde la app, la conversación queda sin UNREAD. Worker `89fb94cb-3794-4264-bce4-573c7ea62938`, app `bbb7819`. Regreso: `scripts/regresar.sh --worker 09a59045-c0f3-4ba3-b2d8-c83d3713b3b5 --cron "*/10 * * * *" --app 327cd43`.
 - [x] iCloud: respondido (\Answered) = leído, y el cron le pone \Seen (OK: "Publica los dos"), publicado el 13-dic 09:50, solo el Worker: `7f1bd935-d5c9-4dd1-b834-6de1c1cd0aaf` (app sigue en `bbb7819`). Regreso: `scripts/regresar.sh --worker 89fb94cb-3794-4264-bce4-573c7ea62938 --cron "*/10 * * * *" --app bbb7819`.
 
+**Resumen de las 6:00 (13-dic-2026; OK: "Sí, sin adeudos"; rama `resumen-6am`, sin publicar).** Diseño: `docs/superpowers/specs/2026-12-13-resumen-6am-design.md`.
+- [x] Worker: `resumen.ts` (Ventas con Claude Haiku: Budget, el mes, HyCite y el subterritorio más atrás, solo con cifras de los reportes; si falla, los KPI), Correo importante desde el resumen anterior, Agenda (`agenda.ts`, Calendar solo lectura) y Urgente (faltas de 24 h, por reenviar, portal, quincena y cierre de mes). Migración `0014_resumen.sql`; `GET /resumen`. Si armarlo truena, sale el resumen de conteos de antes.
+- [x] App: `#/resumen` (lo abre el aviso), acceso desde el inicio y "Conectar de nuevo" en Ajustes › Correo cuando falta el permiso de la agenda.
+- [x] Pruebas: Worker 363, app 322; vista previa local con datos de ejemplo.
+- [ ] Alejandro: activar Calendar en Google Cloud (`docs/correo/agenda.md`, parte 1).
+- [ ] Publicar (con su OK; migración 0014 antes que el Worker) y luego Alejandro: "Conectar de nuevo" (parte 2).
+- [ ] Ver el primer resumen real a las 6:00 y su costo en Claude.
+- [ ] Después: pendientes de juntas (Plaud, idea 5). Adeudos: fuera por ahora.
+
 ## Terminado cuando
 
 Del encargo:
