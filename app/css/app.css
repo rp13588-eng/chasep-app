@@ -688,6 +688,7 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 .inicio-kpi { margin: 0 0 6px; }
 .inicio-kpi-principal { margin: 0; font-family: var(--fuente-titulo); font-weight: 600; font-size: 19px; line-height: 1.25; color: var(--navy); overflow-wrap: anywhere; }
 .inicio-kpi-resto { margin: 4px 0 0; font-size: 13px; color: var(--plata); overflow-wrap: anywhere; }
+.inicio-kpi-explicacion { margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--azul); font-size: 14px; line-height: 1.4; color: var(--navy); overflow-wrap: anywhere; }
 .inicio-barra { height: 6px; border-radius: 3px; background: var(--linea); margin: 10px 0 4px; overflow: hidden; }
 .inicio-barra i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--azul-claro), var(--azul)); }
 .inicio-filas { display: flex; flex-direction: column; }

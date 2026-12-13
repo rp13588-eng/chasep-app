@@ -99,7 +99,8 @@ export function vistaInicio() {
     return h("div", { class: "inicio-kpi" },
       h("p", { class: "inicio-kpi-principal" }, k.principal),
       barra ? h("div", { class: "inicio-barra", "aria-hidden": "true" }, barra) : null,
-      k.resto ? h("p", { class: "inicio-kpi-resto" }, k.resto) : null);
+      k.resto ? h("p", { class: "inicio-kpi-resto" }, k.resto) : null,
+      k.explicacion ? h("p", { class: "inicio-kpi-explicacion" }, k.explicacion) : null);
   }
 
   function filaReporte(f, ahora) {

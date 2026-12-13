@@ -36,6 +36,7 @@ type FilaResumen = {
   destinos: string;
   nombres: string;
   pie_aviso: string | null;
+  explicacion_breve: string | null;
 };
 
 type FilaDetalle = FilaResumen & {
@@ -60,7 +61,9 @@ const SUBCONSULTAS = `
      FROM card_destinos d WHERE d.card_id = c.id) AS destinos,
   (SELECT json_group_array(a.nombre ORDER BY a.orden)
      FROM card_archivos a WHERE a.card_id = c.id) AS nombres,
-  CASE WHEN c.estado = 'aviso' AND c.kpi IS NULL THEN c.pie END AS pie_aviso`;
+  CASE WHEN c.estado = 'aviso' AND c.kpi IS NULL THEN c.pie END AS pie_aviso,
+  (SELECT json_extract(e.lineas, '$[0]') FROM card_explicacion e
+    WHERE e.card_id = c.id AND e.version = c.version_archivos AND e.lineas IS NOT NULL AND e.opinion IS NULL) AS explicacion_breve`;
 
 /** Extensión en mayúsculas; sin extensión cuenta como `OTROS`. */
 function extension(nombre: string): string {
@@ -94,6 +97,7 @@ function resumen(f: FilaResumen, origen: string, ahora: number): ResumenCard {
     destinos: JSON.parse(f.destinos) as Destino[],
     miniatura: f.miniatura_token ? `${origen}/f/${f.miniatura_token}` : null,
     archivos: { total: nombres.length, por_tipo },
+    explicacion_breve: f.explicacion_breve ?? null,
   };
 }
 

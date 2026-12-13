@@ -74,6 +74,11 @@ describe("cron", () => {
     expect(d.explicacion.lineas).toHaveLength(2);
     expect(d.explicacion.opinion).toBeNull();
 
+    // La primera línea viaja en la lista (el inicio la muestra bajo el KPI).
+    const lista = (await (await pedir("/cards?vista=historial&tipo=budget")).json()) as { cards: { id: string; explicacion_breve: string | null }[] };
+    expect(lista.cards.find((c) => c.id === "budget-X-2026-12-09")?.explicacion_breve).toBe("El reporte dice: CHASEP DIRECTO: $74,028 (24.0%).");
+    expect(lista.cards.find((c) => c.id === "budget-D-2026-12-06")?.explicacion_breve).toBeNull();
+
     // Una segunda vuelta no repite.
     expect(await revisarExplicaciones(E, AHORA)).toEqual([]);
   });
@@ -137,7 +142,9 @@ describe("PATCH /cards/:id/explicacion", () => {
     await reporte("bc-1", "bootcamp_corte", "2026-12-09T10:00:00-06:00", "Registrados 28", [{ nombre: "b.png", mime: "image/png", datos: "p" }]);
     await revisarExplicaciones(E, AHORA);
     const si = await pedir("/cards/bc-1/explicacion", { method: "PATCH", body: JSON.stringify({ opinion: "no" }) });
-    expect(((await si.json()) as { explicacion: { opinion: string } }).explicacion.opinion).toBe("no");
+    const marcada = (await si.json()) as { explicacion: { opinion: string }; explicacion_breve: string | null };
+    expect(marcada.explicacion.opinion).toBe("no");
+    expect(marcada.explicacion_breve).toBeNull(); // la marcada no sale en el inicio
     const no = await pedir("/cards/bc-1/explicacion", { method: "PATCH", body: JSON.stringify({ opinion: null }) });
     expect(((await no.json()) as { explicacion: { opinion: string | null } }).explicacion.opinion).toBeNull();
     expect((await pedir("/cards/bc-1/explicacion", { method: "PATCH", body: JSON.stringify({ opinion: "si" }) })).status).toBe(400);

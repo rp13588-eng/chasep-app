@@ -49,6 +49,8 @@ export type ResumenCard = {
   destinos: Destino[];
   miniatura: string | null; // URL absoluta /f/<token>
   archivos: { total: number; por_tipo: Record<string, number> }; // {"PNG":7,"PDF":2}
+  /** Primera línea de la explicación de Claude (sin las marcadas "No es correcto"); null si no hay. */
+  explicacion_breve: string | null;
 };
 
 /** Tarjeta por reenviar que cambió después de reenviarse; `GET /cards` trae hasta 10 (primera página). */

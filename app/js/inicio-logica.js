@@ -59,7 +59,9 @@ export function kpiDeTema(temaId, cards) {
   // "… (24.0%)" al final de lo principal: se dibuja como barra (el avance del budget).
   const m = /\((\d+(?:\.\d+)?)%\)\s*$/.exec(partes.principal);
   const avance = m ? Math.max(0, Math.min(100, Number(m[1]))) : null;
-  return { ...partes, avance, tipo: c.tipo, fecha: c.fecha };
+  // La primera línea de "Qué cambió" (Claude), si ya la hay para ese reporte.
+  const explicacion = String(c.explicacion_breve ?? "").trim() || null;
+  return { ...partes, avance, tipo: c.tipo, fecha: c.fecha, explicacion };
 }
 
 const fmtHora = new Intl.DateTimeFormat("es-MX", { timeZone: ZONA, hour: "numeric", hourCycle: "h23" });

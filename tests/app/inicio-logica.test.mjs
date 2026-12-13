@@ -47,7 +47,7 @@ test("temasInicio: filas por tipo con su grupo, primero lo por reenviar; Otros s
 test("kpiDeTema: el más reciente de sus tipos, con barra si trae (NN%)", () => {
   const cards = [
     { tipo: "budget", fecha: "2026-12-06T23:00:00Z", kpi: "CHASEP DIRECTO: $1 de $2 (14.1%) · ritmo 73%" },
-    { tipo: "budget", fecha: "2026-12-10T23:00:00Z", kpi: "CHASEP DIRECTO: $74,028 de $309,068 (24.0%) · ritmo 83%" },
+    { tipo: "budget", fecha: "2026-12-10T23:00:00Z", kpi: "CHASEP DIRECTO: $74,028 de $309,068 (24.0%) · ritmo 83%", explicacion_breve: "Damaro subió $7,954." },
     { tipo: "compras", fecha: "2026-12-08T12:00:00Z", kpi: "Compras ene-dic 2026: $3,647,519 USD · -4.2% vs año anterior" },
     { tipo: "chasep_interno", fecha: "2026-12-01T12:00:00Z", kpi: "Compras mes -8.8% · año -4.2% vs 2025" },
   ];
@@ -55,7 +55,9 @@ test("kpiDeTema: el más reciente de sus tipos, con barra si trae (NN%)", () => 
   assert.equal(v.principal, "CHASEP DIRECTO: $74,028 de $309,068 (24.0%)");
   assert.equal(v.resto, "ritmo 83%");
   assert.equal(v.avance, 24);
+  assert.equal(v.explicacion, "Damaro subió $7,954.");
   const f = kpiDeTema("finanzas", cards);
+  assert.equal(f.explicacion, null);
   assert.equal(f.tipo, "compras");
   assert.equal(f.avance, null);
   assert.equal(kpiDeTema("equipo", cards), null);
