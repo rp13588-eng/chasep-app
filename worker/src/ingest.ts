@@ -299,6 +299,13 @@ ingest.post("/ingest", async (c) => {
   const e = normalizar(cuerpo as EntradaIngest);
   const db = c.env.DB;
 
+  // Pendientes de WhatsApp: solo filas, sin tarjeta, aviso ni llegada.
+  // Import dinámico: pendientes.ts importa auth.ts, que importa este archivo (exigirIngest); uno estático hace un ciclo.
+  if (e.tipo === "pendientes") {
+    const { guardarDeWhatsapp } = await import("./pendientes");
+    return c.json({ ok: true, pendientes: await guardarDeWhatsapp(c.env, e.id, e.pie ?? "", Date.now()) });
+  }
+
   // Lecturas (3 llamadas a D1 en paralelo); no se llama a R2.
   const shas = [...new Set([...e.archivos.map((a) => a.sha256), ...(e.miniatura ? [e.miniatura] : [])])];
   const [faltan, config, previa] = await Promise.all([faltantes(db, shas), leerConfig(db), leerPrevia(db, e.id)]);

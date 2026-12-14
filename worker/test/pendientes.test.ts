@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { diaCdmx } from "../src/agenda";
 import { app } from "../src/index";
-import { venceDe } from "../src/pendientes";
-import { sesionDePrueba } from "./ayudas";
+import { lineasDePendientes, venceDe } from "../src/pendientes";
+import { ingestar, sesionDePrueba } from "./ayudas";
 
 let auth: Record<string, string>;
 const json = (extra: Record<string, string> = {}) => ({ ...auth, "Content-Type": "application/json", ...extra });
@@ -74,5 +74,59 @@ describe("pendientes a mano", () => {
     const l = await lista();
     expect(l.abiertos.map((p) => p.texto)).toEqual(["vencido", "hoy", "lejano", "sin fecha nuevo", "sin fecha"]);
     expect(l.abiertos.map((p) => p.vence)).toEqual(["vencido", "hoy", null, null, null]);
+  });
+});
+
+const META_WA = {
+  id: "pendientes-2026-12-13-2130",
+  tipo: "pendientes",
+  titulo: "Pendientes de WhatsApp",
+  fecha: "2026-12-13T21:30:00-06:00",
+  archivos: [],
+  pie: "- Mandar el manual al líder\n- Pagar la renta · vence 2026-12-15",
+};
+
+describe("pendientes de WhatsApp", () => {
+  it("de whatsapp a la lista", async () => {
+    const r = await ingestar(META_WA as any);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, pendientes: 2 });
+    const l = await lista();
+    expect(l.abiertos).toHaveLength(2);
+    expect(l.abiertos.every((p) => p.origen === "whatsapp")).toBe(true);
+    expect(l.abiertos.find((p) => p.texto === "Pagar la renta")?.fecha_limite).toBe("2026-12-15");
+    const n = await env.DB.prepare("SELECT count(*) AS n FROM cards WHERE id = ?").bind(META_WA.id).first<{ n: number }>();
+    expect(n!.n).toBe(0);
+  });
+
+  it("reenviar el mismo meta respeta lo hecho y lo borrado", async () => {
+    await ingestar(META_WA as any);
+    const [a, b] = (await lista()).abiertos;
+    await pedir(`/pendientes/${a.id}`, { method: "PATCH", headers: json(), body: JSON.stringify({ hecho: true }) });
+    await pedir(`/pendientes/${b.id}`, { method: "DELETE", headers: auth });
+    await ingestar({ ...META_WA, pie: `${META_WA.pie}\n- Revisar el inventario` } as any);
+    expect((await lista()).abiertos.map((p) => p.texto)).toEqual(["Revisar el inventario"]);
+    // uno que se quitó del pie y seguía abierto desaparece
+    await ingestar({ ...META_WA, pie: "- Otro distinto" } as any);
+    expect((await lista()).abiertos.map((p) => p.texto)).toEqual(["Otro distinto"]);
+  });
+
+  it("lineas raras del pie", async () => {
+    expect(lineasDePendientes("Hola\n-  \n• Uno\n- Dos · vence 2026-13-40\n- Uno")).toEqual([
+      { texto: "Uno", fecha_limite: null },
+      { texto: "Dos · vence 2026-13-40", fecha_limite: null },
+    ]);
+    const r = await ingestar({ ...META_WA, pie: "Nada válido aquí" } as any);
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as any).pendientes).toBe(0);
+    const v = await ingestar({ ...META_WA, pie: undefined } as any);
+    expect(v.status).toBe(200);
+  });
+
+  it("editar a un texto que ya existe da 409", async () => {
+    await ingestar({ ...META_WA, pie: "- Uno\n- Dos" } as any);
+    const [a, b] = (await lista()).abiertos;
+    const r = await pedir(`/pendientes/${a.id}`, { method: "PATCH", headers: json(), body: JSON.stringify({ texto: b.texto }) });
+    expect(r.status).toBe(409);
   });
 });
