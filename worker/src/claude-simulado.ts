@@ -95,5 +95,6 @@ export async function fetchClaudeSimulado(entrada: RequestInfo | URL, init?: Req
   }
   const correo = /<correo>([\s\S]*)<\/correo>/.exec(texto)?.[1] ?? "";
   const importante = IMPORTANTE.test(correo);
-  return mensajeClaude(JSON.stringify({ importante, razon: importante ? "Habla de dinero o de un pedido que te toca revisar" : "Aviso informativo" }));
+  // Pendientes: el simulado nunca dice que un correo pide algo; las pruebas que lo necesitan fuerzan la respuesta.
+  return mensajeClaude(JSON.stringify({ importante, razon: importante ? "Habla de dinero o de un pedido que te toca revisar" : "Aviso informativo", pide: false, que_pide: "" }));
 }

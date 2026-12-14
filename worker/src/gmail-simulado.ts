@@ -22,11 +22,21 @@ const ORIGINALES: Ficticio[] = [
 // Estado que cambian "leído", "pendiente", "archivar" y "papelera" (por isolate). Las pruebas lo reinician.
 let FICTICIOS: Ficticio[] = ORIGINALES.map((f) => ({ ...f, recibidos: true }));
 // Lo que "envió" responder: el raw que llegó a messages/send, para que las pruebas lo revisen. Nada sale de aquí.
-let ENVIADOS: { raw: string; threadId: string }[] = [];
+// `ms`: cuándo; sale en su conversación como un mensaje con la etiqueta SENT (Pendientes: "ya contestó").
+let ENVIADOS: { raw: string; threadId: string; ms: number }[] = [];
 export const enviadosSimulados = () => ENVIADOS;
 export function reiniciarSimulado(): void {
   FICTICIOS = ORIGINALES.map((f) => ({ ...f, recibidos: true }));
   ENVIADOS = [];
+}
+/** Pruebas: cambia un correo inventado (edad, estrella, categoría…). */
+export function ajustarSimulado(id: string, cambios: Partial<Omit<Ficticio, "id">>): void {
+  const f = FICTICIOS.find((x) => x.id === id);
+  if (f) Object.assign(f, cambios);
+}
+/** Pruebas: Alejandro contestó la conversación de un correo (desde el iPhone, por ejemplo) a la hora `ms`. */
+export function contestarSimulado(id: string, ms = Date.now()): void {
+  ENVIADOS.push({ raw: "", threadId: `h-${id}`, ms });
 }
 
 const b64 = (t: string) => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -93,6 +103,13 @@ function coincide(f: Ficticio, q: string): boolean {
   return true;
 }
 
+const etiquetas = (f: Ficticio) => [
+  ...(f.cat === "promo" ? ["CATEGORY_PROMOTIONS"] : f.cat === "avisos" ? ["CATEGORY_UPDATES"] : []),
+  ...(f.no_leido ? ["UNREAD"] : []),
+  ...(f.estrella ? ["STARRED"] : []),
+  ...(f.recibidos ? ["INBOX"] : []),
+];
+
 export async function fetchSimulado(url: string, init?: RequestInit): Promise<Response> {
   const u = new URL(url);
   if (u.hostname === "oauth2.googleapis.com" && u.pathname === "/token") {
@@ -138,7 +155,7 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
   }
   if (ruta === "/messages/send" && init?.method === "POST") {
     const { raw = "", threadId = "" } = JSON.parse(String(init.body ?? "{}")) as { raw?: string; threadId?: string };
-    ENVIADOS.push({ raw, threadId });
+    ENVIADOS.push({ raw, threadId, ms: Date.now() });
     return json({ id: `enviado-${ENVIADOS.length}`, threadId });
   }
   const papelera = /^\/threads\/h-([^/]+)\/(trash|untrash)$/.exec(ruta);
@@ -148,18 +165,21 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
     f.papelera = papelera[2] === "trash";
     return json({ id: `h-${f.id}` });
   }
+  // Una conversación (Pendientes): el correo inventado y lo que Alejandro contestó en ella.
+  const hilo = /^\/threads\/h-([^/]+)$/.exec(ruta);
+  if (hilo && (init?.method ?? "GET") === "GET") {
+    const f = FICTICIOS.find((x) => x.id === hilo[1]);
+    if (!f || f.papelera) return json({ error: "no existe" }, 404);
+    const enviados = ENVIADOS.filter((e) => e.threadId === `h-${f.id}`).map((e) => ({ labelIds: ["SENT"], internalDate: String(e.ms) }));
+    return json({ messages: [{ labelIds: etiquetas(f), internalDate: String(Date.now() - f.horas * 3_600_000) }, ...enviados] });
+  }
   const m = /^\/messages\/([^/]+)$/.exec(ruta);
   const f = m && FICTICIOS.find((x) => x.id === m[1]);
   if (!f) return json({ error: "no existe" }, 404);
   return json({
     id: f.id,
     threadId: `h-${f.id}`,
-    labelIds: [
-      ...(f.cat === "promo" ? ["CATEGORY_PROMOTIONS"] : f.cat === "avisos" ? ["CATEGORY_UPDATES"] : []),
-      ...(f.no_leido ? ["UNREAD"] : []),
-      ...(f.estrella ? ["STARRED"] : []),
-      ...(f.recibidos ? ["INBOX"] : []),
-    ],
+    labelIds: etiquetas(f),
     snippet: f.extracto,
     internalDate: String(Date.now() - f.horas * 3_600_000),
     payload: u.searchParams.get("format") === "full"

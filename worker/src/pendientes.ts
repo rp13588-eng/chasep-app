@@ -1,9 +1,12 @@
 // Pendientes del día (13-dic-2026; docs/superpowers/specs/2026-12-13-pendientes-del-dia-design.md).
-// Lista a mano de Alejandro. Después se suman los de WhatsApp (tarjeta `pendientes`) y los de correo, que no son filas:
-// se calculan al pedir la lista. Las fechas se comparan con el día de CDMX, nunca con el de UTC.
+// Lista a mano de Alejandro, los de WhatsApp (tarjeta `pendientes`) y los de correo, que no son filas: se calculan al
+// pedir la lista (pendientes-correo.ts). Las fechas se comparan con el día de CDMX, nunca con el de UTC.
 import { Hono } from "hono";
 import { diaCdmx } from "./agenda";
 import { exigirSesion } from "./auth";
+import { idValido } from "./gmail";
+import { esIdIcloud } from "./icloud";
+import { deCorreo } from "./pendientes-correo";
 import { MAX_TEXTO, fechaValida, guardarDeWhatsapp, lineasDePendientes } from "./pendientes-datos";
 
 export { MAX_TEXTO, fechaValida, guardarDeWhatsapp, lineasDePendientes };
@@ -75,9 +78,16 @@ const textoValido = (t: unknown): t is string => typeof t === "string" && t.trim
 
 export const pendientes = new Hono<Ambiente>();
 
+/** GET: los de correo van después de los vencidos y los de hoy, antes de los demás. */
 pendientes.get("/pendientes", exigirSesion, async (c) => {
   const ahora = Date.now();
-  return c.json({ abiertos: await abiertos(c.env, ahora), hechos: await hechosRecientes(c.env, ahora), correo: "ok" });
+  const [lista, correo, hechos] = await Promise.all([abiertos(c.env, ahora), deCorreo(c.env, ahora), hechosRecientes(c.env, ahora)]);
+  const urgente = (p: Pendiente) => p.vence === "vencido" || p.vence === "hoy";
+  return c.json({
+    abiertos: [...lista.filter(urgente), ...correo.lista, ...lista.filter((p) => !urgente(p))],
+    hechos,
+    correo: correo.estado,
+  });
 });
 
 pendientes.post("/pendientes", exigirSesion, async (c) => {
@@ -132,7 +142,19 @@ pendientes.patch("/pendientes/:id", exigirSesion, async (c) => {
 });
 
 pendientes.delete("/pendientes/:id", exigirSesion, async (c) => {
-  const id = Number(c.req.param("id"));
+  const param = c.req.param("id");
+  if (param.startsWith("correo:")) {
+    // "Ya no" en uno de correo: queda una fila descartada para que no vuelva a salir (el correo no se toca).
+    const mensaje = param.slice("correo:".length);
+    if (!esIdIcloud(mensaje) && !idValido(mensaje)) return c.json({ error: "No existe" }, 404);
+    const ahora = new Date().toISOString();
+    await c.env.DB
+      .prepare("INSERT INTO pendientes (texto, origen, origen_id, cuenta, creado, descartado) VALUES ('Ya no', 'correo', ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+      .bind(mensaje, esIdIcloud(mensaje) ? "icloud" : "gmail", ahora, ahora)
+      .run();
+    return c.body(null, 204);
+  }
+  const id = Number(param);
   if (!Number.isInteger(id)) return c.json({ error: "No existe" }, 404);
   // A mano se borra de verdad; los de WhatsApp quedan descartados para que reenviar el mismo meta no los reviva.
   const r = await c.env.DB.prepare("SELECT origen FROM pendientes WHERE id = ? AND descartado IS NULL").bind(id).first<{ origen: string }>();

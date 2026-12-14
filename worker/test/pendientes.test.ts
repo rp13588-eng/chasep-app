@@ -2,6 +2,8 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { diaCdmx } from "../src/agenda";
 import { app } from "../src/index";
+import { ajustarSimulado, contestarSimulado, reiniciarSimulado } from "../src/gmail-simulado";
+import { VALIDEZ_SIMULADA, marcasIcloudSimuladas, reiniciarIcloudSimulado } from "../src/icloud";
 import { lineasDePendientes, venceDe } from "../src/pendientes";
 import { ingestar, sesionDePrueba } from "./ayudas";
 
@@ -23,7 +25,6 @@ describe("pendientes a mano", () => {
     const { pendiente } = (await r.json()) as { pendiente: any };
     expect(pendiente.origen).toBe("mano");
     let l = await lista();
-    expect(l.correo).toBe("ok");
     expect(l.abiertos.map((p) => p.texto)).toEqual(["Llamar a la oficina"]);
 
     const p = await pedir(`/pendientes/${pendiente.id}`, { method: "PATCH", headers: json(), body: JSON.stringify({ hecho: true }) });
@@ -128,5 +129,110 @@ describe("pendientes de WhatsApp", () => {
     const [a, b] = (await lista()).abiertos;
     const r = await pedir(`/pendientes/${a.id}`, { method: "PATCH", headers: json(), body: JSON.stringify({ texto: b.texto }) });
     expect(r.status).toBe(409);
+  });
+});
+
+// Correos que piden algo (Task 3): Gmail e iCloud simulados (CORREO_SIMULADO también simula iCloud).
+const E = { ...env, CORREO_SIMULADO: "1" } as Cloudflare.Env;
+const pedirE = (ruta: string, init: RequestInit = {}) =>
+  Promise.resolve(app.request(`https://worker.prueba${ruta}`, { ...init, headers: { ...auth, ...(init.headers ?? {}) } }, E));
+const listaE = async () => (await (await pedirE("/pendientes")).json()) as { abiertos: any[]; hechos: any[]; correo: string };
+const deCorreoEn = (l: { abiertos: any[] }) => l.abiertos.filter((p) => p.origen === "correo");
+const IC = `ic-${VALIDEZ_SIMULADA}-102`;
+
+async function conectarGmail() {
+  const r = await pedirE("/correo/conectar", { method: "POST" });
+  const state = new URL(((await r.json()) as { url: string }).url).searchParams.get("state") as string;
+  expect((await pedirE(`/correo/oauth/callback?state=${encodeURIComponent(state)}&code=simulado`)).status).toBe(200);
+}
+
+/** Una fila de Importantes con `pide = 1`, recibida hace `horas` horas (como el correo simulado). */
+async function pide(mensaje: string, de: string, quePide: string, horas: number) {
+  await env.DB.prepare(
+    `INSERT INTO correo_importancia (mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, pide, que_pide, aviso)
+     VALUES (?1, ?2, ?3, 'x@ejemplo.com', 'Asunto', ?4, 0, 'Pide algo', 1, ?5, 0)`,
+  ).bind(mensaje, mensaje.startsWith("ic-") ? mensaje : `h-${mensaje}`, de, new Date(Date.now() - horas * 3_600_000).toISOString(), quePide).run();
+}
+
+describe("pendientes de correo", () => {
+  beforeEach(async () => {
+    await env.DB.batch([env.DB.prepare("DELETE FROM correo_cuenta"), env.DB.prepare("DELETE FROM correo_importancia")]);
+    reiniciarSimulado();
+    reiniciarIcloudSimulado(Date.now());
+  });
+
+  it("contestado o archivado sale de la lista", async () => {
+    await conectarGmail();
+    await pide("s04", "Distribuidor Norte", "Te pregunta si recogen el pedido el lunes", 30);
+    await pide("s01", "Distribuidores Hycite", "Te pide revisar el estado de cuenta", 2);
+    await pide(IC, "Banco Ejemplo", "Te pide autorizar un cargo", 30);
+    let l = await listaE();
+    expect(l.correo).toBe("ok");
+    const s04 = deCorreoEn(l).find((p) => p.id === "correo:s04");
+    expect(s04).toEqual({
+      id: "correo:s04", texto: "Te pregunta si recogen el pedido el lunes · Distribuidor Norte", fecha_limite: null,
+      origen: "correo", cuenta: "gmail", ruta: "#/correo/s04", hecho: null, vence: null,
+    });
+    expect(deCorreoEn(l).find((p) => p.id === `correo:${IC}`)).toMatchObject({ cuenta: "icloud", ruta: `#/correo/${IC}` });
+    expect(deCorreoEn(l).map((p) => p.id)).toContain("correo:s01");
+
+    // Una respuesta suya de antes del correo no cuenta; una de después, sí.
+    contestarSimulado("s04", Date.now() - 40 * 3_600_000);
+    expect(deCorreoEn(await listaE()).map((p) => p.id)).toContain("correo:s04");
+    contestarSimulado("s04");
+    l = await listaE();
+    expect(deCorreoEn(l).map((p) => p.id)).not.toContain("correo:s04");
+
+    // Archivado (fuera de Recibidos): sale.
+    expect((await pedirE("/correo/hilos/h-s01", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recibidos: false }) })).status).toBe(200);
+    expect(deCorreoEn(await listaE()).map((p) => p.id)).not.toContain("correo:s01");
+
+    // iCloud: respondido en Mail (\Answered) sale.
+    marcasIcloudSimuladas("INBOX", 102, "\\Answered");
+    l = await listaE();
+    expect(deCorreoEn(l).map((p) => p.id)).not.toContain(`correo:${IC}`);
+    expect(l.correo).toBe("ok");
+  });
+
+  it("estrella", async () => {
+    await conectarGmail();
+    ajustarSimulado("s02", { horas: 72 }); // con estrella, hace 3 días
+    ajustarSimulado("s10", { horas: 480 }); // con estrella, hace 20 días
+    const l = deCorreoEn(await listaE());
+    expect(l.find((p) => p.id === "correo:s02")?.texto).toBe("⭐ Depósitos de la semana · Oficina");
+    expect(l.map((p) => p.id)).not.toContain("correo:s10");
+    expect(l.map((p) => p.id)).not.toContain("correo:s13");
+    // Con estrella y además pide algo: una sola fila, con lo que pide.
+    await pide("s02", "Oficina", "Te pide confirmar los depósitos", 72);
+    const otra = deCorreoEn(await listaE()).filter((p) => p.id === "correo:s02");
+    expect(otra.map((p) => p.texto)).toEqual(["Te pide confirmar los depósitos · Oficina"]);
+  });
+
+  it("Ya no", async () => {
+    await conectarGmail();
+    await pide("s04", "Distribuidor Norte", "Te pregunta por el pedido", 30);
+    // s02 y s10 traen estrella (5 h y 12 días); s04 pide algo; IC, en iCloud.
+    for (const id of ["s02", "s10", "s04", IC]) {
+      expect((await pedirE(`/pendientes/correo:${id}`, { method: "DELETE" })).status).toBe(204);
+    }
+    expect((await pedirE("/pendientes/correo:s04", { method: "DELETE" })).status).toBe(204); // otra vez: igual
+    expect((await pedirE("/pendientes/correo:no%20vale", { method: "DELETE" })).status).toBe(404);
+    const l = await listaE();
+    expect(deCorreoEn(l)).toEqual([]);
+    const n = await env.DB.prepare("SELECT count(*) AS n FROM pendientes WHERE origen = 'correo' AND descartado IS NOT NULL").first<{ n: number }>();
+    expect(n!.n).toBe(4);
+  });
+
+  it("sin Gmail la lista sale igual", async () => {
+    // Sin Gmail conectado ni iCloud configurado: lo de D1 sale tal cual, después de vencidos y de hoy.
+    await crear({ texto: "sin fecha" });
+    await crear({ texto: "vencido", fecha_limite: diaCdmx(Date.now() - 2 * 86_400_000) });
+    await pide("s04", "Distribuidor Norte", "Te pregunta por el pedido", 30);
+    await pide(IC, "Banco Ejemplo", "Te pide autorizar un cargo", 31);
+    const r = await pedir("/pendientes", { headers: auth });
+    expect(r.status).toBe(200);
+    const l = (await r.json()) as { abiertos: any[]; correo: string };
+    expect(l.correo).toBe("sin_conexion");
+    expect(l.abiertos.map((p) => p.id.startsWith("correo:") ? p.id : p.texto)).toEqual(["vencido", "correo:s04", `correo:${IC}`, "sin fecha"]);
   });
 });

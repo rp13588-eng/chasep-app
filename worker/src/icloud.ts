@@ -175,6 +175,7 @@ async function mensajeDe(d: DatosFetch, buzon: string, validez: string): Promise
     extracto: "",
     no_leido: sinLeerSegun(d.flags),
     estrella: d.flags.some((f) => f.toLowerCase() === "\\flagged"),
+    aviso: false,
   };
 }
 
@@ -247,6 +248,29 @@ export async function sinLeer(env: Cloudflare.Env, ids: string[]): Promise<Set<s
       if (!deAqui.length) continue;
       const sin = new Set(uidsDeBusqueda(await c.comando(`UID SEARCH UNSEEN UNANSWERED UID ${deAqui.map((x) => x.uid).join(",")}`)));
       for (const x of deAqui) if (sin.has(x.uid)) r.add(x.id);
+    }
+    return r;
+  });
+}
+
+/** Pendientes: de unos ids, los ya respondidos (\Answered, lo pone Mail al responder). Los que ya no existen no salen. */
+export async function respondidos(env: Cloudflare.Env, ids: string[]): Promise<Set<string>> {
+  const r = new Set<string>();
+  const validos = ids.filter(esIdIcloud);
+  if (!validos.length) return r;
+  return sesion(env, async (c) => {
+    const porBuzon = new Map<string, { validez: string; uid: number; id: string }[]>();
+    for (const id of validos) {
+      const p = partesDe(id);
+      porBuzon.set(p.buzon, [...(porBuzon.get(p.buzon) ?? []), { validez: p.validez, uid: p.uid, id }]);
+    }
+    for (const [buzon, lista] of porBuzon) {
+      const validez = await abrir(c, buzon, "leer").catch((e) => { if (e instanceof RechazoImap) return null; throw e; });
+      const deAqui = lista.filter((x) => x.validez === validez);
+      if (!deAqui.length) continue;
+      const datos = datosDeFetch(await c.comando(`UID FETCH ${deAqui.map((x) => x.uid).join(",")} (UID FLAGS)`));
+      const contestados = new Set(datos.filter((d) => d.flags.some((f) => f.toLowerCase() === "\\answered")).map((d) => d.uid));
+      for (const x of deAqui) if (contestados.has(x.uid)) r.add(x.id);
     }
     return r;
   });
@@ -361,7 +385,7 @@ export async function recientes(
         if (Date.parse(fecha) < desde) continue; // SINCE compara solo el día
         const texto = (e.html ? textoDeHtml(e.html) : e.text ?? "").replace(/[ \t\r\f\v]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
         salida.push({
-          m: { id, hilo: id, de: remitente(e.from), asunto: (e.subject ?? "").trim() || "(sin asunto)", fecha, extracto: "", no_leido: sinLeerSegun(d.flags), estrella: false },
+          m: { id, hilo: id, de: remitente(e.from), asunto: (e.subject ?? "").trim() || "(sin asunto)", fecha, extracto: "", no_leido: sinLeerSegun(d.flags), estrella: false, aviso: false },
           texto: texto.slice(0, op.maxTexto ?? 1500),
         });
       }
