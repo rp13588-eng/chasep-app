@@ -571,6 +571,15 @@ Bloque Ventas en el Inicio y propuestas de diseño 3 a 8. Spec: `docs/superpower
 - [x] Después de publicar: `GET /salud` ok, `/inicio/ventas` 401 sin sesión, watcher corriendo; datos de los tres bloques en D1/R2 (budget D13 28.2 % y 32.4 %).
 - [ ] En el iPhone: barra de estado en oscuro y Deshacer al cerrar la app.
 
+### Ajustes de reportes (14-dic-2026)
+Pedido de Alejandro desde su chat principal; maquetas aprobadas el 14-dic ("Sí, las 4"). Rama `ajustes-reportes`, sin publicar.
+- [x] Budget: al abrirlo, compromiso contra archivado por subterritorio (CHASEP Directo arriba).
+- [x] Icebreakers: por subterritorio, el mes y el año contra el mismo periodo del año anterior (del `data.json` del dashboard).
+- [x] TMR y Bootcamp: secciones propias en el Inicio, debajo de Ventas.
+- [x] HyCite: solo del correo "Mexico Purchase Growth", con todo México y el ranking de territorios; CHASEP y MEJAB del portal quedan en "CHASEP · portal" (el CHASEP interno). La mezcla era de presentación: el bloque HyCite mostraba las mismas filas CHASEP, MEJAB y CHASEP Global que el del portal.
+- [ ] Publicar Worker y app con su OK, fuera de las ventanas (sin migración ni watcher).
+- [ ] Revisar en el iPhone con datos reales.
+
 ## Terminado cuando
 
 Del encargo:
