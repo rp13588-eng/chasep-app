@@ -8,7 +8,7 @@ queda en el último corte cargado a mano (13-dic-2026).
   cambies nada más.
 
 ```markdown
-- **Paso 5g · histórico también a la app:** después de pegar las filas en el Sheet del histórico, copia con osascript el `historico_filas.json` que dejó corte.py en su carpeta de salida (`--out`), tal cual, a /Users/alejandrosepulveda/Claude/Reportes/historico/budget/<C>-<AAAA-MM-DD>.json (ej. D13-2026-12-13.json; crea la carpeta si no existe). Si ya existe con ese nombre, reemplázalo. Si falla, sigue: no es motivo de aviso.
+- **Paso 5g · histórico también a la app:** después de pegar las filas en el Sheet del histórico, copia el `historico_filas.json` que dejó corte.py en su carpeta de salida (`--out`), tal cual, a /mnt/user-data/outputs y súbelo a la Mac con device_commit_files (force true), como ya se hace con estado_corte.json, para que quede en /Users/alejandrosepulveda/Claude/Reportes/historico/budget/<C>-<AAAA-MM-DD>.json (ej. D13-2026-12-13.json). corte.py corre en la nube: osascript no alcanza ese archivo. Si falla, sigue: no es motivo de aviso.
 ```
 
 ## Qué pasa después
