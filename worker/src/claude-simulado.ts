@@ -70,16 +70,21 @@ export async function fetchClaudeSimulado(entrada: RequestInfo | URL, init?: Req
     }
     return mensajeClaude(JSON.stringify({ lineas, cifras }));
   }
-  // Pregúntale a Claude: contesta con el KPI del primer reporte (o, si preguntan por la agenda, con la de hoy).
+  // Pregúntale a Claude: "reporte de X" entrega el archivo cuyo nombre trae X; la agenda contesta con la de hoy; si no, el KPI del primer reporte.
   if (cuerpo.system?.startsWith("Contestas preguntas")) {
     const pregunta = /<pregunta>\n([\s\S]*?)\n<\/pregunta>/.exec(texto)?.[1] ?? "";
+    const pide = /reporte de ([\p{L}]+)/iu.exec(pregunta)?.[1]?.toUpperCase();
+    if (pide) {
+      const a = [...texto.matchAll(/^\[(A\d+)\] Archivo: (.+) \(/gm)].find((m) => m[2].toUpperCase().includes(pide));
+      if (a) return mensajeClaude(JSON.stringify({ respuesta: `Te entrego ${a[2]}.`, fuentes: [], entregas: [a[1]], sin_datos: false }));
+    }
     if (/agenda|hoy tengo|qué tengo/i.test(pregunta)) {
       const hoy = /^\[AGENDA\] Hoy \([^)]+\): (.+)$/m.exec(texto)?.[1] ?? "sin eventos.";
-      return mensajeClaude(JSON.stringify({ respuesta: `Hoy tienes: ${hoy}`, fuentes: ["AGENDA"], sin_datos: false }));
+      return mensajeClaude(JSON.stringify({ respuesta: `Hoy tienes: ${hoy}`, fuentes: ["AGENDA"], entregas: [], sin_datos: false }));
     }
     const r = /^\[(R\d+)\] [^·]+· (.+) \(\d{4}-\d{2}-\d{2}\)\n(?:KPI: (.+))?/m.exec(texto);
-    if (!r?.[3]) return mensajeClaude(JSON.stringify({ respuesta: "No tengo ese dato en tus reportes.", fuentes: [], sin_datos: true }));
-    return mensajeClaude(JSON.stringify({ respuesta: `Según ${r[2]}: ${r[3]}.`, fuentes: [r[1]], sin_datos: false }));
+    if (!r?.[3]) return mensajeClaude(JSON.stringify({ respuesta: "No tengo ese dato en tus reportes.", fuentes: [], entregas: [], sin_datos: true }));
+    return mensajeClaude(JSON.stringify({ respuesta: `Según ${r[2]}: ${r[3]}.`, fuentes: [r[1]], entregas: [], sin_datos: false }));
   }
   const correo = /<correo>([\s\S]*)<\/correo>/.exec(texto)?.[1] ?? "";
   const importante = IMPORTANTE.test(correo);

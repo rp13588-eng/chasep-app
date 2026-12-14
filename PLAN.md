@@ -529,6 +529,12 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
 
 **Pregúntale a Claude, versión A (13-dic-2026; OK: "Probemos con la A"; publicar: "Va, las dos").** Diseño: `docs/superpowers/specs/2026-12-13-preguntale-claude-design.md`. Caja en el inicio → `POST /pregunta` (`worker/src/pregunta.ts`): Haiku contesta solo con texto de la app (última tarjeta de cada tipo, pendientes, correos importantes, agenda de hoy y mañana) y dice de dónde sacó el dato. Sin migración.
 - [x] Publicado el 13-dic, 20:10: prueba-e2e pasó, Worker `259d4c7c-df4b-490d-9f31-ba276389badc`, app `cd5a9ff`; `/salud` ok, watcher corriendo. Regreso: `scripts/regresar.sh --worker 741d5b6c-eaea-4068-b722-b8d475d1d6b7 --cron "*/10 * * * *" --app 7e149e3`.
+
+**Pregúntale a Claude, fase 2: organigrama y entregas (13-dic-2026; OK: "Va, las dos"; rama `entregas-organigrama`, sin publicar).** Diseño: `docs/superpowers/specs/2026-12-13-entregas-organigrama-design.md`.
+- [x] Worker: `GET`/`PUT /organigrama` (D1 `config.organigrama`, nunca en el repo) y `entregas` en `POST /pregunta` (archivos `[A#]` de cada reporte, máx. 4, sin inventados).
+- [x] App: Ajustes › Organigrama; bajo la respuesta, cada archivo con "Ver", "Compartir" y "Abrir el reporte". Probado en local: "Dame el reporte de Damaro" entrega `03 DAMARO D06.png`.
+- [ ] Publicar (con su OK): Worker y luego app. Después, Alejandro escribe su organigrama en Ajustes.
+- [ ] Probar con el Claude real: "dame el reporte de Damaro", por líder y por red.
 - [ ] Ver costo y calidad con preguntas reales (`wrangler tail`: línea `pregunta {usage}`).
 - [ ] Ver el primer resumen real a las 6:00 y su costo en Claude.
 - [ ] Después: pendientes de juntas (Plaud, idea 5). Adeudos: fuera por ahora.

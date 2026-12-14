@@ -768,3 +768,18 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 @keyframes pregunta-gira { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .pregunta-pensando { animation: none; } }
 .pregunta-pie { margin: 10px 0 0; font-size: 11.5px; color: var(--plata); }
+/* Fase 2: lo que Claude entrega (archivos de un reporte) y el organigrama en Ajustes. */
+.pregunta-entregas { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 8px; }
+.pregunta-entrega { padding: 10px; border: 1px solid var(--linea); border-radius: 16px; background: var(--fondo); }
+.pregunta-entrega img { display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 10px; background: var(--panel); }
+.pregunta-entrega-nombre { display: flex; flex-direction: column; gap: 2px; margin: 8px 2px; }
+.pregunta-entrega-nombre b { font-size: 14px; font-weight: 600; color: var(--navy); overflow-wrap: anywhere; }
+.pregunta-entrega-nombre small { font-size: 12px; color: var(--plata); }
+.pregunta-entrega-botones { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pregunta-entrega-botones .boton { height: 38px; padding: 0 16px; border-radius: 12px; font-size: 14px; display: inline-flex; align-items: center; text-decoration: none; }
+.pregunta-entrega-reporte { margin-left: auto; font-size: 13px; font-weight: 600; text-decoration: none; }
+.organigrama-campo { width: 100%; box-sizing: border-box; resize: vertical; padding: 10px 12px; border: 1px solid var(--linea); border-radius: 14px; background: var(--panel);
+  font: inherit; font-size: 14px; line-height: 1.4; color: var(--navy); }
+.organigrama-campo:focus { outline: 2px solid var(--azul); outline-offset: 1px; background: var(--panel); }
+.boton.boton-suave { background: var(--azul-etiqueta); color: var(--azul-etiqueta-texto); }
+.panel-organigrama .boton { width: 100%; }

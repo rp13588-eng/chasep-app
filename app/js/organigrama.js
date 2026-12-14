@@ -1,0 +1,49 @@
+// Organigrama (13-dic-2026, fase 2 de Pregúntale a Claude): en Ajustes, un cuadro donde Alejandro escribe con sus
+// palabras sus redes, subterritorios y líderes. Claude lo lee para entender "dame el reporte de Damaro". Se guarda en
+// el Worker (GET/PUT /organigrama), nunca en el repo.
+import { pedir, SinConexion } from "./api.js";
+import { h, aviso } from "./ui.js";
+
+const MAX = 4000;
+const EJEMPLO = "Por ejemplo:\nCHASEP Global = CHASEP + MEJAB. CHASEP directo = CHASEP sin MEJAB.\nCHASEP: DAMARO (líder …), …\nMEJAB: …";
+
+export function panelOrganigrama({ soloLectura = false } = {}) {
+  let guardado = "";
+  const campo = h("textarea", { class: "organigrama-campo", rows: 8, maxlength: MAX, placeholder: EJEMPLO, "aria-label": "Tu organigrama", disabled: true });
+  const nota = h("p", { class: "ayuda-pie" }, "Cargando…");
+  const boton = h("button", { class: "boton", type: "button", disabled: true, onclick: guardar }, "Guardar organigrama");
+
+  function actualizar() {
+    boton.disabled = soloLectura || campo.value.trim() === guardado.trim();
+  }
+  campo.addEventListener("input", actualizar);
+
+  async function cargar() {
+    try {
+      guardado = (await pedir("/organigrama")).texto ?? "";
+      campo.value = guardado;
+      campo.disabled = soloLectura;
+      nota.textContent = "Claude lo usa para saber de quién es cada subterritorio y entregarte su reporte. Escríbelo como se lo dirías a alguien.";
+    } catch (err) {
+      nota.textContent = err instanceof SinConexion ? "Sin conexión: no se pudo cargar el organigrama." : "No se pudo cargar el organigrama.";
+    }
+    actualizar();
+  }
+
+  async function guardar() {
+    boton.disabled = true;
+    try {
+      guardado = (await pedir("/organigrama", { metodo: "PUT", cuerpo: { texto: campo.value } })).texto ?? "";
+      campo.value = guardado;
+      aviso("Organigrama guardado");
+    } catch (err) {
+      aviso(err?.cuerpo?.error || "No se pudo guardar el organigrama");
+    }
+    actualizar();
+  }
+
+  cargar();
+  return h("section", { class: "panel panel-organigrama", "aria-label": "Organigrama" },
+    h("h2", { class: "seccion-titulo" }, "Organigrama"),
+    campo, nota, boton);
+}

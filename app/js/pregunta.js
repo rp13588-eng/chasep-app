@@ -1,7 +1,10 @@
 // Pregúntale a Claude (13-dic-2026): la caja del inicio. Alejandro escribe, Claude contesta con lo que ya hay en la
 // app (POST /pregunta) y abajo sale "De:" con los reportes o correos de donde sacó el dato. Solo lee: no cambia nada.
 // La caja se arma una vez y el inicio no la vuelve a pintar al recargarse, para no borrar lo escrito ni la respuesta.
+// Fase 2 (entregas): si pidió un reporte ("dame el de Damaro"), salen los archivos con "Ver" y "Compartir"; compartir
+// abre la hoja de iOS y Alejandro elige a quién. Nada se envía solo.
 import { pedir, SinConexion } from "./api.js";
+import { API } from "./config.js";
 import { preguntaLista, textoErrorPregunta, EJEMPLOS, MAX_PREGUNTA, LIMITE_PREGUNTA_MS } from "./pregunta-logica.js";
 import { h, cifras } from "./ui.js";
 
@@ -35,7 +38,29 @@ export function cajaPregunta() {
         f.ruta ? h("a", { href: f.ruta }, f.titulo) : f.titulo,
       ]))
       : null;
-    return [h("p", { class: `pregunta-respuesta${d.sin_datos ? " sin-datos" : ""}` }, cifras(d.respuesta)), fuentes];
+    return [h("p", { class: `pregunta-respuesta${d.sin_datos ? " sin-datos" : ""}` }, cifras(d.respuesta)), entregas(d.entregas ?? []), fuentes];
+  }
+
+  function entregas(lista) {
+    if (!lista.length) return null;
+    return h("div", { class: "pregunta-entregas" }, lista.map((e) => {
+      const url = API + e.archivo;
+      // Se baja al pintar: así "Compartir" abre la hoja al instante (iOS pide que sea justo al tocar).
+      const archivo = fetch(url).then((r) => (r.ok ? r.blob() : null)).then((b) => (b ? new File([b], e.nombre, { type: e.mime }) : null)).catch(() => null);
+      async function compartir() {
+        const f = await archivo;
+        const datos = f ? { files: [f] } : null;
+        if (datos && navigator.canShare?.(datos)) navigator.share(datos).catch(() => {});
+        else window.open(url, "_blank", "noopener");
+      }
+      return h("div", { class: "pregunta-entrega" },
+        e.mime.startsWith("image/") ? h("a", { href: url, target: "_blank", rel: "noopener" }, h("img", { src: url, alt: e.nombre, loading: "lazy" })) : null,
+        h("p", { class: "pregunta-entrega-nombre" }, h("b", {}, e.nombre), h("small", {}, e.reporte)),
+        h("div", { class: "pregunta-entrega-botones" },
+          h("a", { class: "boton boton-suave", href: url, target: "_blank", rel: "noopener" }, "Ver"),
+          h("button", { class: "boton", type: "button", onclick: compartir }, "Compartir"),
+          h("a", { class: "pregunta-entrega-reporte", href: e.ruta }, "Abrir el reporte")));
+    }));
   }
 
   async function enviar() {

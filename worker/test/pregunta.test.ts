@@ -22,6 +22,16 @@ async function conectar() {
 
 const hace = (dias: number) => new Date(Date.now() - dias * 86_400_000).toISOString();
 
+async function corteBudget(id: string, fecha: string) {
+  const archivos = [];
+  for (const [nombre, mime] of [["01 Global por subterritorio D13.png", "image/png"], ["02 ALFA D13.png", "image/png"], ["03 BETA D13.png", "image/png"], ["Corte Budget D13 (PDF completo).pdf", "application/pdf"]]) {
+    const datos = `${id}-${nombre}`;
+    archivos.push({ nombre, mime, bytes: datos.length, sha256: await subirArchivo(datos, mime) });
+  }
+  const r = await ingestar({ id, tipo: "budget", fecha, generado: fecha, kpi: "Budget D: 28.2%", archivos });
+  expect(r.status).toBeLessThan(300);
+}
+
 async function reporte(id: string, tipo: string, fecha: string, kpi: string | null) {
   const datos = `${id}-datos`;
   const sha = await subirArchivo(datos, "application/pdf");
@@ -144,7 +154,7 @@ describe("POST /pregunta", () => {
 
   it("una cifra que no está en los datos tumba la respuesta", async () => {
     await reporte("budget-D-nueva", "budget", hace(1), "Budget X: 92%");
-    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Vas en $999,999 de compras.", fuentes: ["R1"], sin_datos: false })));
+    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Vas en $999,999 de compras.", fuentes: ["R1"], entregas: [], sin_datos: false })));
     const r = await preguntar("¿Cómo van las compras?");
     expect(r.status).toBe(502);
     expect((await r.json<{ error: string }>()).error).toContain("datos seguros");
@@ -152,12 +162,13 @@ describe("POST /pregunta", () => {
 
   it("una cifra que trae la pregunta sí se puede repetir; fuentes inventadas y etiquetas se quitan", async () => {
     forzarRespuestaClaude(
-      mensajeClaude(JSON.stringify({ respuesta: "No tengo el dato de los 1,500 sartenes [R1].", fuentes: ["R9", "[ESTADO]", "ESTADO"], sin_datos: true })),
+      mensajeClaude(JSON.stringify({ respuesta: "No tengo el dato de los 1,500 sartenes [R1].", fuentes: ["R9", "[ESTADO]", "ESTADO"], entregas: ["A99"], sin_datos: true })),
     );
     const d = await (await preguntar("¿Vendimos 1,500 sartenes?")).json<{ respuesta: string; fuentes: unknown[]; sin_datos: boolean }>();
     expect(d.respuesta).toBe("No tengo el dato de los 1,500 sartenes.");
     expect(d.fuentes).toEqual([{ titulo: "Estado de los reportes", ruta: "#/estado" }]);
     expect(d.sin_datos).toBe(true);
+    expect((d as unknown as { entregas: unknown[] }).entregas).toEqual([]);
   });
 
   it("si Claude se niega o falla: 502 con un mensaje para Alejandro", async () => {
@@ -167,5 +178,50 @@ describe("POST /pregunta", () => {
     const r = await preguntar("¿Cómo va el budget?");
     expect(r.status).toBe(502);
     expect((await r.json<{ error: string }>()).error).toContain("Claude no contestó");
+  });
+});
+
+describe("organigrama y entregas", () => {
+  const ponerOrganigrama = (texto: unknown) =>
+    pedir("/organigrama", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto }) });
+
+  it("guarda y lee el organigrama (texto libre, hasta 4000 caracteres), con sesión", async () => {
+    expect(await (await pedir("/organigrama")).json()).toEqual({ texto: "" });
+    expect((await ponerOrganigrama("  Red Uno: ALFA (líder Ana) y BETA (líder Beto).\r\n ")).status).toBe(200);
+    expect(await (await pedir("/organigrama")).json()).toEqual({ texto: "Red Uno: ALFA (líder Ana) y BETA (líder Beto)." });
+    expect((await ponerOrganigrama("x".repeat(4001))).status).toBe(400);
+    expect((await ponerOrganigrama(5)).status).toBe(400);
+    auth = {};
+    expect((await pedir("/organigrama")).status).toBe(401);
+  });
+
+  it("el contexto trae el organigrama y los archivos de cada reporte", async () => {
+    await ponerOrganigrama("Red Uno: ALFA (líder Ana).");
+    await corteBudget("budget-D-13", hace(1));
+    const ctx = await armarContexto(E, Date.now());
+    expect(ctx.texto).toContain("ORGANIGRAMA (lo escribió Alejandro):\nRed Uno: ALFA (líder Ana).");
+    expect(ctx.texto).toContain("[A2] Archivo: 02 ALFA D13.png (imagen)");
+    expect(ctx.texto).toContain("(PDF)");
+    expect(ctx.archivos.A2).toMatchObject({ nombre: "02 ALFA D13.png", mime: "image/png", ruta: "#/tarjeta/budget-D-13" });
+    expect(ctx.archivos.A2.archivo).toMatch(/^\/f\/.+/);
+  });
+
+  it("'dame el reporte de Alfa' entrega su imagen, con un link que abre sin sesión", async () => {
+    await corteBudget("budget-D-13", hace(1));
+    const r = await preguntar("Dame el reporte de Alfa");
+    expect(r.status).toBe(200);
+    const d = await r.json<{ respuesta: string; entregas: { nombre: string; archivo: string; reporte: string }[] }>();
+    expect(d.entregas.map((e) => e.nombre)).toEqual(["02 ALFA D13.png"]);
+    auth = {};
+    const f = await pedir(d.entregas[0].archivo);
+    expect(f.status).toBe(200);
+    expect(f.headers.get("Content-Type")).toContain("image/png");
+  });
+
+  it("entregas inventadas o repetidas se quitan, y nunca más de 4", async () => {
+    await corteBudget("budget-D-13", hace(1));
+    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Te entrego el corte.", fuentes: [], entregas: ["A9", "A1", "[A1]", "A2", "A3", "A4", "A5"], sin_datos: false })));
+    const d = await (await preguntar("Dame todo el corte")).json<{ entregas: { nombre: string }[] }>();
+    expect(d.entregas.map((e) => e.nombre)).toEqual(["01 Global por subterritorio D13.png", "02 ALFA D13.png", "03 BETA D13.png", "Corte Budget D13 (PDF completo).pdf"]);
   });
 });

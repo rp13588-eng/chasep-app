@@ -14,6 +14,7 @@ import { h, icono, aviso } from "./ui.js";
 import { mensajePanel } from "./lista.js";
 import { panelDispositivos } from "./dispositivos.js";
 import { panelCorreo } from "./correo.js";
+import { panelOrganigrama } from "./organigrama.js";
 import { imagenesJpeg, ponerImagenesJpeg } from "./reenviar.js";
 
 const SOLO_LECTURA = "Sin conexión: solo lectura";
@@ -316,6 +317,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
   const dispositivos = panelDispositivos({ soloLectura, alCerrarEsta: () => salir() });
   const horarios = panelHorarios({ soloLectura });
   const correo = panelCorreo({ soloLectura });
+  const organigrama = panelOrganigrama({ soloLectura });
 
   async function cargar() {
     cargando = true;
@@ -550,6 +552,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       panelReenvio(),
       horarios,
       correo,
+      organigrama,
       dispositivos,
       sesion,
     ].flat().filter(Boolean)); // replaceChildren escribiría "null" por cada hueco
