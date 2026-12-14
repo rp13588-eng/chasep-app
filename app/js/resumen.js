@@ -1,11 +1,11 @@
 // Resumen de las 6:00 (13-dic-2026): la pantalla que abre el aviso de la mañana (#/resumen). Ventas (lo escribió Claude
-// con las cifras de los últimos reportes), Correo importante, Agenda de hoy y Urgente. Solo lee: nada aquí cambia una
+// con las cifras de los últimos reportes), Correo importante, Agenda de hoy, Urgente y Pendientes (los de antes no la traen). Solo lee: nada aquí cambia una
 // tarjeta ni el correo. "Ver el de ayer" recorre los días anteriores.
 import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { textoFecha, textoErrorCarga } from "./logica.js";
 import { rutaCorreo } from "./correo-logica.js";
 import { mensajePanel } from "./lista.js";
-import { TEMAS_VENTAS, textoAgenda, horaEvento, fechaResumen, esDeHoy, nombreCuenta } from "./resumen-logica.js";
+import { TEMAS_VENTAS, textoAgenda, horaEvento, fechaResumen, esDeHoy, nombreCuenta, pendientesDe } from "./resumen-logica.js";
 import { h, cifras } from "./ui.js";
 
 export function vistaResumen() {
@@ -93,6 +93,18 @@ export function vistaResumen() {
         : vacio("Nada urgente hoy."));
   }
 
+  function pendientes(p) {
+    return tema("Pendientes",
+      p.lineas.length
+        ? filas(p.lineas.map((l) => h("a", { class: "inicio-fila", href: l.ruta },
+          h("span", { class: "resumen-punto", "aria-hidden": "true" }),
+          h("span", { class: "inicio-fila-textos" }, h("b", { class: "resumen-envuelve" }, l.texto)),
+          h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›"))))
+        : vacio("Nada pendiente."),
+      h("p", { class: "resumen-fuentes" }, h("a", { href: "#/pendientes" },
+        p.mas > 0 ? `Ver los ${p.abiertos} pendientes` : "Abrir la lista")));
+  }
+
   function pintar() {
     if (!datos) {
       titulo.textContent = "Tu resumen";
@@ -108,7 +120,8 @@ export function vistaResumen() {
     }
     titulo.textContent = esDeHoy(datos.fecha) ? "Tu resumen de hoy" : "Resumen";
     subtitulo.textContent = fechaResumen(datos.fecha);
-    cuerpo.replaceChildren(ventas(datos.ventas), correo(datos.correo), agenda(datos.agenda), urgente(datos.urgente));
+    const p = pendientesDe(datos);
+    cuerpo.replaceChildren(...[ventas(datos.ventas), correo(datos.correo), agenda(datos.agenda), urgente(datos.urgente), p ? pendientes(p) : null].filter(Boolean));
     // replaceChildren escribiría "null": solo lo que hay.
     pie.replaceChildren(...[
       datos.anterior ? h("a", { href: "#/resumen", onclick: (e) => { e.preventDefault(); fecha = datos.anterior; cargar(); window.scrollTo(0, 0); } },

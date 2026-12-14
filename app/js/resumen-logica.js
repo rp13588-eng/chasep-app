@@ -40,3 +40,16 @@ export const esDeHoy = (fecha, ahora = new Date()) => fecha === fmtDia.format(ah
 
 /** "De la cuenta de iCloud" o "De Gmail": para la fila de cada correo. */
 export const nombreCuenta = (cuenta) => (cuenta === "icloud" ? "iCloud" : "Gmail");
+
+/**
+ * La sección Pendientes del resumen. Null si el resumen no la trae (los de antes del 13-dic) o viene mal. Una línea sin
+ * texto no sale; sin ruta abre la lista. `mas`: los abiertos que no caben en las líneas.
+ */
+export function pendientesDe(contenido) {
+  const p = contenido?.pendientes;
+  if (!p || !Number.isFinite(p.abiertos) || !Array.isArray(p.lineas)) return null;
+  const lineas = p.lineas
+    .filter((l) => typeof l?.texto === "string" && l.texto)
+    .map((l) => ({ texto: l.texto, ruta: typeof l.ruta === "string" && l.ruta.startsWith("#/") ? l.ruta : "#/pendientes" }));
+  return { abiertos: p.abiertos, lineas, mas: Math.max(0, p.abiertos - lineas.length) };
+}

@@ -8,6 +8,7 @@ import { vistaAlta } from "./alta.js";
 import { vistaBandeja } from "./bandeja.js";
 import { vistaInicio } from "./inicio.js";
 import { vistaResumen } from "./resumen.js";
+import { vistaPendientes } from "./pendientes.js";
 import { vistaDetalle } from "./detalle.js";
 import { vistaReporte } from "./reporte.js";
 import { rutaReporte } from "./lista.js";
@@ -29,6 +30,7 @@ const PESTANAS = [
 const TITULOS = {
   inicio: "Inicio",
   resumen: "Resumen",
+  pendientes: "Pendientes",
   bandeja: "Bandeja",
   tarjeta: "Tarjeta",
   reporte: "Reporte",
@@ -55,9 +57,12 @@ function fijarSoloLectura(valor) {
   banda.hidden = !valor;
 }
 
+// El resumen y los pendientes se abren desde el inicio: la pestaña Inicio queda marcada.
+const DEL_INICIO = new Set(["resumen", "pendientes"]);
+
 function dibujarBarra(ruta) {
   barra.replaceChildren(...PESTANAS.map((p) =>
-    h("a", { href: `#/${p.ruta}`, "aria-current": p.ruta === (ENLISTA.has(ruta.nombre) ? "bandeja" : ruta.nombre === "resumen" ? "inicio" : ruta.nombre) ? "page" : null },
+    h("a", { href: `#/${p.ruta}`, "aria-current": p.ruta === (ENLISTA.has(ruta.nombre) ? "bandeja" : DEL_INICIO.has(ruta.nombre) ? "inicio" : ruta.nombre) ? "page" : null },
       icono(p.trazos), p.etiqueta)));
 }
 
@@ -79,6 +84,7 @@ function crearVista(ruta) {
   if (ruta.nombre === "correo") return vistaCorreo({ soloLectura, id: ruta.id });
   if (ruta.nombre === "inicio") return vistaInicio();
   if (ruta.nombre === "resumen") return vistaResumen();
+  if (ruta.nombre === "pendientes") return vistaPendientes({ soloLectura });
   if (ruta.nombre === "historial") return vistaHistorial();
   if (ruta.nombre === "estado") return vistaEstado({ soloLectura });
   return vistaAjustes({ soloLectura });

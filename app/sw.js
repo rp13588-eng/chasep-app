@@ -40,6 +40,8 @@ const ARCHIVOS_SHELL = [
   "js/reporte.js",
   "js/resumen.js",
   "js/resumen-logica.js",
+  "js/pendientes.js",
+  "js/pendientes-logica.js",
   "js/pregunta.js",
   "js/pregunta-logica.js",
   "js/organigrama.js",
