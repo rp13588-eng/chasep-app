@@ -14,7 +14,7 @@ globalThis.document = { createElement: nodo, createElementNS: (_, e) => nodo(e),
 const texto = (n) => n.t ?? (n.hijos ?? []).map(texto).join("");
 const buscar = (n, f) => (f(n) ? [n] : []).concat((n.hijos ?? []).flatMap((x) => buscar(x, f)));
 
-const { listaPorDia, botonCargarMas, mensajePanel, rutaTarjeta, avisoCambiadas } = await import("../../app/js/lista.js");
+const { listaPorDia, botonCargarMas, mensajePanel, esqueleto, rutaTarjeta, avisoCambiadas } = await import("../../app/js/lista.js");
 
 const ahora = new Date("2026-12-04T01:00:00Z");
 const cards = [
@@ -127,4 +127,13 @@ test("filaLista (Historial): una tarjeta marcada a mano lo dice a la vista y al 
   assert.ok(lectores(fMixta).includes("Reenviado"));
   assert.equal(sub(fApp), "Para Grupo Norte");
   assert.ok(lectores(fApp).includes("Reenviado"));
+});
+
+test("esqueleto: panel con N barras grises (3 por defecto) y Cargando… solo para lectores", () => {
+  const p = esqueleto();
+  assert.equal(p.attrs["aria-busy"], undefined, "sin aria-busy: así el lector anuncia el status");
+  assert.equal(buscar(p, (n) => n.className === "esqueleto-barra").length, 3);
+  assert.equal(buscar(p, (n) => n.className === "solo-lectores").map(texto).join(""), "Cargando…");
+  assert.equal(buscar(esqueleto(5), (n) => n.className === "esqueleto-barra").length, 5);
+  assert.equal(buscar(esqueleto(0), (n) => n.className === "esqueleto-barra").length, 1, "mínimo una barra");
 });

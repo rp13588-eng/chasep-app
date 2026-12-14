@@ -4,8 +4,8 @@
 import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { textoFecha, textoErrorCarga } from "./logica.js";
 import { rutaCorreo } from "./correo-logica.js";
-import { mensajePanel } from "./lista.js";
-import { TEMAS_VENTAS, textoAgenda, horaEvento, fechaResumen, esDeHoy, nombreCuenta, pendientesDe } from "./resumen-logica.js";
+import { mensajePanel, esqueleto } from "./lista.js";
+import { TEMAS_VENTAS, textoAgenda, atributosRuta, horaEvento, fechaResumen, esDeHoy, nombreCuenta, pendientesDe } from "./resumen-logica.js";
 import { h, cifras } from "./ui.js";
 
 export function vistaResumen() {
@@ -96,7 +96,7 @@ export function vistaResumen() {
   function pendientes(p) {
     return tema("Pendientes",
       p.lineas.length
-        ? filas(p.lineas.map((l) => h("a", { class: "inicio-fila", href: l.ruta },
+        ? filas(p.lineas.map((l) => h("a", { class: "inicio-fila", ...atributosRuta(l.ruta) },
           h("span", { class: "resumen-punto", "aria-hidden": "true" }),
           h("span", { class: "inicio-fila-textos" }, h("b", { class: "resumen-envuelve" }, l.texto)),
           h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›"))))
@@ -115,7 +115,7 @@ export function vistaResumen() {
       } else if (error) {
         cuerpo.replaceChildren(mensajePanel(textoErrorCarga("el resumen", error instanceof SinConexion, reintentos, false),
           { alReintentar: () => { reintentos += 1; cargar(); } }));
-      } else cuerpo.replaceChildren(mensajePanel("Cargando…"));
+      } else cuerpo.replaceChildren(esqueleto());
       return;
     }
     titulo.textContent = esDeHoy(datos.fecha) ? "Tu resumen de hoy" : "Resumen";

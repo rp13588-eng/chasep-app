@@ -281,7 +281,8 @@ test("estado: una fila por tipo, primero lo que falta, cada punto con su texto",
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(AHORA) });
   responder = () => estado;
   const vista = vistaEstado();
-  assert.equal(mensaje(vista), "Cargando…");
+  assert.equal(deClase(vista, "esqueleto").length, 1, "mientras carga, el esqueleto");
+  assert.equal(texto(deClase(vista, "solo-lectores")[0]), "Cargando…");
   await esperar();
   assert.deepEqual(peticiones.at(-1), { ruta: "/estado", sesion: "Bearer t" });
   assert.equal(texto(buscar(vista, (n) => n.etiqueta === "h1")[0]), "Estado");

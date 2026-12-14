@@ -6,11 +6,12 @@ import { pedir, SinConexion } from "./api.js";
 import { textoFecha, textoErrorCarga, controlPintado } from "./logica.js";
 import { rutaCorreo } from "./correo-logica.js";
 import { abrirSeccionCorreo } from "./correo.js";
-import { rutaReporte, mensajePanel } from "./lista.js";
+import { rutaReporte, mensajePanel, esqueleto } from "./lista.js";
 import { TEMAS, temasInicio, kpiDeTema, saludo, fechaLarga, cuentasHoy } from "./inicio-logica.js";
 import { textoFila, cuentasFila } from "./pendientes-logica.js";
 import { cajaPregunta } from "./pregunta.js";
 import { h, cifras } from "./ui.js";
+import { bloquesVentas, textoActualizado } from "./ventas-logica.js";
 
 const RECARGA_MS = 60000;
 const TIPOS_KPI = [...new Set(TEMAS.flatMap((t) => t.kpi))];
@@ -24,6 +25,8 @@ export function vistaInicio() {
   let tipos = null;
   let cardsKpi = [];
   let correo = null; // { conectado, importantes: [...] | null, trabajo: { n, mas } | null }
+  let ventas = null; // GET /inicio/ventas (null si falló: la tarjeta muestra el KPI de hoy)
+  let actualizado = null; // hora de la última carga buena
   let pendientes = null; // { abiertos, hoy } de GET /pendientes
   let pendientesEn = 0;
   let error = null;
@@ -33,12 +36,13 @@ export function vistaInicio() {
 
   const titulo = h("h1", { class: "inicio-titulo" }, `${saludo()}, ${NOMBRE}`);
   const fecha = h("p", { class: "inicio-fecha" }, fechaLarga());
+  const actualizadoEl = h("p", { class: "inicio-actualizado" });
   const hoy = h("section", { class: "inicio-hoy", "aria-label": "Lo de hoy" });
   const temas = h("div", { class: "inicio-temas" });
   const filaPendientes = h("small", {}, "Cargando…");
   const vista = h("section", { class: "vista inicio" },
     h("header", { class: "inicio-saludo" },
-      h("div", {}, titulo, fecha),
+      h("div", {}, titulo, fecha, actualizadoEl),
       h("div", { class: "inicio-emblema", "aria-hidden": "true" }, h("img", { src: "icons/emblema.png", alt: "", width: 24, height: 26 }))),
     hoy,
     h("a", { class: "inicio-resumen", href: "#/resumen" },
@@ -70,18 +74,21 @@ export function vistaInicio() {
   async function cargar() {
     const t = ++turno;
     try {
-      const [res, config, kpis, co, pend] = await Promise.all([
+      const [res, config, kpis, co, pend, ven] = await Promise.all([
         pedir("/bandeja/resumen"),
         tipos ? null : pedir("/config").catch(() => null),
         pedir(`/cards?vista=historial&tipo=${TIPOS_KPI.join(",")}&limite=30`).catch(() => null),
         cargarCorreo().catch(() => null),
         Date.now() - pendientesEn > PENDIENTES_MS ? pedir("/pendientes").catch(() => null) : null,
+        pedir("/inicio/ventas").catch(() => null),
       ]);
       if (t !== turno) return;
       resumen = Array.isArray(res.tipos) ? res.tipos : [];
       if (config?.tipos) tipos = config.tipos;
       if (kpis) cardsKpi = kpis.cards;
       if (co) correo = co;
+      if (ven) ventas = ven;
+      actualizado = new Date();
       if (pend) {
         pendientes = cuentasFila(pend);
         pendientesEn = Date.now();
@@ -92,7 +99,8 @@ export function vistaInicio() {
       if (t !== turno) return;
       error = err;
     }
-    if (pintado.alTerminar(JSON.stringify([resumen, tipos, cardsKpi, correo, pendientes, error?.name, reintentos]))) pintar();
+    if (actualizado) actualizadoEl.textContent = textoActualizado(actualizado);
+    if (pintado.alTerminar(JSON.stringify([resumen, tipos, cardsKpi, correo, pendientes, ventas, error?.name, reintentos]))) pintar();
   }
 
   function numero(href, valor, texto, { destacado = false, alTocar = null } = {}) {
@@ -117,11 +125,38 @@ export function vistaInicio() {
     const barra = k.avance === null ? null : h("i", {});
     // Ancho por CSSOM: la CSP no deja estilos en línea, pero sí `style` desde JS.
     barra?.style.setProperty("width", `${k.avance}%`);
-    return h("div", { class: "inicio-kpi" },
+    return h("a", { class: "inicio-kpi", href: rutaReporte(k.tipo) },
       h("p", { class: "inicio-kpi-principal" }, cifras(k.principal)),
       barra ? h("div", { class: "inicio-barra", "aria-hidden": "true" }, barra) : null,
       k.resto ? h("p", { class: "inicio-kpi-resto" }, cifras(k.resto)) : null,
       k.explicacion ? h("p", { class: "inicio-kpi-explicacion" }, cifras(k.explicacion)) : null);
+  }
+
+  const celdaCifra = (c) => h("span", {}, h("strong", {}, c.monto), h("em", { class: c.clase }, c.pct));
+
+  const ABRIR = { budget: "Abrir reporte del budget", portal: "Abrir reporte CHASEP interno", hycite: "Abrir reporte HyCite" };
+
+  function bloqueVentas(b, i) {
+    let cuerpo;
+    if (b.columnas) {
+      cuerpo = h("div", { class: "ventas-par" }, b.columnas.map((c) => {
+        const i = c.avance === null ? null : h("i", {});
+        i?.style.setProperty("width", `${c.avance}%`);
+        return h("div", { class: "ventas-cifra" },
+          h("span", { class: "ventas-etiqueta" }, c.nombre), h("strong", {}, c.monto),
+          i ? h("div", { class: "inicio-barra", "aria-hidden": "true" }, i) : null,
+          h("span", { class: "ventas-de" }, c.detalle));
+      }));
+    } else {
+      cuerpo = h("div", { class: "ventas-tabla" },
+        h("span", {}), h("span", { class: "ventas-etiqueta" }, b.etiquetaMes), h("span", { class: "ventas-etiqueta" }, b.etiquetaAnio),
+        b.filas.flatMap((f) => [h("span", { class: "ventas-nombre" }, f.nombre), celdaCifra(f.mes), celdaCifra(f.anio)]));
+    }
+    return h("a", { class: `ventas-bloque${i === 0 ? " ventas-primero" : ""}`, href: rutaReporte(b.tipo) },
+      h("span", { class: "solo-lectores" }, `${ABRIR[b.id]}. `),
+      h("div", { class: "ventas-cab" }, h("b", {}, b.titulo), b.fecha ? h("small", {}, b.fecha) : null),
+      cuerpo,
+      b.nota ? h("p", { class: "ventas-de ventas-nota" }, b.nota) : null);
   }
 
   function filaReporte(f, ahora) {
@@ -135,9 +170,10 @@ export function vistaInicio() {
   }
 
   function temaReportes(t, ahora) {
+    const bloques = t.id === "ventas" ? bloquesVentas(ventas) : [];
     return h("section", { class: "inicio-tema", "aria-label": t.nombre },
       h("div", { class: "inicio-tema-cabeza" }, h("h2", {}, t.nombre)),
-      bloqueKpi(kpiDeTema(t.id, cardsKpi)),
+      ...(bloques.length ? bloques.map(bloqueVentas) : [bloqueKpi(kpiDeTema(t.id, cardsKpi))]),
       t.filas.length
         ? h("div", { class: "inicio-filas" }, t.filas.map((f) => filaReporte(f, ahora)))
         : h("p", { class: "inicio-vacio" }, "Nada en la bandeja por ahora."));
@@ -173,12 +209,13 @@ export function vistaInicio() {
     const ahora = new Date();
     titulo.textContent = `${saludo(ahora)}, ${NOMBRE}`;
     fecha.textContent = fechaLarga(ahora);
+    actualizadoEl.textContent = actualizado ? textoActualizado(actualizado) : "";
     filaPendientes.textContent = pendientes ? textoFila(pendientes.abiertos, pendientes.hoy, pendientes.vencidos) : resumen || error ? "Ver y anotar lo que te toca" : "Cargando…";
     if (!resumen) {
       hoy.replaceChildren();
       temas.replaceChildren(error
         ? mensajePanel(textoErrorCarga("el inicio", error instanceof SinConexion, reintentos, false), { alReintentar: () => { reintentos += 1; cargar(); } })
-        : mensajePanel("Cargando…"));
+        : esqueleto());
       return;
     }
     hoy.replaceChildren(...dibujarHoy());

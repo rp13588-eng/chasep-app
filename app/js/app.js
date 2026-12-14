@@ -1,3 +1,4 @@
+import { aplicarTema } from "./tema.js";
 import { obtener, cerrar, alOcultarse, resolverDesbloqueo, latido } from "./sesion.js";
 import { h, icono, aviso } from "./ui.js";
 import { iniciar, ir, fijarLista } from "./rutas.js";
@@ -16,14 +17,18 @@ import { vistaHistorial } from "./historial.js";
 import { vistaCorreo } from "./correo.js";
 import { vistaEstado } from "./estado.js";
 import { vistaAjustes } from "./ajustes.js";
+import { pestanaDeRuta } from "./inicio-logica.js";
 import { reintentarMarcas, vigilarMarcasPendientes } from "./reenviar.js";
+
+// Lo primero: el tema (claro, oscuro o el del sistema) antes de pintar cualquier vista. Ver tema.js.
+aplicarTema();
 
 // Historial ya no lleva pestaña (13-dic-2026): se llega con "Buscar" de la bandeja y desde el pie del inicio.
 const PESTANAS = [
   { ruta: "inicio", etiqueta: "Inicio", trazos: ["M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"] },
   { ruta: "bandeja", etiqueta: "Bandeja", trazos: ["M3 13l3-8h12l3 8", "M3 13v6h18v-6h-5l-2 3h-4l-2-3z"] },
   { ruta: "correo", etiqueta: "Correo", trazos: ["M3 6h18v12H3z", "M3 7l9 6 9-6"] },
-  { ruta: "estado", etiqueta: "Estado", trazos: ["M3 12h4l3-8 4 16 3-8h4"] },
+  { ruta: "pendientes", etiqueta: "Pendientes", trazos: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M8 12l3 3 5-6"] },
   { ruta: "ajustes", etiqueta: "Ajustes", trazos: ["M4 7h9M17 7h3M4 17h3M11 17h9", "M15 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z", "M9 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"] },
 ];
 
@@ -57,12 +62,11 @@ function fijarSoloLectura(valor) {
   banda.hidden = !valor;
 }
 
-// El resumen y los pendientes se abren desde el inicio: la pestaña Inicio queda marcada.
-const DEL_INICIO = new Set(["resumen", "pendientes"]);
+// El resumen se abre desde el inicio (marca Inicio) y el estado de los reportes, desde Ajustes (marca Ajustes): ver `pestanaDeRuta`.
 
 function dibujarBarra(ruta) {
   barra.replaceChildren(...PESTANAS.map((p) =>
-    h("a", { href: `#/${p.ruta}`, "aria-current": p.ruta === (ENLISTA.has(ruta.nombre) ? "bandeja" : DEL_INICIO.has(ruta.nombre) ? "inicio" : ruta.nombre) ? "page" : null },
+    h("a", { href: `#/${p.ruta}`, "aria-current": p.ruta === pestanaDeRuta(ruta.nombre) ? "page" : null },
       icono(p.trazos), p.etiqueta)));
 }
 

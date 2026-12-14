@@ -4,7 +4,7 @@ import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { tomarFocoBusqueda } from "./rutas.js";
 import { consultaHistorial, errorRango, debeEnfocarBusqueda, textoErrorCarga } from "./logica.js";
 import { h } from "./ui.js";
-import { listaPorDia, botonCargarMas, mensajePanel } from "./lista.js";
+import { listaPorDia, botonCargarMas, mensajePanel, esqueleto } from "./lista.js";
 
 const ESPERA_TEXTO_MS = 350; // lo que se espera tras la última letra antes de buscar
 
@@ -155,7 +155,7 @@ export function vistaHistorial() {
   }
 
   function pintar() {
-    if (cargando && !cards.length) return contenido.replaceChildren(mensajePanel("Cargando…"));
+    if (cargando && !cards.length) return contenido.replaceChildren(esqueleto());
     if (error) return contenido.replaceChildren(mensajePanel(textoError(), { alReintentar: error instanceof ErrorApi && error.estado === 400 ? null : reintentar }));
     if (!cards.length) {
       return contenido.replaceChildren(mensajePanel(errorRango(campoDesde.value, campoHasta.value) ? "Corrige el rango de fechas"

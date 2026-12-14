@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { etiquetaOrigen, textoFila, textoVence, fechaValida, cuentasFila, textoDeslizar, llevaCirculo } from "../../app/js/pendientes-logica.js";
+import { etiquetaOrigen, textoFila, textoVence, fechaValida, cuentasFila, textoDeslizar, llevaCirculo, colaQuitar } from "../../app/js/pendientes-logica.js";
 import { analizar } from "../../app/js/rutas.js";
 
 test("etiqueta del origen", () => {
@@ -67,4 +67,65 @@ test("círculo: solo manuales y de WhatsApp; los de correo no llevan", () => {
   assert.equal(llevaCirculo({ origen: "whatsapp" }), true);
   assert.equal(llevaCirculo({ origen: "correo", cuenta: "gmail" }), false);
   assert.equal(llevaCirculo({ origen: "correo", cuenta: "icloud" }), false);
+});
+
+/** Reloj falso: setTimeout/clearTimeout a mano, avanza con `pasar(ms)`. */
+function relojFalso() {
+  let ahora = 0, n = 0;
+  const t = new Map();
+  return {
+    setTimeout: (f, ms) => { const id = ++n; t.set(id, { f, en: ahora + ms }); return id; },
+    clearTimeout: (id) => { t.delete(id); },
+    pasar(ms) {
+      ahora += ms;
+      for (const [id, x] of [...t]) if (x.en <= ahora) { t.delete(id); x.f(); }
+    },
+  };
+}
+
+test("colaQuitar: quitar envía a los 5 s, no antes", () => {
+  const reloj = relojFalso(), enviados = [];
+  const cola = colaQuitar({ enviar: (id) => enviados.push(id), reloj });
+  cola.quitar("a");
+  reloj.pasar(4999);
+  assert.deepEqual(enviados, []);
+  reloj.pasar(1);
+  assert.deepEqual(enviados, ["a"]);
+});
+
+test("colaQuitar: deshacer cancela; después de enviado ya no alcanza", () => {
+  const reloj = relojFalso(), enviados = [];
+  const cola = colaQuitar({ enviar: (id) => enviados.push(id), reloj });
+  cola.quitar("a");
+  assert.equal(cola.deshacer("a"), true);
+  reloj.pasar(10000);
+  assert.deepEqual(enviados, []);
+  cola.quitar("b");
+  reloj.pasar(5000);
+  assert.equal(cola.deshacer("b"), false);
+  assert.deepEqual(enviados, ["b"]);
+});
+
+test("colaQuitar: vaciar manda todo ya y una sola vez", () => {
+  const reloj = relojFalso(), enviados = [];
+  const cola = colaQuitar({ enviar: (id) => enviados.push(id), reloj });
+  cola.quitar("a");
+  cola.quitar("b");
+  cola.vaciar();
+  cola.vaciar();
+  reloj.pasar(10000);
+  assert.deepEqual(enviados.sort(), ["a", "b"]);
+});
+
+test("colaQuitar: varios seguidos llevan cada uno su reloj; doble quitar del mismo id no duplica", () => {
+  const reloj = relojFalso(), enviados = [];
+  const cola = colaQuitar({ enviar: (id) => enviados.push(id), reloj });
+  cola.quitar("a");
+  reloj.pasar(3000);
+  cola.quitar("b");
+  cola.quitar("b");
+  reloj.pasar(2000);
+  assert.deepEqual(enviados, ["a"]);
+  reloj.pasar(3000);
+  assert.deepEqual(enviados, ["a", "b"]);
 });

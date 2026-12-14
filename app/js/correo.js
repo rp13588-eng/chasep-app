@@ -18,7 +18,7 @@ import {
   CUENTAS_CORREO, seccionesDe, cuentaDeId, rutaDetalleCorreo, rutaMarcarLeido, enlaceMail,
 } from "./correo-logica.js";
 import { h, icono, aviso } from "./ui.js";
-import { botonCargarMas, mensajePanel } from "./lista.js";
+import { botonCargarMas, mensajePanel, esqueleto } from "./lista.js";
 
 const RECARGA_MS = 120000;
 const VIDA_LINK_MS = 9 * 60000; // el state de Google vale 10 min
@@ -420,11 +420,11 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     if (!estado && error) {
       return [mensajePanel(textoErrorCarga("el correo", error instanceof SinConexion, reintentos, false), { alReintentar: reintentar })];
     }
-    if (!estado) return [mensajePanel("Cargando…")];
+    if (!estado) return [esqueleto()];
     if (!estado.conectado) {
       return [estado.cuenta === "icloud" ? panelIcloud({ rechazado: Boolean(estado.rechazado) }) : panelConectar({ configurado: estado.configurado, soloLectura })];
     }
-    if (!mensajes.length && cargando) return [mensajePanel("Cargando…")];
+    if (!mensajes.length && cargando) return [esqueleto()];
     if (!mensajes.length && error) {
       return [mensajePanel(textoErrorCarga("el correo", error instanceof SinConexion, reintentos, false), { alReintentar: reintentar })];
     }

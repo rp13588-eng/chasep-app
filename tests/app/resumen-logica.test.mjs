@@ -46,3 +46,21 @@ test("pendientes del resumen: los viejos no los traen y no truena", () => {
   });
   assert.deepEqual(pendientesDe({ pendientes: { abiertos: 0, lineas: [] } }), { abiertos: 0, lineas: [], mas: 0 });
 });
+
+test("pendientesDe: deja pasar el link de Google Calendar y nada más de https", () => {
+  const cal = "https://calendar.google.com/calendar/r/day/2026/12/15";
+  const p = { abiertos: 3, lineas: [
+    { texto: "Hoy · Junta", ruta: cal },
+    { texto: "otro sitio", ruta: "https://ejemplo.com/x" },
+    { texto: "falso", ruta: "https://calendar.google.com.malo.com/x" },
+    { texto: "js", ruta: "javascript:alert(1)" },
+  ] };
+  assert.deepEqual(pendientesDe({ pendientes: p }).lineas.map((l) => l.ruta), [cal, "#/pendientes", "#/pendientes", "#/pendientes"]);
+});
+
+test("atributosRuta: https abre en pestaña nueva y sin opener; #/ queda igual", async () => {
+  const { atributosRuta } = await import("../../app/js/resumen-logica.js");
+  assert.deepEqual(atributosRuta("https://calendar.google.com/calendar/r/day/2026/12/17"),
+    { href: "https://calendar.google.com/calendar/r/day/2026/12/17", target: "_blank", rel: "noopener" });
+  assert.deepEqual(atributosRuta("#/pendientes"), { href: "#/pendientes" });
+});

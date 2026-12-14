@@ -82,3 +82,14 @@ test("cuentasHoy: por reenviar sin el portal, importantes de hoy sin los 'No era
   assert.deepEqual(cuentasHoy(resumen, imp, ahora), { porReenviar: 3, importantesHoy: 1, portal: 1 });
   assert.equal(cuentasHoy(resumen, null, ahora).importantesHoy, null);
 });
+
+test("pestanaDeRuta: Pendientes tiene su pestaña; Resumen marca Inicio; Estado marca Ajustes", async () => {
+  const { pestanaDeRuta, PESTANAS_RUTAS } = await import("../../app/js/inicio-logica.js");
+  assert.deepEqual(PESTANAS_RUTAS, ["inicio", "bandeja", "correo", "pendientes", "ajustes"]);
+  assert.equal(pestanaDeRuta("resumen"), "inicio");
+  assert.equal(pestanaDeRuta("pendientes"), "pendientes");
+  assert.equal(pestanaDeRuta("estado"), "ajustes");
+  assert.equal(pestanaDeRuta("ajustes"), "ajustes");
+  assert.equal(pestanaDeRuta("tarjeta"), "bandeja");
+  assert.equal(pestanaDeRuta("correo"), "correo");
+});

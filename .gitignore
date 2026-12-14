@@ -2,6 +2,7 @@
 sync.log*
 estado/
 node_modules/
+worker/node_modules
 .wrangler/
 .dev.vars
 __pycache__/

@@ -557,6 +557,19 @@ Lista "Pendientes" en la app (a mano, WhatsApp y correos que piden algo), tambi�
   - [x] Círculo: los de correo no llevan círculo; solo deslizar a la izquierda ("Ya no") y tocar para abrir. Manuales y de WhatsApp lo conservan (`llevaCirculo`, `pendientes-logica.js`).
   - [x] Aviso de las 6:00: "1 urgente · 5 pendientes" (singular y plural); sin pendientes, sigue "N pendientes urgentes" (`avisoDe`, `resumen.ts`).
 
+### Inicio Ventas y diseño (14-dic-2026)
+Bloque Ventas en el Inicio y propuestas de diseño 3 a 8. Spec: `docs/superpowers/specs/2026-12-14-inicio-ventas-y-diseno-design.md`; plan: `docs/superpowers/plans/2026-12-14-inicio-ventas-y-diseno.md`. Rama `inicio-ventas`, sin publicar.
+- [x] Worker: `GET /inicio/ventas` (budget, portal CHASEP/MEJAB/global y HyCite), cada bloque `null` si no hay datos (`worker/src/inicio-ventas.ts`).
+- [x] Inicio: bloque Ventas debajo de "Pregúntale a Claude", cifras que se tocan y abren su reporte, "Actualizado hh:mm" (`app/js/ventas-logica.js`).
+- [x] Barra: Inicio, Bandeja, Correo, Pendientes, Ajustes; Estado pasa a Ajustes; eventos del resumen abren Google Calendar.
+- [x] Modo claro / oscuro: Ajustes › Apariencia (Automático, Claro, Oscuro; `tema.js`, `tema-temprano.js`).
+- [x] Esqueleto de carga (`esqueleto()`) en lugar de "Cargando…".
+- [x] Pendientes: Deshacer al quitar (cola de 5 s, `colaQuitar`).
+- [x] CLAUDE.md y PLAN.md al día.
+- [ ] Revisión final y OK de Alejandro.
+- [ ] Publicar (fuera de las ventanas, con `scripts/regresar.sh --anotar` antes y `prueba-e2e.py`).
+- [ ] Después de publicar: `GET /salud`, watcher corriendo y comprobar `GET /inicio/ventas` en producción.
+
 ## Terminado cuando
 
 Del encargo:

@@ -99,3 +99,16 @@ export function cuentasHoy(resumenTipos, importantes, ahora = new Date()) {
     : importantes.filter((m) => m.opinion !== "no" && fmtDia.format(new Date(m.fecha)) === hoy).length;
   return { porReenviar, importantesHoy, portal };
 }
+
+/** Las pestañas de la barra de abajo, en orden. */
+export const PESTANAS_RUTAS = ["inicio", "bandeja", "correo", "pendientes", "ajustes"];
+
+const ENLISTA = new Set(["bandeja", "tarjeta", "reporte"]);
+
+/** Qué pestaña queda marcada en una ruta: el resumen cuelga del Inicio y el estado de los reportes, de Ajustes. */
+export function pestanaDeRuta(nombre) {
+  if (ENLISTA.has(nombre)) return "bandeja";
+  if (nombre === "resumen") return "inicio";
+  if (nombre === "estado") return "ajustes";
+  return nombre;
+}

@@ -96,6 +96,61 @@ test("ajustes: \"Entrar al portal\" sigue ahí si los ajustes no cargan, y sin c
   assert.doesNotMatch(texto(buscar(conRed, (n) => n.attrs?.["aria-label"] === "Portal Hycite")[0]), /Sin conexión/);
 });
 
+// --- Ajustes › Apariencia: Automático, Claro u Oscuro, en este equipo y al instante ---
+
+test("ajustes: Apariencia marca lo guardado, cambia el tema al tocar y sigue ahí aunque los ajustes no carguen", async () => {
+  const antes = globalThis.localStorage;
+  const guardado = new Map([["chasep.tema", "claro"]]);
+  globalThis.localStorage = { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) => guardado.set(k, v), removeItem: (k) => guardado.delete(k) };
+  globalThis.document.documentElement = new Nodo("html");
+  globalThis.window = { localStorage: globalThis.localStorage, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) };
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify(config), { status: 200 });
+    const vista = vistaAjustes();
+    await esperar();
+    const panel = buscar(vista, (n) => n.etiqueta === "section" && n.attrs["aria-label"] === "Apariencia")[0];
+    const botones = buscar(panel, (n) => n.etiqueta === "button");
+    assert.deepEqual(botones.map(texto), ["Automático", "Claro", "Oscuro"]);
+    assert.deepEqual(botones.map((b) => b.attrs["aria-pressed"]), ["false", "true", "false"]);
+    botones[2].oyentes.click[0]();
+    assert.equal(guardado.get("chasep.tema"), "oscuro");
+    assert.equal(globalThis.document.documentElement.attrs["data-tema"], "oscuro");
+    assert.deepEqual(botones.map((b) => b.attrs["aria-pressed"]), ["false", "false", "true"]);
+
+    globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+    const sinRed = vistaAjustes({ soloLectura: true });
+    await esperar();
+    const otra = buscar(sinRed, (n) => n.etiqueta === "section" && n.attrs["aria-label"] === "Apariencia")[0];
+    assert.ok(otra, "Apariencia es de este equipo: no depende de GET /config");
+    assert.equal(buscar(otra, (n) => n.etiqueta === "button" && n.attrs["aria-pressed"] === "true").map(texto)[0], "Oscuro");
+  } finally {
+    globalThis.localStorage = antes;
+    delete globalThis.window;
+    delete globalThis.document.documentElement;
+  }
+});
+
+test("ajustes: Apariencia, si el almacén no guarda, la marca y el tema se quedan como estaban (no se contradicen)", async () => {
+  const antes = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => (k === "chasep.tema" ? "claro" : null), setItem: () => { throw new Error("cuota llena"); }, removeItem() {} };
+  globalThis.document.documentElement = new Nodo("html");
+  globalThis.window = { localStorage: globalThis.localStorage, matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) };
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify(config), { status: 200 });
+    const vista = vistaAjustes();
+    await esperar();
+    const panel = buscar(vista, (n) => n.etiqueta === "section" && n.attrs["aria-label"] === "Apariencia")[0];
+    const botones = buscar(panel, (n) => n.etiqueta === "button");
+    botones[2].oyentes.click[0]();
+    assert.deepEqual(botones.map((b) => b.attrs["aria-pressed"]), ["false", "true", "false"]);
+    assert.equal(globalThis.document.documentElement.attrs["data-tema"], "claro");
+  } finally {
+    globalThis.localStorage = antes;
+    delete globalThis.window;
+    delete globalThis.document.documentElement;
+  }
+});
+
 // --- Ajustes › Horarios ---
 
 const semana = (tipo, dias, ...horas) => ({ tipo, vigilar: true, cada: "semana", dias, horas });

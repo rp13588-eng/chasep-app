@@ -19,12 +19,13 @@ export class ErrorApi extends Error {
 const LIMITE_MS = 10000;
 const limite = (ms) => (typeof globalThis.AbortSignal?.timeout === "function" ? AbortSignal.timeout(ms) : undefined);
 
-/** `limiteMs`: para lo que tarda más de 10 s a propósito (Pregúntale a Claude). */
-export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false, limiteMs = LIMITE_MS } = {}) {
+/** `limiteMs`: para lo que tarda más de 10 s a propósito (Pregúntale a Claude). `keepalive`: que la petición sobreviva al cierre de la página. */
+export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false, limiteMs = LIMITE_MS, keepalive = false } = {}) {
   const headers = {};
   const s = obtener();
   if (s) headers.Authorization = `Bearer ${s.token}`;
   const op = { method: metodo, headers, signal: limite(limiteMs) };
+  if (keepalive) op.keepalive = true; // sigue aunque la página se cierre (pagehide)
   if (cuerpo !== undefined) {
     headers["Content-Type"] = "application/json";
     op.body = JSON.stringify(cuerpo);

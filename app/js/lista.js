@@ -101,3 +101,12 @@ export function mensajePanel(texto, { alReintentar = null } = {}) {
     h("p", { class: "texto-suave" }, texto),
     alReintentar ? h("button", { class: "boton", type: "button", onclick: alReintentar }, "Reintentar") : null);
 }
+
+/** Panel de carga: barras grises que laten (sin animación si el sistema pide menos movimiento).
+ *  Los lectores de pantalla oyen "Cargando…". */
+export function esqueleto(filas = 3) {
+  const n = Math.max(1, Math.floor(Number(filas)) || 1);
+  return h("div", { class: "panel esqueleto" },
+    h("span", { class: "solo-lectores", role: "status" }, "Cargando…"),
+    Array.from({ length: n }, () => h("div", { class: "esqueleto-barra", "aria-hidden": "true" })));
+}

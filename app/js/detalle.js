@@ -8,7 +8,7 @@ import {
   cambioTrasReenvio, etiquetaDocumentos, partesReenvio, pieConLinkVanessa, progresoDetalle, resumenArchivos, textoConfirmacion, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
 } from "./logica.js";
 import { h, icono, aviso, cifras } from "./ui.js";
-import { etiquetaCambio } from "./lista.js";
+import { etiquetaCambio, esqueleto } from "./lista.js";
 import { listaActual } from "./rutas.js";
 import {
   precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto, copiarTextoDiferido, envioEnCurso, guardarMarcaPendiente, marcaPendiente,
@@ -178,7 +178,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
   const zonaVanessa = h("div", { class: "pie-vanessa" });
   const extra = h("div", { class: "detalle-extra" });
   const destinos = h("section", { class: "panel detalle-seccion", "aria-label": "Destinos" });
-  const contenido = h("div", { class: "detalle-contenido" }, mensaje("Cargando…"));
+  const contenido = h("div", { class: "detalle-contenido" }, esqueleto());
   const vista = h("section", { class: "vista detalle" },
     h("a", { class: "regresar", href: listaActual().hash, "aria-label": `Regresar a ${listaActual().etiqueta}` },
       icono(TRAZOS.regresar, 18), listaActual().etiqueta),
@@ -707,7 +707,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
       h("p", { class: "texto-suave" }, texto),
       reintentar ? h("button", {
         class: "boton", type: "button",
-        onclick: () => { contenido.replaceChildren(mensaje("Cargando…")); cargar(); },
+        onclick: () => { contenido.replaceChildren(esqueleto()); cargar(); },
       }, "Reintentar") : null);
   }
 

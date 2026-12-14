@@ -21,8 +21,11 @@ export function h(etiqueta, atributos, ...hijos) {
   return el;
 }
 
+/** Aplana listas de cualquier hondura (un flatMap olvidado no debe pintar "[object HTMLSpanElement]"). */
+export const aplanar = (hijos) => hijos.flat(Infinity);
+
 function agregar(el, hijos) {
-  for (const hijo of hijos.flat()) {
+  for (const hijo of aplanar(hijos)) {
     if (hijo === null || hijo === undefined || hijo === false) continue;
     el.append(hijo instanceof Node ? hijo : document.createTextNode(String(hijo)));
   }

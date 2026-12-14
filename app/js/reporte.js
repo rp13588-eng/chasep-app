@@ -7,7 +7,7 @@ import { analizar } from "./rutas.js";
 import { obtener } from "./sesion.js";
 import { idsDeReporte, dashboardDeReporte, nombreTipo, limiteRecarga, textoErrorCarga, controlPintado, diaCDMX } from "./logica.js";
 import { h, icono } from "./ui.js";
-import { listaPorDia, botonCargarMas, mensajePanel, botonReporte, rutaReporte } from "./lista.js";
+import { listaPorDia, botonCargarMas, mensajePanel, esqueleto, botonReporte, rutaReporte } from "./lista.js";
 
 const RECARGA_MS = 60000;
 const REGRESAR = ["M15 6l-6 6 6 6"];
@@ -114,7 +114,7 @@ export function vistaReporte({ grupo, soloLectura = false }) {
     if (esGrupo && error) {
       return [mensajePanel(textoErrorCarga("este reporte", error instanceof SinConexion, reintentos), { alReintentar: reintentar })];
     }
-    if (esGrupo || (!cards.length && cargando)) return [mensajePanel("Cargando…")];
+    if (esGrupo || (!cards.length && cargando)) return [esqueleto()];
     if (!cards.length && error) {
       return [mensajePanel(textoErrorCarga("este reporte", error instanceof SinConexion, reintentos), { alReintentar: reintentar })];
     }

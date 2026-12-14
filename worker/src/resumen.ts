@@ -225,7 +225,7 @@ const diaCorto = (dia: string) => `${DIAS_CORTOS[new Date(`${dia}T12:00:00Z`).ge
 export function seccionPendientes(lista: Pendiente[], correo: Pendiente[], proxima: Agenda): NonNullable<Contenido["pendientes"]> {
   const RUTA = "#/pendientes";
   const proximos = [
-    ...(proxima.estado === "ok" ? proxima.eventos : []).map((e) => ({ dia: e.dia, texto: `${diaCorto(e.dia)} · ${e.titulo}`, ruta: "#/resumen" })),
+    ...(proxima.estado === "ok" ? proxima.eventos : []).map((e) => ({ dia: e.dia, texto: `${diaCorto(e.dia)} · ${e.titulo}`, ruta: `https://calendar.google.com/calendar/r/day/${e.dia.slice(0, 4)}/${e.dia.slice(5, 7)}/${e.dia.slice(8, 10)}` })),
     ...lista.filter((p) => p.vence === "pronto").map((p) => ({ dia: p.fecha_limite!, texto: `${diaCorto(p.fecha_limite!)} · ${p.texto}`, ruta: RUTA })),
   ].sort((a, b) => (a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0));
   const lineas = [

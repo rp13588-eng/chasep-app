@@ -83,3 +83,13 @@ test("api: Pregúntale a Claude espera más que el resto (limiteMs)", async (t) 
   await pedir("/cards");
   assert.deepEqual(limites, [35000, 10000]);
 });
+
+test("api: keepalive solo se manda si se pide", async () => {
+  const ops = [];
+  globalThis.fetch = async (_u, op) => { ops.push(op); return new Response(null, { status: 204 }); };
+  const { pedir } = await import("../../app/js/api.js");
+  await pedir("/pendientes/1", { metodo: "DELETE", keepalive: true });
+  await pedir("/pendientes/1", { metodo: "DELETE" });
+  assert.equal(ops[0].keepalive, true);
+  assert.equal(ops[1].keepalive, undefined);
+});

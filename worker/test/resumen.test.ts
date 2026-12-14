@@ -238,7 +238,7 @@ describe("pendientes en el resumen", () => {
         { texto: "Venció Lun 14 · Pagar la luz", ruta: "#/pendientes" },
         { texto: "Hoy · Llamar al contador", ruta: "#/pendientes" },
         { texto: "Te pregunta si recogen el pedido el lunes · Distribuidor Norte", ruta: "#/correo/s04" },
-        { texto: "Jue 17 · Revisión de inventario", ruta: "#/resumen" },
+        { texto: "Jue 17 · Revisión de inventario", ruta: "https://calendar.google.com/calendar/r/day/2026/12/17" },
       ],
     });
     expect(avisoDe(contenido, 0).cuerpo.split("\n").at(-1)?.split(" · ")).toContain("4 pendientes");

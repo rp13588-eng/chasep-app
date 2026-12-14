@@ -13,7 +13,7 @@ import {
 import { h, icono, cifras } from "./ui.js";
 import { precargar, reenviar, respaldo, copiarPie, envioEnCurso, guardarMarcaPendiente, marcaPendiente } from "./reenviar.js";
 import {
-  listaPorDia, botonCargarMas, mensajePanel, miniatura, rutaTarjeta, rutaReporte, botonReporte, etiquetaCambio, avisoCambiadas, TRAZOS_LISTA,
+  listaPorDia, botonCargarMas, mensajePanel, esqueleto, miniatura, rutaTarjeta, rutaReporte, botonReporte, etiquetaCambio, avisoCambiadas, TRAZOS_LISTA,
 } from "./lista.js";
 
 const CLAVE_VISTA = "chasep.vista";
@@ -294,7 +294,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   function seccionGrupos(ahora) {
     const grupos = resumen ? gruposBandeja(resumen, tipos) : null;
     let cuerpo;
-    if (!grupos) cuerpo = mensaje(resumenFallo ? "No se pudieron cargar los reportes." : "Cargando reportes…", resumenFallo);
+    if (!grupos) cuerpo = resumenFallo ? mensaje("No se pudieron cargar los reportes.", true) : esqueleto();
     else if (!grupos.length) cuerpo = mensaje(mensajeFiltro("todo"));
     else cuerpo = h("div", { class: "grupos" }, grupos.map((g) => botonGrupo(g, ahora)));
     return h("section", { class: "seccion-grupos", "aria-label": "Reportes" },
@@ -315,7 +315,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
   }
 
   function dibujarContenido(ahora) {
-    if (!cards.length && cargando) return [mensaje("Cargando…")];
+    if (!cards.length && cargando) return [esqueleto()];
     if (!cards.length && error) return [mensaje(textoErrorCarga("la bandeja", error instanceof SinConexion, reintentos), true)];
     const partes = [];
     if (error) partes.push(h("p", { class: "nota" }, error instanceof SinConexion ? "Sin conexión: se ve lo último que se cargó." : "No se pudo actualizar la bandeja."));

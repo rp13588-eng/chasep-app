@@ -68,3 +68,32 @@ export function textoVence(p, hoy) {
 export const llevaCirculo = (p) => p?.origen !== "correo";
 
 export const textoDeslizar = (p) => (p?.origen === "correo" ? "Ya no" : "Borrar");
+
+/**
+ * Cola de "quitar" con Deshacer: `quitar(id)` programa `enviar(id)` a los `esperarMs`; `deshacer(id)` lo cancela
+ * (true si alcanzó); `vaciar()` manda ya todo lo pendiente, una sola vez cada uno. Cada id lleva su propio reloj.
+ */
+export function colaQuitar({ esperarMs = 5000, enviar, reloj = { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (t) => clearTimeout(t) } }) {
+  const pendientes = new Map(); // id -> temporizador
+  return {
+    quitar(id) {
+      if (pendientes.has(id)) return;
+      pendientes.set(id, reloj.setTimeout(() => {
+        pendientes.delete(id);
+        enviar(id);
+      }, esperarMs));
+    },
+    deshacer(id) {
+      if (!pendientes.has(id)) return false;
+      reloj.clearTimeout(pendientes.get(id));
+      pendientes.delete(id);
+      return true;
+    },
+    vaciar() {
+      const ids = [...pendientes.keys()];
+      for (const id of ids) reloj.clearTimeout(pendientes.get(id));
+      pendientes.clear();
+      for (const id of ids) enviar(id);
+    },
+  };
+}

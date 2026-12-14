@@ -4,7 +4,7 @@ import { pedir, SinConexion } from "./api.js";
 import { obtener } from "./sesion.js";
 import { ordenarEstado, resumenEstado, textoSemaforo, textoHorario, cuandoProxima, cuandoLlego, textoErrorCarga } from "./logica.js";
 import { h, icono } from "./ui.js";
-import { mensajePanel, rutaTarjeta } from "./lista.js";
+import { mensajePanel, esqueleto, rutaTarjeta } from "./lista.js";
 
 const RECARGA_MS = 60000; // el semáforo cambia con la hora: mientras se ve, se vuelve a pedir cada minuto
 const COPIA_VIEJA_MS = 5 * 60000; // una respuesta más vieja que esto es la copia sin conexión (sw.js)
@@ -92,7 +92,7 @@ export function vistaEstado({ soloLectura = false } = {}) {
 
   function pintar() {
     if (!datos) {
-      if (cargando) return contenido.replaceChildren(mensajePanel("Cargando…"));
+      if (cargando) return contenido.replaceChildren(esqueleto());
       return contenido.replaceChildren(
         mensajePanel(textoErrorCarga("el estado", error instanceof SinConexion, reintentos, false), { alReintentar: reintentar }));
     }

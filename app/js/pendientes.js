@@ -4,13 +4,26 @@
 // lista). Tocar uno de correo lo abre. Los de correo no llevan círculo (llevaCirculo). Nada aquí envía nada.
 import { pedir, SinConexion } from "./api.js";
 import { textoErrorCarga } from "./logica.js";
-import { mensajePanel } from "./lista.js";
-import { etiquetaOrigen, textoFila, cuentasFila, textoVence, fechaValida, diaHoy, textoDeslizar, llevaCirculo } from "./pendientes-logica.js";
+import { mensajePanel, esqueleto } from "./lista.js";
+import { etiquetaOrigen, textoFila, cuentasFila, textoVence, fechaValida, diaHoy, textoDeslizar, llevaCirculo, colaQuitar } from "./pendientes-logica.js";
 import { h, aviso } from "./ui.js";
 
 const MAX_TEXTO = 200;
 const ANCHO_ACCION = 88; // lo que se abre al deslizar: el ancho del botón de atrás
 const UMBRAL = 44;
+
+/** El desmontaje de la vista de Pendientes que está montada (una sola a la vez). */
+let desmontarVistaActual = null;
+
+/** Aviso abajo con un botón (Deshacer), uno a la vez; se quita solo a los 5 s o al tocar el botón. */
+function avisoDeshacer(texto, alPulsar) {
+  document.querySelector(".aviso")?.remove();
+  const quitar = () => el.remove();
+  const el = h("div", { class: "aviso aviso-accion", role: "status" }, h("span", {}, texto),
+    h("button", { class: "aviso-boton", type: "button", onclick: () => { quitar(); alPulsar(); } }, "Deshacer"));
+  document.body.append(el);
+  setTimeout(quitar, 5000);
+}
 
 export function vistaPendientes({ soloLectura = false } = {}) {
   let datos = null; // { abiertos, hechos, correo }
@@ -44,7 +57,7 @@ export function vistaPendientes({ soloLectura = false } = {}) {
     try {
       const d = await pedir("/pendientes");
       if (t !== turno) return;
-      datos = { abiertos: d.abiertos ?? [], hechos: d.hechos ?? [], correo: d.correo };
+      datos = { abiertos: (d.abiertos ?? []).filter((x) => !quitados.has(x.id)), hechos: d.hechos ?? [], correo: d.correo };
       error = null;
       reintentos = 0;
     } catch (err) {
@@ -85,7 +98,16 @@ export function vistaPendientes({ soloLectura = false } = {}) {
     cargar();
   }
 
+  // Los PATCH de palomear salen en fila: un Deshacer inmediato no puede adelantarse al PATCH que aún va en camino.
+  let enVuelo = Promise.resolve();
+  function enFila(peticion) {
+    const esta = enVuelo.then(peticion);
+    enVuelo = esta.catch(() => {});
+    return esta;
+  }
+
   function palomear(p, hecho) {
+    if (hecho) avisoDeshacer("Hecho", () => palomear(p, false));
     cambiar(() => {
       if (hecho) {
         datos.abiertos = datos.abiertos.filter((x) => x.id !== p.id);
@@ -94,14 +116,36 @@ export function vistaPendientes({ soloLectura = false } = {}) {
         datos.hechos = datos.hechos.filter((x) => x.id !== p.id);
         datos.abiertos = [{ ...p, hecho: null }, ...datos.abiertos];
       }
-    }, () => pedir(`/pendientes/${encodeURIComponent(p.id)}`, { metodo: "PATCH", cuerpo: { hecho } }), "No se pudo guardar");
+    }, () => enFila(() => pedir(`/pendientes/${encodeURIComponent(p.id)}`, { metodo: "PATCH", cuerpo: { hecho } })), "No se pudo guardar");
   }
 
+  // Quitar: la fila se oculta al instante y el DELETE sale a los 5 s, para poder deshacer.
+  const quitados = new Map(); // id -> { p, i }
+  const cola = colaQuitar({
+    enviar: async (id) => {
+      const q = quitados.get(id);
+      quitados.delete(id);
+      try {
+        await pedir(`/pendientes/${encodeURIComponent(id)}`, { metodo: "DELETE", keepalive: true });
+      } catch (err) {
+        aviso(err instanceof SinConexion ? "Sin conexión: no se guardó" : q?.p.origen === "correo" ? "No se pudo quitar" : "No se pudo borrar");
+      }
+      if (vista.isConnected) cargar();
+    },
+  });
+
   function quitar(p) {
-    cambiar(() => {
-      datos.abiertos = datos.abiertos.filter((x) => x.id !== p.id);
-    }, () => pedir(`/pendientes/${encodeURIComponent(p.id)}`, { metodo: "DELETE" }),
-    p.origen === "correo" ? "No se pudo quitar" : "No se pudo borrar");
+    const i = Math.max(0, datos.abiertos.findIndex((x) => x.id === p.id));
+    quitados.set(p.id, { p, i });
+    datos.abiertos = datos.abiertos.filter((x) => x.id !== p.id);
+    pintar();
+    cola.quitar(p.id);
+    avisoDeshacer("Quitado", () => {
+      if (!cola.deshacer(p.id)) return aviso("Ya se quitó");
+      quitados.delete(p.id);
+      datos.abiertos.splice(Math.min(i, datos.abiertos.length), 0, p);
+      pintar();
+    });
   }
 
   function circulo(p, hecho) {
@@ -214,7 +258,7 @@ export function vistaPendientes({ soloLectura = false } = {}) {
       subtitulo.textContent = "";
       cuerpo.replaceChildren(error
         ? mensajePanel(textoErrorCarga("los pendientes", error instanceof SinConexion, reintentos, false), { alReintentar: () => { reintentos += 1; cargar(); } })
-        : mensajePanel("Cargando…"));
+        : esqueleto());
       return;
     }
     const hoy = diaHoy();
@@ -238,6 +282,31 @@ export function vistaPendientes({ soloLectura = false } = {}) {
 
   // Tocar fuera de la fila deslizada la cierra.
   vista.addEventListener("pointerdown", (e) => { if (abierta && !abierta.contains(e.target)) cerrarAbierta(); });
+
+  // Al salir de la vista (otra ruta) o al ocultarse la página, lo que esté por quitarse se manda ya.
+  function alOcultarse() {
+    cola.vaciar();
+    document.querySelector(".aviso-accion")?.remove(); // ya no hay nada que deshacer
+  }
+  function desmontar() {
+    cola.vaciar();
+    document.querySelector(".aviso-accion")?.remove();
+    globalThis.removeEventListener("hashchange", alCambiarRuta);
+    globalThis.removeEventListener("pagehide", alOcultarse);
+    document.removeEventListener("visibilitychange", alVisibilidad);
+    if (desmontarVistaActual === desmontar) desmontarVistaActual = null;
+  }
+  function alCambiarRuta() {
+    if (globalThis.location.hash.startsWith("#/pendientes")) return;
+    desmontar();
+  }
+  function alVisibilidad() { if (document.visibilityState === "hidden") alOcultarse(); }
+  // Si ya había una vista de Pendientes (se repintó en la misma ruta), la anterior suelta sus oyentes antes de que entre esta.
+  desmontarVistaActual?.();
+  desmontarVistaActual = desmontar;
+  globalThis.addEventListener("hashchange", alCambiarRuta);
+  globalThis.addEventListener("pagehide", alOcultarse);
+  document.addEventListener("visibilitychange", alVisibilidad);
 
   pintar();
   cargar();

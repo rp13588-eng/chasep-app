@@ -4,12 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https://chasep-reportes.chasep13588.workers.dev http://localhost:8787; connect-src 'self' https://chasep-reportes.chasep13588.workers.dev http://localhost:8787; frame-src https://chasep-reportes.chasep13588.workers.dev http://localhost:8787">
+<!-- La de media oscura va primero: gana mientras carga con el sistema en oscuro. tema.js pone las dos con el tema elegido. -->
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08142E">
 <meta name="theme-color" content="#E9EDF3">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="CHASEP">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>CHASEP Reportes</title>
+<!-- Clásico y bloqueante (sin module ni defer): pone el tema antes del primer pintado. -->
+<script src="js/tema-temprano.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
