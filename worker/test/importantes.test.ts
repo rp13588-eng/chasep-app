@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
 import { textoDeHtml } from "../src/gmail";
-import { reiniciarSimulado } from "../src/gmail-simulado";
+import { ajustarSimulado, reiniciarSimulado } from "../src/gmail-simulado";
 import { CONSULTA, MODELO, esDeTrabajo, revisarImportantes } from "../src/importantes";
 import { app } from "../src/index";
 import { resumenDeLas7 } from "../src/notificar";
@@ -145,6 +145,39 @@ describe("revisarImportantes", () => {
     await revisarImportantes(E, MEDIODIA);
     const p = peticionesClaude() as { messages: { content: string }[] }[];
     expect(p[0].messages[0].content).toContain('Lo que Alejandro dijo de correos anteriores:\n- De Paquetería <envios@paqueteria.ejemplo> · "Tu paquete va en camino" → sí era importante');
+  });
+});
+
+describe("pide algo (Pendientes)", () => {
+  const veredicto = (v: object) => forzarRespuestaClaude(mensajeClaude(JSON.stringify(v)));
+  const fila = (m: string) =>
+    env.DB.prepare("SELECT pide, que_pide, aviso FROM correo_importancia WHERE mensaje = ?").bind(m).first<{ pide: number; que_pide: string | null; aviso: number }>();
+
+  it("guarda pide y que_pide, y nunca en avisos", async () => {
+    await conectar();
+    await yaHabiaCorrido();
+    await revisarImportantes(E, MEDIODIA);
+    // El simulado contesta pide: false por defecto; s06 (cargo) es de Notificaciones.
+    expect(await fila("s01")).toEqual({ pide: 0, que_pide: null, aviso: 0 });
+    expect((await fila("s06"))?.aviso).toBe(1);
+
+    await env.DB.prepare("DELETE FROM correo_importancia WHERE mensaje = 's01'").run();
+    veredicto({ importante: false, razon: "Un recordatorio", pide: true, que_pide: "Te pide el manual" });
+    await revisarImportantes(E, MEDIODIA + 600_000);
+    expect(await fila("s01")).toEqual({ pide: 1, que_pide: "Te pide el manual", aviso: 0 });
+
+    // que_pide: hasta 90 caracteres.
+    await env.DB.prepare("DELETE FROM correo_importancia WHERE mensaje = 's01'").run();
+    veredicto({ importante: false, razon: "Un recordatorio", pide: true, que_pide: "x".repeat(150) });
+    await revisarImportantes(E, MEDIODIA + 900_000);
+    expect((await fila("s01"))?.que_pide).toHaveLength(90);
+
+    // El mismo correo, ahora en Notificaciones: aunque Claude diga que pide algo, no es pendiente.
+    await env.DB.prepare("DELETE FROM correo_importancia WHERE mensaje = 's01'").run();
+    ajustarSimulado("s01", { cat: "avisos" });
+    veredicto({ importante: false, razon: "Un recordatorio", pide: true, que_pide: "Te pide el manual" });
+    await revisarImportantes(E, MEDIODIA + 1_200_000);
+    expect(await fila("s01")).toMatchObject({ pide: 0, aviso: 1 });
   });
 });
 

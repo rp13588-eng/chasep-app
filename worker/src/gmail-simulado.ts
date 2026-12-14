@@ -22,11 +22,29 @@ const ORIGINALES: Ficticio[] = [
 // Estado que cambian "leído", "pendiente", "archivar" y "papelera" (por isolate). Las pruebas lo reinician.
 let FICTICIOS: Ficticio[] = ORIGINALES.map((f) => ({ ...f, recibidos: true }));
 // Lo que "envió" responder: el raw que llegó a messages/send, para que las pruebas lo revisen. Nada sale de aquí.
-let ENVIADOS: { raw: string; threadId: string }[] = [];
+// `ms`: cuándo; sale en su conversación como un mensaje con la etiqueta SENT (Pendientes: "ya contestó").
+let ENVIADOS: { raw: string; threadId: string; ms: number }[] = [];
 export const enviadosSimulados = () => ENVIADOS;
+// Cuántas llamadas recibió "Gmail" (las pruebas cuidan el límite de 50 subrequests del plan gratis).
+let LLAMADAS = 0;
+export const llamadasGmailSimuladas = () => LLAMADAS;
 export function reiniciarSimulado(): void {
   FICTICIOS = ORIGINALES.map((f) => ({ ...f, recibidos: true }));
   ENVIADOS = [];
+  LLAMADAS = 0;
+}
+/** Pruebas: un correo inventado más, en Recibidos. */
+export function agregarSimulado(f: Ficticio): void {
+  FICTICIOS.push({ recibidos: true, ...f });
+}
+/** Pruebas: cambia un correo inventado (edad, estrella, categoría…). */
+export function ajustarSimulado(id: string, cambios: Partial<Omit<Ficticio, "id">>): void {
+  const f = FICTICIOS.find((x) => x.id === id);
+  if (f) Object.assign(f, cambios);
+}
+/** Pruebas: Alejandro contestó la conversación de un correo (desde el iPhone, por ejemplo) a la hora `ms`. */
+export function contestarSimulado(id: string, ms = Date.now()): void {
+  ENVIADOS.push({ raw: "", threadId: `h-${id}`, ms });
 }
 
 const b64 = (t: string) => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -93,6 +111,13 @@ function coincide(f: Ficticio, q: string): boolean {
   return true;
 }
 
+const etiquetas = (f: Ficticio) => [
+  ...(f.cat === "promo" ? ["CATEGORY_PROMOTIONS"] : f.cat === "avisos" ? ["CATEGORY_UPDATES"] : []),
+  ...(f.no_leido ? ["UNREAD"] : []),
+  ...(f.estrella ? ["STARRED"] : []),
+  ...(f.recibidos ? ["INBOX"] : []),
+];
+
 export async function fetchSimulado(url: string, init?: RequestInit): Promise<Response> {
   const u = new URL(url);
   if (u.hostname === "oauth2.googleapis.com" && u.pathname === "/token") {
@@ -111,6 +136,7 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
   if (u.hostname === "oauth2.googleapis.com" && u.pathname === "/revoke") return json({});
   if (u.hostname === "www.googleapis.com" && u.pathname === "/calendar/v3/calendars/primary/events") return eventosSimulados(u);
   if (u.hostname !== "gmail.googleapis.com") return json({ error: "simulado" }, 404);
+  LLAMADAS++;
   const ruta = u.pathname.replace("/gmail/v1/users/me", "");
   if (ruta === "/profile") return json({ emailAddress: "alejandro@ejemplo.com" });
   if (ruta === "/messages") {
@@ -138,7 +164,7 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
   }
   if (ruta === "/messages/send" && init?.method === "POST") {
     const { raw = "", threadId = "" } = JSON.parse(String(init.body ?? "{}")) as { raw?: string; threadId?: string };
-    ENVIADOS.push({ raw, threadId });
+    ENVIADOS.push({ raw, threadId, ms: Date.now() });
     return json({ id: `enviado-${ENVIADOS.length}`, threadId });
   }
   const papelera = /^\/threads\/h-([^/]+)\/(trash|untrash)$/.exec(ruta);
@@ -148,18 +174,21 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
     f.papelera = papelera[2] === "trash";
     return json({ id: `h-${f.id}` });
   }
+  // Una conversación (Pendientes): el correo inventado y lo que Alejandro contestó en ella.
+  const hilo = /^\/threads\/h-([^/]+)$/.exec(ruta);
+  if (hilo && (init?.method ?? "GET") === "GET") {
+    const f = FICTICIOS.find((x) => x.id === hilo[1]);
+    if (!f || f.papelera) return json({ error: "no existe" }, 404);
+    const enviados = ENVIADOS.filter((e) => e.threadId === `h-${f.id}`).map((e) => ({ labelIds: ["SENT"], internalDate: String(e.ms) }));
+    return json({ messages: [{ labelIds: etiquetas(f), internalDate: String(Date.now() - f.horas * 3_600_000) }, ...enviados] });
+  }
   const m = /^\/messages\/([^/]+)$/.exec(ruta);
   const f = m && FICTICIOS.find((x) => x.id === m[1]);
   if (!f) return json({ error: "no existe" }, 404);
   return json({
     id: f.id,
     threadId: `h-${f.id}`,
-    labelIds: [
-      ...(f.cat === "promo" ? ["CATEGORY_PROMOTIONS"] : f.cat === "avisos" ? ["CATEGORY_UPDATES"] : []),
-      ...(f.no_leido ? ["UNREAD"] : []),
-      ...(f.estrella ? ["STARRED"] : []),
-      ...(f.recibidos ? ["INBOX"] : []),
-    ],
+    labelIds: etiquetas(f),
     snippet: f.extracto,
     internalDate: String(Date.now() - f.horas * 3_600_000),
     payload: u.searchParams.get("format") === "full"
@@ -170,19 +199,27 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
 
 /**
  * Agenda de mentira (resumen de las 6:00): tres eventos del día que pide `timeMin` (hora de CDMX) y uno cancelado que
- * no debe salir. Con AGENDA_SIMULADA = "no_activada" contesta como Google cuando falta activar Calendar en Google Cloud.
+ * no debe salir; si pide varios días (hoy y los próximos, en el resumen), además uno el tercer día del rango (pasado
+ * mañana). `llamadasAgendaSimuladas` cuenta las consultas. Con AGENDA_SIMULADA = "no_activada" contesta
+ * como Google cuando falta activar Calendar en Google Cloud.
  */
 let AGENDA_SIMULADA: "ok" | "no_activada" | "sin_permiso" = "ok";
+let LLAMADAS_AGENDA = 0;
+export const llamadasAgendaSimuladas = () => LLAMADAS_AGENDA;
 export function fijarAgendaSimulada(modo: typeof AGENDA_SIMULADA): void {
   AGENDA_SIMULADA = modo;
 }
 
 function eventosSimulados(u: URL): Response {
+  LLAMADAS_AGENDA++;
   if (AGENDA_SIMULADA === "no_activada")
     return json({ error: { code: 403, message: "Google Calendar API has not been used in project 1 before or it is disabled.", errors: [{ reason: "accessNotConfigured" }] } }, 403);
   if (AGENDA_SIMULADA === "sin_permiso")
     return json({ error: { code: 403, message: "Request had insufficient authentication scopes.", errors: [{ reason: "insufficientPermissions" }] } }, 403);
   const dia = (u.searchParams.get("timeMin") ?? "2026-12-14T00:00:00-06:00").slice(0, 10);
+  // Varios días (hoy y las fechas cercanas de Pendientes): los de hoy y uno más el tercer día del rango.
+  const varios = (u.searchParams.get("timeMax") ?? "").slice(0, 10) > dia;
+  const tercero = new Date(Date.parse(`${dia}T12:00:00Z`) + 2 * 86_400_000).toISOString().slice(0, 10);
   return json({
     items: [
       { status: "confirmed", summary: "Pago de la renta", start: { date: dia }, end: { date: dia } },
@@ -193,6 +230,9 @@ function eventosSimulados(u: URL): Response {
         attendees: [{ self: true, responseStatus: "declined" }],
       },
       { status: "confirmed", summary: "Zoom TMR", start: { dateTime: `${dia}T19:00:00-06:00` }, end: { dateTime: `${dia}T20:00:00-06:00` } },
+      ...(varios
+        ? [{ status: "confirmed", summary: "Revisión de inventario", start: { dateTime: `${tercero}T10:00:00-06:00` }, end: { dateTime: `${tercero}T11:00:00-06:00` } }]
+        : []),
     ],
   });
 }

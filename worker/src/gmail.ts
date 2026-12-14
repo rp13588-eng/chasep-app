@@ -32,6 +32,8 @@ export type Mensaje = {
   extracto: string;
   no_leido: boolean;
   estrella: boolean;
+  /** Notificaciones de Gmail (CATEGORY_UPDATES); en iCloud siempre false. Un aviso nunca es pendiente. */
+  aviso: boolean;
 };
 
 /** Gmail no respondió como se esperaba (red, 5xx, cuota). */
@@ -311,6 +313,7 @@ export async function listar(
       extracto: sinEntidades(d.snippet ?? ""),
       no_leido: etiquetas.includes("UNREAD"),
       estrella: etiquetas.includes("STARRED"),
+      aviso: etiquetas.includes("CATEGORY_UPDATES"),
     };
   });
   return { mensajes, siguiente: lista.nextPageToken ?? null };
@@ -329,6 +332,36 @@ export async function sinLeer(env: Cloudflare.Env, dias: number): Promise<Set<st
     pagina = lista.nextPageToken;
     if (!pagina) break;
   }
+  return r;
+}
+
+/** Lo que Pendientes necesita de una conversación: cuándo mandó Alejandro mensajes en ella (ms) y si sigue en Recibidos. */
+export type EstadoHilo = { enviados: number[]; en_recibidos: boolean };
+export const MAX_HILOS = 30;
+
+/**
+ * Pendientes: el estado de hasta 30 conversaciones, en paralelo. Una que ya no existe (404) sale sin Recibidos. 401:
+ * SinGmail; otra falla: ErrorGmail (la lista sale sin filtrar).
+ */
+export async function estadoHilos(env: Cloudflare.Env, hilos: string[]): Promise<Map<string, EstadoHilo>> {
+  const r = new Map<string, EstadoHilo>();
+  const lista = [...new Set(hilos)].slice(0, MAX_HILOS);
+  if (!lista.length) return r;
+  const token = await acceso(env);
+  const campos = new URLSearchParams({ format: "minimal", fields: "messages(labelIds,internalDate)" });
+  await Promise.all(lista.map(async (hilo) => {
+    try {
+      const h = await gmailGet<{ messages?: { labelIds?: string[]; internalDate?: string }[] }>(env, token, `/threads/${hilo}?${campos}`);
+      const mensajes = h.messages ?? [];
+      r.set(hilo, {
+        enviados: mensajes.filter((m) => (m.labelIds ?? []).includes("SENT")).map((m) => Number(m.internalDate ?? 0)),
+        en_recibidos: mensajes.some((m) => (m.labelIds ?? []).includes("INBOX")),
+      });
+    } catch (e) {
+      if (e instanceof ErrorGmail && e.message === "Gmail 404") r.set(hilo, { enviados: [], en_recibidos: false });
+      else throw e;
+    }
+  }));
   return r;
 }
 
@@ -386,6 +419,7 @@ export async function leer(env: Cloudflare.Env, id: string): Promise<Detalle> {
     extracto: sinEntidades(m.snippet ?? ""),
     no_leido: etiquetas.includes("UNREAD"),
     estrella: etiquetas.includes("STARRED"),
+    aviso: etiquetas.includes("CATEGORY_UPDATES"),
     en_recibidos: etiquetas.includes("INBOX"),
     adjuntos: m.payload ? adjuntosDe(m.payload) : [],
     html: cuerpo?.tipo === "html",

@@ -8,6 +8,7 @@ import { rutaCorreo } from "./correo-logica.js";
 import { abrirSeccionCorreo } from "./correo.js";
 import { rutaReporte, mensajePanel } from "./lista.js";
 import { TEMAS, temasInicio, kpiDeTema, saludo, fechaLarga, cuentasHoy } from "./inicio-logica.js";
+import { textoFila, cuentasFila } from "./pendientes-logica.js";
 import { cajaPregunta } from "./pregunta.js";
 import { h, cifras } from "./ui.js";
 
@@ -15,12 +16,16 @@ const RECARGA_MS = 60000;
 const TIPOS_KPI = [...new Set(TEMAS.flatMap((t) => t.kpi))];
 const ORDEN = ["ventas", "correo", "equipo", "finanzas", "otros"];
 const NOMBRE = "Alejandro";
+// Pendientes revisa el correo en Gmail (varias llamadas): en el inicio basta cada 5 min, no en cada recarga de 60 s.
+const PENDIENTES_MS = 5 * 60000;
 
 export function vistaInicio() {
   let resumen = null;
   let tipos = null;
   let cardsKpi = [];
   let correo = null; // { conectado, importantes: [...] | null, trabajo: { n, mas } | null }
+  let pendientes = null; // { abiertos, hoy } de GET /pendientes
+  let pendientesEn = 0;
   let error = null;
   let reintentos = 0;
   let turno = 0;
@@ -30,6 +35,7 @@ export function vistaInicio() {
   const fecha = h("p", { class: "inicio-fecha" }, fechaLarga());
   const hoy = h("section", { class: "inicio-hoy", "aria-label": "Lo de hoy" });
   const temas = h("div", { class: "inicio-temas" });
+  const filaPendientes = h("small", {}, "Cargando…");
   const vista = h("section", { class: "vista inicio" },
     h("header", { class: "inicio-saludo" },
       h("div", {}, titulo, fecha),
@@ -38,6 +44,10 @@ export function vistaInicio() {
     h("a", { class: "inicio-resumen", href: "#/resumen" },
       h("span", { class: "inicio-resumen-sol", "aria-hidden": "true" }, "☀"),
       h("span", { class: "inicio-fila-textos" }, h("b", {}, "Resumen de las 6:00"), h("small", {}, "Ventas, correo, agenda y lo urgente")),
+      h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›")),
+    h("a", { class: "inicio-resumen inicio-pendientes", href: "#/pendientes" },
+      h("span", { class: "inicio-resumen-sol", "aria-hidden": "true" }, "✓"),
+      h("span", { class: "inicio-fila-textos" }, h("b", {}, "Pendientes"), filaPendientes),
       h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›")),
     cajaPregunta(),
     temas,
@@ -60,24 +70,29 @@ export function vistaInicio() {
   async function cargar() {
     const t = ++turno;
     try {
-      const [res, config, kpis, co] = await Promise.all([
+      const [res, config, kpis, co, pend] = await Promise.all([
         pedir("/bandeja/resumen"),
         tipos ? null : pedir("/config").catch(() => null),
         pedir(`/cards?vista=historial&tipo=${TIPOS_KPI.join(",")}&limite=30`).catch(() => null),
         cargarCorreo().catch(() => null),
+        Date.now() - pendientesEn > PENDIENTES_MS ? pedir("/pendientes").catch(() => null) : null,
       ]);
       if (t !== turno) return;
       resumen = Array.isArray(res.tipos) ? res.tipos : [];
       if (config?.tipos) tipos = config.tipos;
       if (kpis) cardsKpi = kpis.cards;
       if (co) correo = co;
+      if (pend) {
+        pendientes = cuentasFila(pend);
+        pendientesEn = Date.now();
+      }
       error = null;
       reintentos = 0;
     } catch (err) {
       if (t !== turno) return;
       error = err;
     }
-    if (pintado.alTerminar(JSON.stringify([resumen, tipos, cardsKpi, correo, error?.name, reintentos]))) pintar();
+    if (pintado.alTerminar(JSON.stringify([resumen, tipos, cardsKpi, correo, pendientes, error?.name, reintentos]))) pintar();
   }
 
   function numero(href, valor, texto, { destacado = false, alTocar = null } = {}) {
@@ -158,6 +173,7 @@ export function vistaInicio() {
     const ahora = new Date();
     titulo.textContent = `${saludo(ahora)}, ${NOMBRE}`;
     fecha.textContent = fechaLarga(ahora);
+    filaPendientes.textContent = pendientes ? textoFila(pendientes.abiertos, pendientes.hoy, pendientes.vencidos) : resumen || error ? "Ver y anotar lo que te toca" : "Cargando…";
     if (!resumen) {
       hoy.replaceChildren();
       temas.replaceChildren(error

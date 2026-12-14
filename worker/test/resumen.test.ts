@@ -1,8 +1,9 @@
 import { env } from "cloudflare:workers";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { eventosDe } from "../src/agenda";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { eventosDe, partirAgenda } from "../src/agenda";
 import { forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
-import { fijarAgendaSimulada } from "../src/gmail-simulado";
+import { fijarAgendaSimulada, llamadasAgendaSimuladas, llamadasGmailSimuladas, reiniciarSimulado } from "../src/gmail-simulado";
+import { ErrorIcloud, usarTransporte } from "../src/icloud";
 import { app } from "../src/index";
 import { armarResumen, avisoDe, avisosDeCalendario, resumenDeLas6 } from "../src/resumen";
 import { ingestar, sesionDePrueba, subirArchivo } from "./ayudas";
@@ -45,6 +46,9 @@ const importante = (mensaje: string, recibido: string, opinion: string | null = 
   ).bind(mensaje, recibido, opinion).run();
 
 beforeEach(async () => {
+  // El reloj fijo en SEIS: con el reloj real, después de las 22:00 de CDMX (silencio) ingestar deja avisos de la noche
+  // en avisos_pendientes y las pruebas que los insertan a mano chocaban con su UNIQUE.
+  vi.setSystemTime(SEIS);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM cards"),
     env.DB.prepare("DELETE FROM resumen_diario"),
@@ -53,7 +57,9 @@ beforeEach(async () => {
     env.DB.prepare("DELETE FROM avisos_pendientes"),
     env.DB.prepare("DELETE FROM faltas"),
     env.DB.prepare("DELETE FROM llegadas"),
+    env.DB.prepare("DELETE FROM pendientes"),
   ]);
+  reiniciarSimulado();
   auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
   reiniciarClaudeSimulado();
   fijarAgendaSimulada("ok");
@@ -62,7 +68,10 @@ beforeEach(async () => {
   const r = await pedir("/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...config, silencio: { activo: true, inicio: "22:00", fin: "06:00" } }) });
   expect(r.status).toBe(200);
 });
-afterEach(() => fijarAgendaSimulada("ok"));
+afterEach(() => {
+  fijarAgendaSimulada("ok");
+  vi.useRealTimers();
+});
 
 describe("piezas", () => {
   it("quincena, víspera y cierre de mes", () => {
@@ -86,6 +95,25 @@ describe("piezas", () => {
     expect(ev[0]).toMatchObject({ todo_el_dia: true, inicio: null });
   });
 
+  it("agenda de hoy y próximos de una sola consulta: lo que ya empezó (hoy o antes) no sale en próximos", () => {
+    // Como los da Google: por hora de inicio.
+    const eventos = eventosDe([
+      { status: "confirmed", summary: "Convención (empezó ayer)", start: { date: "2026-12-14" }, end: { date: "2026-12-17" } },
+      { status: "confirmed", summary: "Junta", start: { dateTime: "2026-12-15T09:00:00-06:00" }, end: { dateTime: "2026-12-15T10:00:00-06:00" } },
+      { status: "confirmed", summary: "Viaje (empieza hoy y sigue mañana)", start: { dateTime: "2026-12-15T18:00:00-06:00" }, end: { dateTime: "2026-12-16T12:00:00-06:00" } },
+      { status: "confirmed", summary: "Revisión", start: { dateTime: "2026-12-17T10:00:00-06:00" }, end: { dateTime: "2026-12-17T11:00:00-06:00" } },
+      { status: "confirmed", summary: "Cierre", start: { date: "2026-12-18" }, end: { date: "2026-12-19" } },
+    ]);
+    const { hoy, proxima } = partirAgenda({ estado: "ok", eventos }, "2026-12-15");
+    expect(hoy.estado).toBe("ok");
+    expect(hoy.eventos.map((e) => e.titulo)).toEqual(["Convención (empezó ayer)", "Junta", "Viaje (empieza hoy y sigue mañana)"]);
+    expect(proxima.eventos.map((e) => e.titulo)).toEqual(["Revisión", "Cierre"]);
+    expect(partirAgenda({ estado: "sin_permiso", eventos: [] }, "2026-12-15")).toEqual({
+      hoy: { estado: "sin_permiso", eventos: [] },
+      proxima: { estado: "sin_permiso", eventos: [] },
+    });
+  });
+
   it("el aviso: primera línea de Ventas y los conteos", () => {
     const d = avisoDe({
       fecha: "2026-12-15",
@@ -105,6 +133,20 @@ describe("piezas", () => {
 });
 
 describe("armarResumen", () => {
+  it("urgentes y pendientes juntos: '1 urgente · 5 pendientes'", () => {
+    const base = {
+      fecha: "2026-12-15",
+      ventas: { lineas: [], fuente: "kpi" as const, reportes: [] },
+      correo: [],
+      agenda: { estado: "ok" as const, eventos: [] },
+    };
+    const urg = (n: number) => Array.from({ length: n }, (_, i) => ({ texto: `u${i}`, ruta: "#/inicio" }));
+    const pend = (n: number) => ({ abiertos: n, lineas: [] });
+    expect(avisoDe({ ...base, urgente: urg(1), pendientes: pend(5) }, 0).cuerpo).toBe("1 urgente · 5 pendientes");
+    expect(avisoDe({ ...base, urgente: urg(2), pendientes: pend(1) }, 0).cuerpo).toBe("2 urgentes · 1 pendiente");
+    expect(avisoDe({ ...base, urgente: urg(2), pendientes: pend(0) }, 0).cuerpo).toBe("2 pendientes urgentes");
+  });
+
   it("junta ventas (Claude), correo, agenda y urgente", async () => {
     await conectar();
     await reportesDeVentas();
@@ -166,6 +208,110 @@ describe("armarResumen", () => {
     expect((await armarResumen(E, SEIS)).contenido.agenda).toEqual({ estado: "sin_permiso", eventos: [] });
     const estado = (await (await pedir("/correo/estado")).json()) as { agenda: boolean };
     expect(estado.agenda).toBe(false);
+  });
+});
+
+/** Un pendiente a mano (texto inventado). */
+const aMano = (texto: string, fecha: string | null) =>
+  env.DB.prepare("INSERT INTO pendientes (texto, fecha_limite, origen, creado) VALUES (?, ?, 'mano', ?)").bind(texto, fecha, new Date(SEIS).toISOString()).run();
+
+/** Una fila de Importantes con `pide = 1` para un correo simulado de Gmail, recibido hace `horas` horas. */
+const pideAlgo = (mensaje: string, de: string, quePide: string, horas: number) =>
+  env.DB.prepare(
+    `INSERT INTO correo_importancia (mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, pide, que_pide, aviso)
+     VALUES (?1, 'h-' || ?1, ?2, 'x@ejemplo.com', 'Asunto', ?3, 0, 'Pide algo', 1, ?4, 0)`,
+  ).bind(mensaje, de, new Date(SEIS - horas * 3_600_000).toISOString(), quePide).run();
+
+describe("pendientes en el resumen", () => {
+  it("sección pendientes", async () => {
+    await conectar();
+    await aMano("Pagar la luz", "2026-12-14");
+    await aMano("Llamar al contador", "2026-12-15");
+    await aMano("Comprar tóner", null);
+    await pideAlgo("s04", "Distribuidor Norte", "Te pregunta si recogen el pedido el lunes", 30);
+
+    const { contenido } = await armarResumen(E, SEIS);
+    // Vencidos, de hoy, correos sin respuesta y los próximos 3 días (el evento del jueves 17 sale del calendario).
+    expect(contenido.pendientes).toEqual({
+      abiertos: 4,
+      lineas: [
+        { texto: "Venció Lun 14 · Pagar la luz", ruta: "#/pendientes" },
+        { texto: "Hoy · Llamar al contador", ruta: "#/pendientes" },
+        { texto: "Te pregunta si recogen el pedido el lunes · Distribuidor Norte", ruta: "#/correo/s04" },
+        { texto: "Jue 17 · Revisión de inventario", ruta: "#/resumen" },
+      ],
+    });
+    expect(avisoDe(contenido, 0).cuerpo.split("\n").at(-1)?.split(" · ")).toContain("4 pendientes");
+  });
+
+  it("tope de 8", async () => {
+    for (let i = 1; i <= 12; i++) await aMano(`Tarea ${i}`, "2026-12-15");
+    const { contenido } = await armarResumen(E, SEIS);
+    expect(contenido.pendientes?.abiertos).toBe(12);
+    expect(contenido.pendientes?.lineas).toHaveLength(8);
+  });
+
+  it("pendiente con fecha en los próximos 3 días junto a los eventos, por día; después de 3 días no sale", async () => {
+    await conectar();
+    await aMano("Entregar papelería", "2026-12-16");
+    await aMano("Junta de cierre", "2026-12-18");
+    await aMano("Más adelante", "2026-12-19");
+    const { contenido } = await armarResumen(E, SEIS);
+    expect(contenido.pendientes?.lineas.map((l) => l.texto)).toEqual([
+      "Mié 16 · Entregar papelería",
+      "Jue 17 · Revisión de inventario",
+      "Vie 18 · Junta de cierre",
+    ]);
+    expect(contenido.pendientes?.abiertos).toBe(3);
+  });
+
+  it("en el cron no llama a Gmail ni a iCloud para los correos, y la agenda es una sola llamada (plan gratis: 50 subrequests)", async () => {
+    await conectar();
+    for (const [i, id] of ["s01", "s02", "s04", "s06", "s07", "s09"].entries()) await pideAlgo(id, `Remitente ${i}`, `Te pide algo ${i}`, 1 + i);
+    // s02 ya está contestado o archivado (lo anotó la última consulta de Pendientes): no sale.
+    await env.DB.prepare("UPDATE correo_importancia SET resuelto = ? WHERE mensaje = 's02'").bind(new Date(SEIS - 3_600_000).toISOString()).run();
+    let sesionesIcloud = 0;
+    usarTransporte(() => {
+      sesionesIcloud++;
+      throw new ErrorIcloud("no debe abrir iCloud");
+    });
+    try {
+      const gmail = llamadasGmailSimuladas();
+      const agenda = llamadasAgendaSimuladas();
+      const { contenido } = await armarResumen(E, SEIS);
+      expect(llamadasGmailSimuladas() - gmail).toBe(0);
+      expect(llamadasAgendaSimuladas() - agenda).toBe(1);
+      expect(sesionesIcloud).toBe(0);
+      expect(contenido.agenda.eventos.map((e) => e.titulo)).toEqual(["Pago de la renta", "Junta de líderes", "Zoom TMR"]);
+      // Solo de D1 y sin los resueltos (después van los próximos 3 días).
+      expect(contenido.pendientes?.lineas.map((l) => l.ruta).filter((r) => r.startsWith("#/correo/"))).toEqual(["#/correo/s01", "#/correo/s04", "#/correo/s06", "#/correo/s07", "#/correo/s09"]);
+      expect(contenido.pendientes?.abiertos).toBe(5);
+    } finally {
+      usarTransporte(null);
+    }
+  });
+
+  it("sin Gmail salen los de D1, y si los pendientes truenan el resumen sale sin la sección", async () => {
+    await aMano("Llamar al contador", "2026-12-15");
+    await pideAlgo("s04", "Distribuidor Norte", "Te pregunta por el pedido", 30);
+    let { contenido } = await armarResumen(E, SEIS);
+    expect(contenido.pendientes?.lineas.map((l) => l.texto)).toEqual(["Hoy · Llamar al contador", "Te pregunta por el pedido · Distribuidor Norte"]);
+
+    await env.DB.prepare("ALTER TABLE pendientes RENAME TO pendientes_x").run();
+    try {
+      const errores: string[] = [];
+      ({ contenido } = await armarResumen(E, SEIS, errores));
+      expect(contenido.pendientes).toBeUndefined();
+      expect(contenido.agenda.estado).toBe("sin_conexion");
+      expect(errores.join()).toContain("pendientes");
+    } finally {
+      await env.DB.prepare("ALTER TABLE pendientes_x RENAME TO pendientes").run();
+    }
+  });
+
+  it("un resumen viejo, guardado sin pendientes, arma su aviso igual", () => {
+    const viejo = { fecha: "2026-12-14", ventas: { lineas: [], fuente: "kpi" as const, reportes: [] }, correo: [], agenda: { estado: "ok" as const, eventos: [] }, urgente: [] };
+    expect(avisoDe(viejo, 0).cuerpo).toBe("Sin novedades");
   });
 });
 

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
-import { fijarAgendaSimulada } from "../src/gmail-simulado";
+import { fijarAgendaSimulada, llamadasGmailSimuladas } from "../src/gmail-simulado";
 import { app } from "../src/index";
 import { armarContexto, fechaHumana, textoAgenda } from "../src/pregunta";
 import { ingestar, sesionDePrueba, subirArchivo } from "./ayudas";
@@ -54,6 +54,7 @@ beforeEach(async () => {
     env.DB.prepare("DELETE FROM correo_cuenta"),
     env.DB.prepare("DELETE FROM faltas"),
     env.DB.prepare("DELETE FROM llegadas"),
+    env.DB.prepare("DELETE FROM pendientes"),
   ]);
   auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
   reiniciarClaudeSimulado();
@@ -70,8 +71,8 @@ describe("piezas", () => {
     const ok = textoAgenda("Hoy", "2026-12-13", {
       estado: "ok",
       eventos: [
-        { titulo: "Pago de la renta", inicio: null, fin: null, todo_el_dia: true, lugar: null },
-        { titulo: "Junta", inicio: "2026-12-13T09:00:00-06:00", fin: "2026-12-13T10:30:00-06:00", todo_el_dia: false, lugar: "Oficina" },
+        { titulo: "Pago de la renta", dia: "2026-12-13", inicio: null, fin: null, todo_el_dia: true, lugar: null },
+        { titulo: "Junta", dia: "2026-12-13", inicio: "2026-12-13T09:00:00-06:00", fin: "2026-12-13T10:30:00-06:00", todo_el_dia: false, lugar: "Oficina" },
       ],
     });
     expect(ok).toBe("Hoy (2026-12-13): todo el día Pago de la renta; 9:00–10:30 Junta (Oficina).");
@@ -108,6 +109,63 @@ describe("el contexto", () => {
     expect(ctx.fuentes.R1).toEqual({ titulo: expect.any(String), ruta: "#/tarjeta/budget-D-nueva" });
     expect(ctx.fuentes.C1.ruta).toBe("#/correo/m1");
     expect(ctx.fuentes.R2).toBeUndefined();
+  });
+
+  it("sabe qué tengo pendiente", async () => {
+    const ahora = Date.parse("2026-12-15T18:00:00Z");
+    const alta = (texto: string, fecha: string | null, hecho: string | null = null) =>
+      env.DB.prepare("INSERT INTO pendientes (texto, fecha_limite, origen, creado, hecho) VALUES (?, ?, 'mano', ?, ?)").bind(texto, fecha, hace(1), hecho).run();
+    await alta("Mandar la lista de precios a la oficina", "2026-12-16");
+    await alta("Comprar tóner", null);
+    await alta("Ya lo hice", null, hace(0));
+    const ctx = await armarContexto(E, ahora);
+    const bloque = ctx.texto.slice(ctx.texto.indexOf("PENDIENTES:"));
+    expect(ctx.texto.indexOf("PENDIENTES:")).toBeGreaterThan(ctx.texto.indexOf("AGENDA:"));
+    expect(bloque).toContain("[PENDIENTES] Mandar la lista de precios a la oficina (para el 2026-12-16)");
+    expect(bloque).toContain("[PENDIENTES] Comprar tóner (sin fecha)");
+    expect(ctx.texto).not.toContain("Ya lo hice");
+    expect(ctx.fuentes.PENDIENTES).toEqual({ titulo: "Pendientes", ruta: "#/pendientes" });
+  });
+
+  it("los correos que piden algo, de D1 y sin llamar a Gmail", async () => {
+    const ahora = Date.now();
+    const pide = (mensaje: string, hilo: string, de: string, quePide: string | null, dias: number) =>
+      env.DB.prepare(
+        `INSERT INTO correo_importancia (mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, pide, que_pide, aviso)
+         VALUES (?1, ?2, ?3, 'x@ejemplo.com', 'Asunto ' || ?1, ?4, 0, 'Pide algo', 1, ?5, 0)`,
+      ).bind(mensaje, hilo, de, new Date(ahora - dias * 86_400_000).toISOString(), quePide).run();
+    await pide("g1", "h-g1", "Distribuidor Norte", "Te pide el inventario", 1);
+    await pide("g2", "h-g2", "Oficina", null, 2); // sin que_pide: sale el asunto
+    await pide("g3v", "h-g3", "Proveedor", "Te pidió una cotización", 3); // la misma conversación: sale solo la más nueva
+    await pide("g3", "h-g3", "Proveedor", "Te pide confirmar la cotización", 2);
+    await pide("g4", "h-g4", "Banco Ejemplo", "Te pide firmar", 1); // descartado con "Ya no"
+    await pide("g5v", "h-g5", "Contador", "Te pidió facturas", 20); // fuera de los 14 días
+    await pide(`ic-1-9`, `ic-1-9`, "Agencia", "Te pide la fecha del evento", 1);
+    await pide("g6", "h-g6", "Cliente *Uno*", "Te pide _la_ garantía", 1); // marcas de formato: se limpian
+    await pide("g7", "h-g7", "Proveedor Sur", "Te pide el pedido de enero", 1); // ya contestado (resuelto): no sale
+    await env.DB.prepare("UPDATE correo_importancia SET resuelto = ?1 WHERE mensaje = 'g7'").bind(new Date(ahora).toISOString()).run();
+    await env.DB.prepare("INSERT INTO pendientes (texto, origen, creado) VALUES ('Pagar *la* luz', 'mano', ?1)").bind(new Date(ahora).toISOString()).run();
+    await env.DB.prepare("INSERT INTO pendientes (texto, origen, origen_id, cuenta, creado, descartado) VALUES ('Ya no', 'correo', 'g4', 'gmail', ?1, ?1)")
+      .bind(new Date(ahora).toISOString()).run();
+    await conectar();
+    const antes = llamadasGmailSimuladas();
+    const ctx = await armarContexto(E, ahora);
+    expect(llamadasGmailSimuladas()).toBe(antes);
+    const bloque = ctx.texto.slice(ctx.texto.indexOf("PENDIENTES:"), ctx.texto.indexOf("\n\n", ctx.texto.indexOf("PENDIENTES:")));
+    expect(bloque).toContain("[PENDIENTES] - Te pide el inventario · correo de Distribuidor Norte");
+    expect(bloque).toContain("[PENDIENTES] - Asunto g2 · correo de Oficina");
+    expect(bloque).toContain("[PENDIENTES] - Te pide confirmar la cotización · correo de Proveedor");
+    expect(bloque).toContain("[PENDIENTES] - Te pide la fecha del evento · correo de Agencia");
+    expect(bloque).not.toContain("Te pidió una cotización");
+    expect(bloque).not.toContain("Te pide firmar");
+    expect(bloque).not.toContain("Te pidió facturas");
+    expect(bloque).not.toContain("Te pide el pedido de enero");
+    expect(bloque).toContain("[PENDIENTES] - Te pide la garantía · correo de Cliente Uno");
+    expect(bloque).toContain("[PENDIENTES] Pagar la luz (sin fecha)");
+    // Honesto: la marca de contestado es tan fresca como la última vez que se abrió Pendientes.
+    expect(bloque).toContain("pidieron algo");
+    expect(bloque).not.toContain("sin respuesta");
+    expect(bloque).not.toContain("No hay pendientes abiertos");
   });
 
   it("sin Google conectado lo dice en vez de tronar", async () => {

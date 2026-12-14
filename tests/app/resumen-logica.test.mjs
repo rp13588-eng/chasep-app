@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TEMAS_VENTAS, textoAgenda, horaEvento, fechaResumen, esDeHoy, nombreCuenta } from "../../app/js/resumen-logica.js";
+import { TEMAS_VENTAS, textoAgenda, horaEvento, fechaResumen, esDeHoy, nombreCuenta, pendientesDe } from "../../app/js/resumen-logica.js";
 import { analizar } from "../../app/js/rutas.js";
 
 test("rótulos de Ventas", () => {
@@ -32,4 +32,17 @@ test("cuenta del correo y la ruta #/resumen", () => {
   assert.equal(nombreCuenta("icloud"), "iCloud");
   assert.equal(nombreCuenta("gmail"), "Gmail");
   assert.deepEqual(analizar("#/resumen"), { nombre: "resumen", id: null });
+});
+
+test("pendientes del resumen: los viejos no los traen y no truena", () => {
+  assert.equal(pendientesDe({ fecha: "2026-12-12", ventas: {}, correo: [], agenda: {}, urgente: [] }), null);
+  assert.equal(pendientesDe(null), null);
+  assert.equal(pendientesDe({ pendientes: { abiertos: "x", lineas: null } }), null);
+  const p = { abiertos: 4, lineas: [{ texto: "Hoy · Llamar al banco", ruta: "#/pendientes" }, { texto: "sin ruta" }, { ruta: "#/x" }] };
+  assert.deepEqual(pendientesDe({ pendientes: p }), {
+    abiertos: 4,
+    lineas: [{ texto: "Hoy · Llamar al banco", ruta: "#/pendientes" }, { texto: "sin ruta", ruta: "#/pendientes" }],
+    mas: 2,
+  });
+  assert.deepEqual(pendientesDe({ pendientes: { abiertos: 0, lineas: [] } }), { abiertos: 0, lineas: [], mas: 0 });
 });

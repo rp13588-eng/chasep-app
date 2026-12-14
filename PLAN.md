@@ -542,6 +542,21 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
 - [ ] Ver el primer resumen real a las 6:00 y su costo en Claude.
 - [ ] Después: pendientes de juntas (Plaud, idea 5). Adeudos: fuera por ahora.
 
+### Pendientes del día (13-dic-2026)
+Lista "Pendientes" en la app (a mano, WhatsApp y correos que piden algo), también en el resumen de las 6:00 y en Pregúntale. Sus palabras: "A: lista propia", "Todo menos publicidad", "Sí, apruebo", "Con revisor por paso". Diseño: `docs/superpowers/specs/2026-12-13-pendientes-del-dia-design.md`. Rama `pendientes` (commits 6657dc5 a e65cf79 y el de cierre), sin publicar.
+- [x] Migración 0016 y lista a mano (`worker/src/pendientes.ts`).
+- [x] WhatsApp: `/ingest` tipo `pendientes` convierte el pie en filas, sin tarjeta (`pendientes-datos.ts`); texto para Workflow en `docs/pendientes/whatsapp.md`.
+- [x] Correo: los que piden algo (`pide`) y las estrellas, calculados al pedir; "Ya no" por conversación; tope de llamadas a Gmail (`pendientes-correo.ts`).
+- [x] Resumen de las 6:00 y Pregúntale (bloque PENDIENTES, correos solo de D1).
+- [x] App: `#/pendientes`, fila en el Inicio y sección en `#/resumen`.
+- [x] Pruebas: Worker 411, app 336, watcher 240, tools 21; tsc limpio; secretos 0.
+- [ ] Publicar (con su OK): migración 0016 remota, Worker, app.
+- [ ] Alejandro pega `docs/pendientes/whatsapp.md` en su chat principal.
+- Decidido por Alejandro (13-dic-2026, "Como recomiendas"):
+  - [x] Estrella: el correo con estrella lleva "★" (U+2605, texto en el color de la fila, nunca el emoji amarillo) en vez de "⭐" (`pendientes-correo.ts`). Los avisos de Importantes y del resumen conservan su "⭐".
+  - [x] Círculo: los de correo no llevan círculo; solo deslizar a la izquierda ("Ya no") y tocar para abrir. Manuales y de WhatsApp lo conservan (`llevaCirculo`, `pendientes-logica.js`).
+  - [x] Aviso de las 6:00: "1 urgente · 5 pendientes" (singular y plural); sin pendientes, sigue "N pendientes urgentes" (`avisoDe`, `resumen.ts`).
+
 ## Terminado cuando
 
 Del encargo:
