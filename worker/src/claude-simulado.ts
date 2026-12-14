@@ -70,6 +70,17 @@ export async function fetchClaudeSimulado(entrada: RequestInfo | URL, init?: Req
     }
     return mensajeClaude(JSON.stringify({ lineas, cifras }));
   }
+  // Pregúntale a Claude: contesta con el KPI del primer reporte (o, si preguntan por la agenda, con la de hoy).
+  if (cuerpo.system?.startsWith("Contestas preguntas")) {
+    const pregunta = /<pregunta>\n([\s\S]*?)\n<\/pregunta>/.exec(texto)?.[1] ?? "";
+    if (/agenda|hoy tengo|qué tengo/i.test(pregunta)) {
+      const hoy = /^\[AGENDA\] Hoy \([^)]+\): (.+)$/m.exec(texto)?.[1] ?? "sin eventos.";
+      return mensajeClaude(JSON.stringify({ respuesta: `Hoy tienes: ${hoy}`, fuentes: ["AGENDA"], sin_datos: false }));
+    }
+    const r = /^\[(R\d+)\] [^·]+· (.+) \(\d{4}-\d{2}-\d{2}\)\n(?:KPI: (.+))?/m.exec(texto);
+    if (!r?.[3]) return mensajeClaude(JSON.stringify({ respuesta: "No tengo ese dato en tus reportes.", fuentes: [], sin_datos: true }));
+    return mensajeClaude(JSON.stringify({ respuesta: `Según ${r[2]}: ${r[3]}.`, fuentes: [r[1]], sin_datos: false }));
+  }
   const correo = /<correo>([\s\S]*)<\/correo>/.exec(texto)?.[1] ?? "";
   const importante = IMPORTANTE.test(correo);
   return mensajeClaude(JSON.stringify({ importante, razon: importante ? "Habla de dinero o de un pedido que te toca revisar" : "Aviso informativo" }));

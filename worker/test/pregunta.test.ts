@@ -1,0 +1,171 @@
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import { forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
+import { fijarAgendaSimulada } from "../src/gmail-simulado";
+import { app } from "../src/index";
+import { armarContexto, fechaHumana, textoAgenda } from "../src/pregunta";
+import { ingestar, sesionDePrueba, subirArchivo } from "./ayudas";
+
+const E = { ...env, CLAUDE_SIMULADO: "1", CORREO_SIMULADO: "1" } as Cloudflare.Env;
+
+let auth: Record<string, string>;
+const pedir = (ruta: string, init: RequestInit = {}, entorno = E) =>
+  Promise.resolve(app.request(`https://worker.prueba${ruta}`, { ...init, headers: { ...auth, ...(init.headers ?? {}) } }, entorno));
+const preguntar = (texto: unknown, entorno = E) =>
+  pedir("/pregunta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto }) }, entorno);
+
+async function conectar() {
+  const r = await pedir("/correo/conectar", { method: "POST" });
+  const state = new URL(((await r.json()) as { url: string }).url).searchParams.get("state") as string;
+  expect((await pedir(`/correo/oauth/callback?state=${encodeURIComponent(state)}&code=simulado`)).status).toBe(200);
+}
+
+const hace = (dias: number) => new Date(Date.now() - dias * 86_400_000).toISOString();
+
+async function reporte(id: string, tipo: string, fecha: string, kpi: string | null) {
+  const datos = `${id}-datos`;
+  const sha = await subirArchivo(datos, "application/pdf");
+  const r = await ingestar({ id, tipo, fecha, generado: fecha, kpi, archivos: [{ nombre: `${id}.pdf`, mime: "application/pdf", bytes: datos.length, sha256: sha }] });
+  expect(r.status).toBeLessThan(300);
+}
+
+const importante = (mensaje: string, recibido: string, opinion: string | null = null) =>
+  env.DB.prepare(
+    `INSERT INTO correo_importancia (mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, clasificado, intentos, opinion)
+     VALUES (?1, 'h-' || ?1, 'Banco ' || ?1, 'avisos@banco.ejemplo', 'Asunto ' || ?1, ?2, 1, 'Te toca revisarlo', ?2, 1, ?3)`,
+  ).bind(mensaje, recibido, opinion).run();
+
+beforeEach(async () => {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM cards"),
+    env.DB.prepare("DELETE FROM correo_importancia"),
+    env.DB.prepare("DELETE FROM correo_cuenta"),
+    env.DB.prepare("DELETE FROM faltas"),
+    env.DB.prepare("DELETE FROM llegadas"),
+  ]);
+  auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
+  reiniciarClaudeSimulado();
+  fijarAgendaSimulada("ok");
+});
+
+describe("piezas", () => {
+  it("la fecha en palabras, en hora de CDMX", () => {
+    expect(fechaHumana(Date.parse("2026-12-14T01:55:00Z"))).toBe("domingo 13 de diciembre de 2026, 19:55");
+    expect(fechaHumana(Date.parse("2026-12-15T12:05:00Z"))).toBe("martes 15 de diciembre de 2026, 6:05");
+  });
+
+  it("la agenda en una línea, y qué falta cuando no se puede ver", () => {
+    const ok = textoAgenda("Hoy", "2026-12-13", {
+      estado: "ok",
+      eventos: [
+        { titulo: "Pago de la renta", inicio: null, fin: null, todo_el_dia: true, lugar: null },
+        { titulo: "Junta", inicio: "2026-12-13T09:00:00-06:00", fin: "2026-12-13T10:30:00-06:00", todo_el_dia: false, lugar: "Oficina" },
+      ],
+    });
+    expect(ok).toBe("Hoy (2026-12-13): todo el día Pago de la renta; 9:00–10:30 Junta (Oficina).");
+    expect(textoAgenda("Hoy", "2026-12-13", { estado: "sin_permiso", eventos: [] })).toContain("falta el permiso de Calendar");
+    expect(textoAgenda("Mañana", "2026-12-14", { estado: "ok", eventos: [] })).toBe("Mañana (2026-12-14): sin eventos.");
+  });
+});
+
+describe("el contexto", () => {
+  it("la última tarjeta de cada tipo, pendientes, correos y agenda; sin importadas ni lo marcado como incorrecto", async () => {
+    await conectar();
+    await reporte("budget-X-vieja", "budget", hace(5), "Budget viejo 50%");
+    await reporte("budget-D-nueva", "budget", hace(1), "Budget X: 92% · +4 pts vs D");
+    await reporte("compras-1", "compras", hace(2), "Compras $26,922");
+    await env.DB.prepare("UPDATE cards SET importado = 1 WHERE id = 'compras-1'").run();
+    await env.DB.prepare(
+      "INSERT INTO card_explicacion (card_id, version, lineas, explicable, modelo, generado, intentos, opinion) VALUES ('budget-D-nueva', 1, ?, 1, 'x', ?, 1, 'no')",
+    ).bind(JSON.stringify(["Explicación que Alejandro marcó mal."]), hace(0)).run();
+    await importante("m1", hace(1));
+    await importante("m2", hace(1), "no");
+    await importante("m3", hace(9));
+
+    const ctx = await armarContexto(E, Date.now());
+    expect(ctx.texto).toContain("KPI: Budget X: 92% · +4 pts vs D");
+    expect(ctx.texto).not.toContain("Budget viejo");
+    expect(ctx.texto).not.toContain("26,922");
+    expect(ctx.texto).not.toContain("marcó mal");
+    expect(ctx.texto).toContain("Banco m1");
+    expect(ctx.texto).not.toContain("Banco m2");
+    expect(ctx.texto).not.toContain("Banco m3");
+    expect(ctx.texto).toContain("Por reenviar:");
+    expect(ctx.texto).toMatch(/\[AGENDA\] Hoy \(\d{4}-\d{2}-\d{2}\): .*Junta de líderes/);
+    expect(ctx.texto).toMatch(/\[AGENDA\] Mañana/);
+    expect(ctx.fuentes.R1).toEqual({ titulo: expect.any(String), ruta: "#/tarjeta/budget-D-nueva" });
+    expect(ctx.fuentes.C1.ruta).toBe("#/correo/m1");
+    expect(ctx.fuentes.R2).toBeUndefined();
+  });
+
+  it("sin Google conectado lo dice en vez de tronar", async () => {
+    const ctx = await armarContexto(E, Date.now());
+    expect(ctx.texto).toContain("Google no está conectado");
+    expect(ctx.texto).toContain("(no hay reportes recientes)");
+  });
+});
+
+describe("POST /pregunta", () => {
+  it("exige sesión y una pregunta de 3 a 300 caracteres", async () => {
+    auth = {};
+    expect((await preguntar("¿Cómo va el budget?")).status).toBe(401);
+    auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
+    expect((await preguntar("")).status).toBe(400);
+    expect((await preguntar("ok")).status).toBe(400);
+    expect((await preguntar("x".repeat(301))).status).toBe(400);
+    expect((await preguntar(42)).status).toBe(400);
+    expect(peticionesClaude()).toHaveLength(0);
+  });
+
+  it("sin llave de Anthropic: 503 y no llama a nadie", async () => {
+    const r = await preguntar("¿Cómo va el budget?", { ...E, CLAUDE_SIMULADO: "0", ANTHROPIC_API_KEY: "" } as Cloudflare.Env);
+    expect(r.status).toBe(503);
+  });
+
+  it("contesta con el reporte y su link", async () => {
+    await reporte("budget-D-nueva", "budget", hace(1), "Budget X: 92% · +4 pts vs D");
+    const r = await preguntar("  ¿Cómo va   el budget? ");
+    expect(r.status).toBe(200);
+    const d = await r.json<{ respuesta: string; fuentes: { titulo: string; ruta: string | null }[]; sin_datos: boolean }>();
+    expect(d.respuesta).toContain("92%");
+    expect(d.sin_datos).toBe(false);
+    expect(d.fuentes).toEqual([{ titulo: expect.any(String), ruta: "#/tarjeta/budget-D-nueva" }]);
+    const p = peticionesClaude()[0] as { model: string; messages: { content: string }[] };
+    expect(p.model).toBe("claude-haiku-5-5");
+    expect(p.messages[0].content).toContain("<pregunta>\n¿Cómo va el budget?\n</pregunta>");
+  });
+
+  it("la agenda de hoy, con la fuente Agenda sin link", async () => {
+    await conectar();
+    const d = await (await preguntar("¿Qué tengo hoy?")).json<{ respuesta: string; fuentes: { titulo: string; ruta: string | null }[] }>();
+    expect(d.respuesta).toContain("Junta de líderes");
+    expect(d.fuentes).toEqual([{ titulo: "Agenda", ruta: null }]);
+  });
+
+  it("una cifra que no está en los datos tumba la respuesta", async () => {
+    await reporte("budget-D-nueva", "budget", hace(1), "Budget X: 92%");
+    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Vas en $999,999 de compras.", fuentes: ["R1"], sin_datos: false })));
+    const r = await preguntar("¿Cómo van las compras?");
+    expect(r.status).toBe(502);
+    expect((await r.json<{ error: string }>()).error).toContain("datos seguros");
+  });
+
+  it("una cifra que trae la pregunta sí se puede repetir; fuentes inventadas y etiquetas se quitan", async () => {
+    forzarRespuestaClaude(
+      mensajeClaude(JSON.stringify({ respuesta: "No tengo el dato de los 1,500 sartenes [R1].", fuentes: ["R9", "[ESTADO]", "ESTADO"], sin_datos: true })),
+    );
+    const d = await (await preguntar("¿Vendimos 1,500 sartenes?")).json<{ respuesta: string; fuentes: unknown[]; sin_datos: boolean }>();
+    expect(d.respuesta).toBe("No tengo el dato de los 1,500 sartenes.");
+    expect(d.fuentes).toEqual([{ titulo: "Estado de los reportes", ruta: "#/estado" }]);
+    expect(d.sin_datos).toBe(true);
+  });
+
+  it("si Claude se niega o falla: 502 con un mensaje para Alejandro", async () => {
+    forzarRespuestaClaude(mensajeClaude("", "refusal"));
+    expect((await preguntar("¿Cómo va el budget?")).status).toBe(502);
+    forzarRespuestaClaude(new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "x" } }), { status: 400 }));
+    const r = await preguntar("¿Cómo va el budget?");
+    expect(r.status).toBe(502);
+    expect((await r.json<{ error: string }>()).error).toContain("Claude no contestó");
+  });
+});

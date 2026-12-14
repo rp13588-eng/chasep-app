@@ -43,11 +43,13 @@ export function eventosDe(items: ItemGoogle[]): Evento[] {
 }
 
 /** Los eventos de hoy (día de CDMX). Nunca lanza: los problemas salen en `estado`. */
-export async function agendaDeHoy(env: Cloudflare.Env, ahoraMs: number): Promise<Agenda> {
+export const agendaDeHoy = (env: Cloudflare.Env, ahoraMs: number): Promise<Agenda> => agendaDelDia(env, diaCdmx(ahoraMs));
+
+/** Los eventos de un día de CDMX ("AAAA-MM-DD"). Nunca lanza. También lo usa Pregúntale a Claude (hoy y mañana). */
+export async function agendaDelDia(env: Cloudflare.Env, dia: string): Promise<Agenda> {
   const cta = await cuenta(env).catch(() => null);
   if (!cta) return { estado: "sin_conexion", eventos: [] };
   if (!tieneAgenda(cta)) return { estado: "sin_permiso", eventos: [] };
-  const dia = diaCdmx(ahoraMs);
   const p = new URLSearchParams({
     timeMin: `${dia}T00:00:00-06:00`,
     timeMax: `${dia}T23:59:59-06:00`,
