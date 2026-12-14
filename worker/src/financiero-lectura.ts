@@ -36,7 +36,7 @@ const MESES: Record<string, number> = {
   septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12,
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
 };
-/** Regla de "en riesgo" cuando el Excel no trae la columna: reserva real abajo de 15 % (cuadra con los 74 de oct-2026). */
+/** Regla de "en riesgo" cuando el Excel no trae la columna: reserva real abajo de 15 % (cuadra con la columna At Risk del primer Excel que la trajo). */
 export const RESERVA_EN_RIESGO = 15;
 
 const sinAcentos = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -218,7 +218,7 @@ export function leerFortalecimiento(filas: Celda[][], fecha: string): FilaRiesgo
     const explicito = cA >= 0;
     r.push({
       fecha, dist: d, rank: celda(f, cR) === null ? null : String(celda(f, cR)),
-      en_riesgo: explicito ? /risk|riesgo/i.test(String(celda(f, cA) ?? "")) : reserva !== null && reserva < RESERVA_EN_RIESGO,
+      en_riesgo: explicito ? /^\s*(at risk|en riesgo)\s*$/i.test(String(celda(f, cA) ?? "")) : reserva !== null && reserva < RESERVA_EN_RIESGO,
       calculado: !explicito, cxc: num(celda(f, cX)), reserva_pct: reserva, cb6: pct(celda(f, cCb)),
     });
   }

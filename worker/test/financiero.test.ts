@@ -153,6 +153,11 @@ describe("leerInforme", () => {
 });
 
 describe("leerFortalecimiento", () => {
+  it("\"Not At Risk\" no cuenta como en riesgo", () => {
+    const f = FORT(true);
+    f[2][4] = "Not At Risk";
+    expect(leerFortalecimiento(f, "2026-10-06").map((x) => x.en_riesgo)).toEqual([true, false]);
+  });
   it("con la columna At Risk Status la usa tal cual", () => {
     const r = leerFortalecimiento(FORT(true), "2026-10-06");
     expect(r.map((x) => [x.dist, x.en_riesgo, x.calculado, x.reserva_pct])).toEqual([["11111", true, false, 12], ["22222", false, false, 15]]);
@@ -203,22 +208,38 @@ describe("GET /financiero y carga", () => {
     expect(d.territorio[1].dist_dudoso).toBe(false);
   });
 
-  it("lo leído de una imagen no lo pisa el Excel; el pivote no pisa un mes ya leído", async () => {
+  it("lo leído de una imagen no lo pisa el Excel; un mes dudoso no guarda detalle; el pivote no pisa un mes ya leído", async () => {
     await cargar({ territorio: [{ red: "chasep", periodo: "2026-09", financiamiento: 33.3, reserva: 21, fuente: "imagen", dist_dudoso: true }] });
     await cargar({ informes: [{ informe: leerInforme(FORMATO_C, "chasep", "2026-09") }] });
-    const d = await datos();
+    let d = await datos();
     expect(d.territorio[0]).toMatchObject({ fuente: "imagen", financiamiento: 33.3, reserva: 21, dist_dudoso: true, mor030: null });
+    expect(d.distribuidores.filas).toHaveLength(0);
+    // Las cifras de la imagen otra vez, sin la marca: el mes sigue dudoso.
+    await cargar({ territorio: [{ red: "chasep", periodo: "2026-09", financiamiento: 33.3, fuente: "imagen" }] });
+    expect((await datos()).territorio[0].dist_dudoso).toBe(true);
+    await env.DB.prepare("DELETE FROM fin_territorio").run();
+    await cargar({ informes: [{ informe: leerInforme(FORMATO_C, "chasep", "2026-09") }] });
+    d = await datos();
     expect(d.distribuidores.filas).toHaveLength(2);
     const piv = leerInforme([["Year", 2026], ["Month", "Sep"], ["Distributor Number & Name", "Financing Rate"], ["11111-UNO", 0.99]], "chasep", null)!;
     await cargar({ informes: [{ informe: piv }] });
     expect((await datos()).distribuidores.filas[0][6]).toBe(25);
   });
 
+  it("la gráfica sobre un mes leído del Excel solo cambia el financiamiento; sola, deja una fila de gráfica", async () => {
+    await cargar({ informes: [{ informe: leerInforme(FORMATO_A, "chasep", "2025-07"), llego: "2025-08-06" }] });
+    await cargar({ territorio: [{ red: "chasep", periodo: "2025-07", financiamiento: 44, fuente: "grafica" }, { red: "chasep", periodo: "2025-12", financiamiento: 45, fuente: "grafica" }] });
+    const d = await datos();
+    expect(d.territorio.map((t: any) => [t.periodo, t.fuente, t.financiamiento, t.ord_tot, t.llego])).toEqual([["2025-07", "calculado", 44, 8, "2025-08-06"], ["2025-12", "grafica", 45, null, null]]);
+  });
+
   it("marca dudoso el mes cuyo Excel trae distribuidores que no están en la hoja", async () => {
     await env.DB.prepare("INSERT INTO hist_dist (dist, nombre) VALUES ('11111', 'Uno')").run();
     const filas = [...KPI_C, CAB_C, ...["11111", "50001", "50002", "50003", "50004"].map((d) => ["MX", 202606, 13588, Number(d), 10, 1, 1, 1, 1, 2, 0.5, 0.2, 0, 0, 0, 3] as Celda[])];
     await cargar({ informes: [{ informe: leerInforme(filas, "chasep", "2026-06") }] });
-    expect((await datos()).territorio[0].dist_dudoso).toBe(true);
+    const d = await datos();
+    expect(d.territorio[0].dist_dudoso).toBe(true);
+    expect(d.distribuidores.filas).toEqual([]);
   });
 
   it("rechaza filas inválidas", async () => {
@@ -245,7 +266,9 @@ describe("lectura desde Gmail (simulado)", () => {
     correo("f1", "Informe de Financiamiento Septiembre 2026 - 13588-CHASEP ENTERPRISE", 48, { nombre: "13588.xlsx", datos: aBase64Url(await libro(FORMATO_C, { comprimir: true })) });
     correo("f2", "Información para el fortalecimiento de su red | MX PNL 13588", 24, { nombre: "13588_MX.xlsx", datos: aBase64Url(await libro(FORT(true))) });
     correo("f3", "Fwd: Informe de Financiamiento Marzo 2026 - 29365-MEJAB", 12, { nombre: "imagen.png", datos: "AAAA" });
-    const r = (await (await procesar({ max: 5 })).json()) as any;
+    const r1 = (await (await procesar({ max: 5 })).json()) as any;
+    expect(r1.faltan).toBe(1); // tope de 2 por llamada
+    const r = { leidos: [...r1.leidos, ...((await (await procesar({ max: 2 })).json()) as any).leidos] };
     expect(r.leidos.map((l: any) => [l.id, l.estado, l.periodo])).toEqual([["f1", "ok", "2026-09"], ["f2", "ok", expect.any(String)], ["f3", "sin_excel", "2026-03"]]);
     const d = await datos();
     expect(d.territorio[0]).toMatchObject({ red: "chasep", periodo: "2026-09", financiamiento: 40 });
@@ -264,5 +287,13 @@ describe("lectura desde Gmail (simulado)", () => {
     expect((await procesar({})).status).toBe(409);
     await revisarFinanciero(E, Date.UTC(2026, 11, 14, 15, 30));
     expect(await env.DB.prepare("SELECT count(*) AS n FROM fin_correos").first("n")).toBe(0);
+  });
+
+  it("el informe anual no se baja ni se lee; un Excel que no se entiende queda como error", async () => {
+    await conectarGmail();
+    correo("a1", "Fwd: Informe de Financiamiento 2025 - Territorio 13588 CHASEP", 5, { nombre: "anual.xlsx", datos: "no-es-xlsx" });
+    correo("a2", "Informe de Financiamiento Agosto 2026 - 13588-CHASEP ENTERPRISE", 4, { nombre: "13588.xlsx", datos: aBase64Url(await libro([["Hola"]])) });
+    const r = (await (await procesar({ max: 2 })).json()) as any;
+    expect(r.leidos.map((l: any) => [l.id, l.estado, l.detalle])).toEqual([["a1", "anual", null], ["a2", "error", "formato de Excel desconocido"]]);
   });
 });

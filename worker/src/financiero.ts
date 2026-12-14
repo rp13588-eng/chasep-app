@@ -6,7 +6,7 @@
 import { Hono } from "hono";
 import { exigirSesion } from "./auth";
 import { exigirIngest } from "./ingest";
-import { bajarAdjunto, buscarIds, configurado, cuenta, mensajeConAdjuntos, SinGmail } from "./gmail";
+import { bajarAdjunto, buscarIds, configurado, cuenta, ErrorGmail, mensajeConAdjuntos, SinGmail } from "./gmail";
 import {
   leerAsunto, leerFortalecimiento, leerInforme, type FilaDist, type FilaRiesgo, type FilaTerritorio, type Informe, type Red,
 } from "./financiero-lectura";
@@ -33,9 +33,14 @@ function stTerritorio(db: D1Database, t: FilaTerritorio, llego: string | null, m
   const cols = ["red", "periodo", ...KPI, "aprobacion", "cxc", "ord_fin", "ord_tot", "fuente", "dist_dudoso", "llego"];
   const vals = [t.red, t.periodo, ...KPI.map((k) => t[k]), t.aprobacion, t.cxc, t.ord_fin, t.ord_tot, t.fuente, t.dist_dudoso ? 1 : 0, llego];
   // A mano: cada campo que traiga gana; lo que no traiga se queda. Del Excel: todo, salvo que la fila sea de imagen o gráfica.
-  const set = cols.slice(2).map((c) =>
-    manual && c !== "fuente" && c !== "dist_dudoso" ? `${c} = COALESCE(excluded.${c}, fin_territorio.${c})` : `${c} = excluded.${c}`,
-  ).join(", ");
+  // La serie de la gráfica sobre un mes que ya tiene fila (de un Excel): solo cambia el financiamiento, que es la cifra
+  // oficial; la fila conserva su fuente y lo demás. dist_dudoso nunca baja: una vez dudoso, sigue dudoso.
+  const set = manual && t.fuente === "grafica"
+    ? "financiamiento = excluded.financiamiento"
+    : cols.slice(2).map((c) =>
+      c === "dist_dudoso" ? "dist_dudoso = MAX(excluded.dist_dudoso, fin_territorio.dist_dudoso)"
+        : manual && c !== "fuente" ? `${c} = COALESCE(excluded.${c}, fin_territorio.${c})` : `${c} = excluded.${c}`,
+    ).join(", ");
   return db.prepare(
     `INSERT INTO fin_territorio (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})
      ON CONFLICT (red, periodo) DO UPDATE SET ${set}${manual ? "" : " WHERE fin_territorio.fuente NOT IN ('imagen', 'grafica')"}`,
@@ -60,23 +65,27 @@ function stRiesgo(db: D1Database, filas: FilaRiesgo[]) {
 }
 
 /** ¿El Excel trae distribuidores de otro territorio? Solo se puede saber si la hoja de distribuciones está cargada. */
-async function dudoso(env: Cloudflare.Env, dists: FilaDist[]): Promise<boolean> {
-  if (dists.length < 5) return false;
+/** También si ese mes ya quedó marcado dudoso (por ejemplo, al cargar las cifras de su imagen). */
+async function dudoso(env: Cloudflare.Env, t: FilaTerritorio, dists: FilaDist[]): Promise<boolean> {
   const ids = [...new Set(dists.map((d) => d.dist))];
   const r = await env.DB.prepare(
     `SELECT (SELECT COUNT(*) FROM hist_dist) AS total,
-            (SELECT COUNT(*) FROM json_each(?) j WHERE j.value NOT IN (SELECT dist FROM hist_dist)) AS ajenos`,
-  ).bind(json(ids)).first<{ total: number; ajenos: number }>();
-  return Boolean(r && r.total > 0 && r.ajenos / ids.length > AJENOS_DUDOSO);
+            (SELECT COUNT(*) FROM json_each(?) j WHERE j.value NOT IN (SELECT dist FROM hist_dist)) AS ajenos,
+            (SELECT dist_dudoso FROM fin_territorio WHERE red = ? AND periodo = ?) AS marcado`,
+  ).bind(json(ids), t.red, t.periodo).first<{ total: number; ajenos: number; marcado: number | null }>();
+  if (!r) return false;
+  return r.marcado === 1 || (ids.length >= 5 && r.total > 0 && r.ajenos / ids.length > AJENOS_DUDOSO);
 }
 
 export async function guardarInforme(env: Cloudflare.Env, inf: Informe, llego: string | null): Promise<void> {
   const st: D1PreparedStatement[] = [];
+  let esDudoso = false;
   if (inf.territorio) {
-    const t = { ...inf.territorio, dist_dudoso: inf.territorio.dist_dudoso || (await dudoso(env, inf.dists)) };
-    st.push(stTerritorio(env.DB, t, llego, false));
+    esDudoso = inf.territorio.dist_dudoso || (await dudoso(env, inf.territorio, inf.dists));
+    st.push(stTerritorio(env.DB, { ...inf.territorio, dist_dudoso: esDudoso }, llego, false));
   }
-  st.push(...stDists(env.DB, inf.dists, inf.formato === "pivote"));
+  // Un Excel con distribuidores de otro territorio no deja su detalle (se mostraría como si fuera del nuestro).
+  if (!esDudoso) st.push(...stDists(env.DB, inf.dists, inf.formato === "pivote"));
   if (st.length) await env.DB.batch(st);
 }
 
@@ -120,11 +129,16 @@ async function leerUno(env: Cloudflare.Env, id: string): Promise<Leido> {
       tipo = a.tipo;
       red = a.red;
       const xlsx = m.adjuntos.find((x) => /\.xlsx$/i.test(x.nombre));
-      if (!xlsx) {
+      if (a.tipo === "informe" && a.anual) {
+        estado = "anual"; // el cierre del año pesa y no se guarda: ni se baja
+      } else if (!xlsx) {
         estado = "sin_excel";
         if (a.tipo === "informe") periodo = a.periodo;
       } else {
-        const filas = await leerXlsx(await bajarAdjunto(env, id, xlsx.adjunto));
+        const datos = await bajarAdjunto(env, id, xlsx.adjunto);
+        // Antes de leer: si leer el Excel tumba al Worker (CPU), el correo queda como error y no atora a los demás.
+        await anotar(env, { id, tipo, red, periodo: a.tipo === "informe" ? a.periodo : null, llego, estado: "error", detalle: "no terminó de leerse" });
+        const filas = await leerXlsx(datos);
         if (a.tipo === "informe") {
           const inf = leerInforme(filas, a.red, a.periodo, a.anual);
           if (!inf) { estado = "error"; detalle = "formato de Excel desconocido"; periodo = a.periodo; }
@@ -141,14 +155,19 @@ async function leerUno(env: Cloudflare.Env, id: string): Promise<Leido> {
       }
     }
   } catch (e) {
-    if (e instanceof SinGmail) throw e;
+    // Sin Gmail, o una falla pasajera de Google (429, 5xx, permiso que no renovó): se reintenta en el siguiente disparo.
+    if (e instanceof SinGmail || e instanceof ErrorGmail) throw e;
     estado = "error";
     detalle = String((e as Error)?.message ?? e).slice(0, 200);
   }
-  await env.DB.prepare(
-    `INSERT OR REPLACE INTO fin_correos (id, tipo, red, periodo, llego, estado, detalle, leido_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(id, tipo, red, periodo, llego, estado, detalle, ahoraISO()).run();
+  await anotar(env, { id, tipo, red, periodo, llego, estado, detalle });
   return { id, asunto, estado, detalle, periodo };
+}
+
+function anotar(env: Cloudflare.Env, c: { id: string; tipo: string; red: Red | null; periodo: string | null; llego: string; estado: string; detalle: string | null }) {
+  return env.DB.prepare(
+    `INSERT OR REPLACE INTO fin_correos (id, tipo, red, periodo, llego, estado, detalle, leido_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(c.id, c.tipo, c.red, c.periodo, c.llego, c.estado, c.detalle, ahoraISO()).run();
 }
 
 /** Cron: al minuto 30 de cada hora, un correo nuevo como máximo. Sin Gmail conectado no hace nada. */
@@ -158,7 +177,7 @@ export async function revisarFinanciero(env: Cloudflare.Env, programadoMs: numbe
   try {
     await procesar(env, { max: 1, todo: false });
   } catch (e) {
-    if (!(e instanceof SinGmail)) throw e;
+    if (!(e instanceof SinGmail) && !(e instanceof ErrorGmail)) throw e;
   }
 }
 
@@ -170,7 +189,8 @@ financiero.get("/financiero", exigirSesion, async (c) => {
   const db = c.env.DB;
   const [ter, dist, ries, est, cor] = await db.batch([
     db.prepare("SELECT * FROM fin_territorio ORDER BY red, periodo"),
-    db.prepare(`SELECT ${CAMPOS_DIST.join(", ")} FROM fin_dist ORDER BY red, periodo, dist`),
+    // El pivote trae desde 2020; la app solo compara contra meses con territorio (la gráfica empieza en 2023).
+    db.prepare(`SELECT ${CAMPOS_DIST.join(", ")} FROM fin_dist WHERE periodo >= (SELECT COALESCE(MIN(periodo), '') FROM fin_territorio) ORDER BY red, periodo, dist`),
     db.prepare(`SELECT ${CAMPOS_RIESGO.join(", ")} FROM fin_riesgo ORDER BY fecha, dist`),
     db.prepare(
       `SELECT d.dist, d.nombre, d.sub, d.compania, c.nombre AS compania_nombre, s.red
@@ -199,11 +219,12 @@ financiero.get("/financiero", exigirSesion, async (c) => {
 
 financiero.post("/ingest/financiero/procesar", exigirIngest, async (c) => {
   const b = (await c.req.json().catch(() => ({}))) as { max?: unknown; todo?: unknown };
-  const max = Number.isInteger(b.max) ? Math.min(10, Math.max(1, b.max as number)) : 1;
+  const max = Number.isInteger(b.max) ? Math.min(2, Math.max(1, b.max as number)) : 1;
   try {
     return c.json(await procesar(c.env, { max, todo: b.todo === true }));
   } catch (e) {
     if (e instanceof SinGmail) return c.json({ error: "Gmail no está conectado" }, 409);
+    if (e instanceof ErrorGmail) return c.json({ error: "Gmail no respondió; se reintenta solo" }, 503);
     throw e;
   }
 });
@@ -226,7 +247,9 @@ financiero.post("/ingest/financiero/cargar", exigirIngest, async (c) => {
   } | null;
   if (!b || typeof b !== "object") return c.json({ error: "cuerpo inválido" }, 400);
   const ter = b.territorio ?? [], infs = b.informes ?? [], ries = b.riesgo ?? [];
-  if (!Array.isArray(ter) || !Array.isArray(infs) || !Array.isArray(ries) || ter.length > 500 || infs.length > 60 || ries.length > 3000) {
+  const objetos = (xs: unknown[]) => xs.every((x) => x !== null && typeof x === "object");
+  if (!Array.isArray(ter) || !Array.isArray(infs) || !Array.isArray(ries) || ter.length > 200 || infs.length > 20 || ries.length > 3000
+    || !objetos(ter) || !objetos(infs) || !objetos(ries)) {
     return c.json({ error: "listas inválidas o demasiado grandes" }, 400);
   }
   const malT = ter.find((t) => !RED.has(t.red as string) || !PERIODO.test(String(t.periodo)) || !["imagen", "grafica"].includes(t.fuente as string)

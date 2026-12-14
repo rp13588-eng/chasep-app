@@ -15,8 +15,8 @@ distribuidor. Maqueta aprobada por Alejandro el 14-dic-2026. Aquí no van cifras
    - **Pivote** (primer correo de may-2025): tasa de financiamiento por distribuidor y mes, 2020–2025.
 2. **"Información para el fortalecimiento de su red | MX [PNL] 13588 …"**: cada 2–4 semanas. Por distribuidor:
    cartera, saldo de reserva, `Actual Reserves %`, `Avg 6 Mo Chargeback %` y, desde oct-2026, `At Risk Status`.
-   Antes de oct-2026 no viene la columna: "en riesgo" se calcula como reserva real < 15 % (regla que cuadra con los
-   74 distribuidores de oct-2026) y se marca como calculado.
+   Antes de oct-2026 no viene la columna: "en riesgo" se calcula como reserva real < 15 % (regla que cuadra con la
+   columna `At Risk Status` cuando empezó a venir) y se marca como calculado.
 
 ## Indicadores, fórmula y meta
 | Indicador | Qué mide | Meta | Suma por grupo (sub, compañía, Global) |
@@ -64,7 +64,10 @@ Un informe del mes M llega entre el día 5 y el 15 del mes M+1. La app marca com
 entre el primero que hay y el último que ya debió llegar (mes anterior si hoy es día ≥ 16; si no, dos meses antes).
 
 ## Rutas de carga (token de ingesta)
-- `POST /ingest/financiero/procesar` `{ max?: 1–10, todo?: true }`: lee de Gmail los correos que falten (sin `todo`,
+- `POST /ingest/financiero/procesar` `{ max?: 1–2, todo?: true }`: lee de Gmail los correos que falten (sin `todo`,
   solo los de los últimos 45 días). Responde qué leyó. El cron hace lo mismo cada hora al minuto 30, de uno en uno.
-- `POST /ingest/financiero/manual` `{ territorio: [...] }`: filas leídas a mano de imágenes (gráfica 2023–2025, junio
-  2026, MEJAB marzo 2026). Las cifras viven fuera del repo.
+- `POST /ingest/financiero/cargar` `{ informes?: [{ informe, llego? }], riesgo?: [...], territorio?: [...] }`: lo leído en la
+  Mac con el mismo código (`tools/financiero/cargar-historico.mjs`) y las filas leídas a mano de imágenes (`fuente` imagen o
+  grafica: gráfica 2023–2025, junio 2026, MEJAB marzo 2026). Las cifras viven fuera del repo. La gráfica sobre un mes que ya
+  tiene fila solo pone el financiamiento (la cifra oficial); `dist_dudoso` nunca baja, y un Excel dudoso no guarda su detalle.
+  Un correo de Gmail que falla por Google se reintenta; uno cuyo Excel no se pudo leer queda como `error`.
