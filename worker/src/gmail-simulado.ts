@@ -25,9 +25,17 @@ let FICTICIOS: Ficticio[] = ORIGINALES.map((f) => ({ ...f, recibidos: true }));
 // `ms`: cuándo; sale en su conversación como un mensaje con la etiqueta SENT (Pendientes: "ya contestó").
 let ENVIADOS: { raw: string; threadId: string; ms: number }[] = [];
 export const enviadosSimulados = () => ENVIADOS;
+// Cuántas llamadas recibió "Gmail" (las pruebas cuidan el límite de 50 subrequests del plan gratis).
+let LLAMADAS = 0;
+export const llamadasGmailSimuladas = () => LLAMADAS;
 export function reiniciarSimulado(): void {
   FICTICIOS = ORIGINALES.map((f) => ({ ...f, recibidos: true }));
   ENVIADOS = [];
+  LLAMADAS = 0;
+}
+/** Pruebas: un correo inventado más, en Recibidos. */
+export function agregarSimulado(f: Ficticio): void {
+  FICTICIOS.push({ recibidos: true, ...f });
 }
 /** Pruebas: cambia un correo inventado (edad, estrella, categoría…). */
 export function ajustarSimulado(id: string, cambios: Partial<Omit<Ficticio, "id">>): void {
@@ -128,6 +136,7 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
   if (u.hostname === "oauth2.googleapis.com" && u.pathname === "/revoke") return json({});
   if (u.hostname === "www.googleapis.com" && u.pathname === "/calendar/v3/calendars/primary/events") return eventosSimulados(u);
   if (u.hostname !== "gmail.googleapis.com") return json({ error: "simulado" }, 404);
+  LLAMADAS++;
   const ruta = u.pathname.replace("/gmail/v1/users/me", "");
   if (ruta === "/profile") return json({ emailAddress: "alejandro@ejemplo.com" });
   if (ruta === "/messages") {

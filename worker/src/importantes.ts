@@ -18,6 +18,7 @@ export const CONSULTA = "in:inbox newer_than:1d -category:promotions -category:s
 const MAX_INTENTOS = 3;
 const MAX_EJEMPLOS = 30;
 const MAX_RAZON = 120;
+const MAX_QUE_PIDE = 90;
 
 const simulado = (env: Cloudflare.Env) => env.CLAUDE_SIMULADO === "1";
 /** Hay con qué clasificar: la llave de Anthropic (o el modo simulado). */
@@ -98,9 +99,9 @@ export async function clasificar(env: Cloudflare.Env, contenido: string): Promis
   });
   if (r.stop_reason !== "end_turn") throw new SinVeredicto(`stop_reason ${r.stop_reason}`);
   if (!r.parsed_output) throw new SinVeredicto("sin salida");
-  const corta = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, MAX_RAZON);
+  const corta = (t: string, max: number) => t.replace(/\s+/g, " ").trim().slice(0, max);
   const { importante, pide } = r.parsed_output;
-  return { importante, razon: corta(r.parsed_output.razon), pide, que_pide: pide ? corta(r.parsed_output.que_pide) : "" };
+  return { importante, razon: corta(r.parsed_output.razon, MAX_RAZON), pide, que_pide: pide ? corta(r.parsed_output.que_pide, MAX_QUE_PIDE) : "" };
 }
 
 /** Un error que vale para toda la vuelta: llave mala, sin saldo o límite de la API. No tiene caso seguir. */

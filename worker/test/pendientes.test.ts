@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { diaCdmx } from "../src/agenda";
 import { app } from "../src/index";
-import { ajustarSimulado, contestarSimulado, reiniciarSimulado } from "../src/gmail-simulado";
+import { agregarSimulado, ajustarSimulado, contestarSimulado, llamadasGmailSimuladas, reiniciarSimulado } from "../src/gmail-simulado";
 import { VALIDEZ_SIMULADA, marcasIcloudSimuladas, reiniciarIcloudSimulado } from "../src/icloud";
 import { lineasDePendientes, venceDe } from "../src/pendientes";
 import { ingestar, sesionDePrueba } from "./ayudas";
@@ -147,11 +147,11 @@ async function conectarGmail() {
 }
 
 /** Una fila de Importantes con `pide = 1`, recibida hace `horas` horas (como el correo simulado). */
-async function pide(mensaje: string, de: string, quePide: string, horas: number) {
+async function pide(mensaje: string, de: string, quePide: string, horas: number, hilo = mensaje.startsWith("ic-") ? mensaje : `h-${mensaje}`) {
   await env.DB.prepare(
     `INSERT INTO correo_importancia (mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, pide, que_pide, aviso)
      VALUES (?1, ?2, ?3, 'x@ejemplo.com', 'Asunto', ?4, 0, 'Pide algo', 1, ?5, 0)`,
-  ).bind(mensaje, mensaje.startsWith("ic-") ? mensaje : `h-${mensaje}`, de, new Date(Date.now() - horas * 3_600_000).toISOString(), quePide).run();
+  ).bind(mensaje, hilo, de, new Date(Date.now() - horas * 3_600_000).toISOString(), quePide).run();
 }
 
 describe("pendientes de correo", () => {
@@ -221,6 +221,43 @@ describe("pendientes de correo", () => {
     expect(deCorreoEn(l)).toEqual([]);
     const n = await env.DB.prepare("SELECT count(*) AS n FROM pendientes WHERE origen = 'correo' AND descartado IS NOT NULL").first<{ n: number }>();
     expect(n!.n).toBe(4);
+  });
+
+  it("Ya no vale para toda la conversación hasta ese correo", async () => {
+    await conectarGmail();
+    // Dos correos que piden algo en la misma conversación: sale uno, el más nuevo.
+    await pide("s04v", "Distribuidor Norte", "Te pidió el inventario", 40, "h-s04");
+    await pide("s04", "Distribuidor Norte", "Te pregunta por el pedido", 30, "h-s04");
+    let ids = deCorreoEn(await listaE()).map((p) => p.id);
+    expect(ids).toContain("correo:s04");
+    expect(ids).not.toContain("correo:s04v");
+    // "Ya no" en el más nuevo: el viejo de la misma conversación no reaparece.
+    expect((await pedirE("/pendientes/correo:s04", { method: "DELETE" })).status).toBe(204);
+    ids = deCorreoEn(await listaE()).map((p) => p.id);
+    expect(ids.filter((id) => id.startsWith("correo:s04"))).toEqual([]);
+    // Uno nuevo en esa conversación, después del "Ya no", sí sale.
+    await pide("s04n", "Distribuidor Norte", "Te pide la factura", 10, "h-s04");
+    ids = deCorreoEn(await listaE()).map((p) => p.id);
+    expect(ids.filter((id) => id.startsWith("correo:s04"))).toEqual(["correo:s04n"]);
+  });
+
+  it("no pasa de 45 llamadas por consulta (plan gratis: 50)", async () => {
+    await conectarGmail();
+    // 25 conversaciones con estrella (la lista trae 20) y 20 más que piden algo.
+    for (let i = 0; i < 25; i++) agregarSimulado({ id: `e${i}`, de: `"Equipo ${i}" <e${i}@ejemplo.com>`, asunto: `Tema ${i}`, extracto: "", horas: 1 + i, cat: "principal", no_leido: false, estrella: true });
+    for (let i = 0; i < 20; i++) {
+      agregarSimulado({ id: `p${i}`, de: `"Líder ${i}" <p${i}@ejemplo.com>`, asunto: `Pide ${i}`, extracto: "", horas: 30 + i, cat: "principal", no_leido: false, estrella: false });
+      await pide(`p${i}`, `Líder ${i}`, `Te pide algo ${i}`, 30 + i);
+    }
+    const antes = llamadasGmailSimuladas();
+    const l = await listaE();
+    // 1 lista de estrellas + 20 metadatos + 21 conversaciones = 42 a Gmail; con el token, iCloud y margen, 45.
+    expect(llamadasGmailSimuladas() - antes).toBeLessThanOrEqual(42);
+    expect(l.correo).toBe("ok");
+    // Las 21 conversaciones más nuevas: las 20 estrellas y el que pide algo más reciente.
+    const gmail = deCorreoEn(l).filter((p) => p.cuenta === "gmail");
+    expect(gmail).toHaveLength(21);
+    expect(gmail.at(-1)?.id).toBe("correo:p0");
   });
 
   it("sin Gmail la lista sale igual", async () => {

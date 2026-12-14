@@ -166,6 +166,12 @@ describe("pide algo (Pendientes)", () => {
     await revisarImportantes(E, MEDIODIA + 600_000);
     expect(await fila("s01")).toEqual({ pide: 1, que_pide: "Te pide el manual", aviso: 0 });
 
+    // que_pide: hasta 90 caracteres.
+    await env.DB.prepare("DELETE FROM correo_importancia WHERE mensaje = 's01'").run();
+    veredicto({ importante: false, razon: "Un recordatorio", pide: true, que_pide: "x".repeat(150) });
+    await revisarImportantes(E, MEDIODIA + 900_000);
+    expect((await fila("s01"))?.que_pide).toHaveLength(90);
+
     // El mismo correo, ahora en Notificaciones: aunque Claude diga que pide algo, no es pendiente.
     await env.DB.prepare("DELETE FROM correo_importancia WHERE mensaje = 's01'").run();
     ajustarSimulado("s01", { cat: "avisos" });

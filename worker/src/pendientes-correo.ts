@@ -2,7 +2,7 @@
 // días en los que Importantes dijo `pide` (Gmail sin Notificaciones, y todo iCloud) y las estrellas de Gmail. Salen al
 // contestarlos (Gmail: un mensaje suyo, SENT, después; iCloud: \Answered), al archivarlos (Gmail), con "Ya no" (fila
 // `descartado` en `pendientes`) o a los 14 días. Si Gmail o iCloud no responden, su parte sale sin filtrar.
-import { ErrorGmail, MAX_HILOS, SinGmail, estadoHilos, listar } from "./gmail";
+import { ErrorGmail, MAX_HILOS, SinGmail, estadoHilos, listar, type Mensaje } from "./gmail";
 import { ErrorIcloud, SinIcloud, esIdIcloud, respondidos } from "./icloud";
 import { MAX_TEXTO } from "./pendientes-datos";
 import type { Pendiente } from "./pendientes";
@@ -15,25 +15,43 @@ type FilaPide = { mensaje: string; hilo: string; de_nombre: string; asunto: stri
 const masNuevo = (a: Candidato, b: Candidato) => Date.parse(b.fecha) - Date.parse(a.fecha);
 const texto = (que: string, de: string) => `${que} · ${de}`.slice(0, MAX_TEXTO);
 
-/** Gmail: los de D1 (uno por conversación, el más nuevo) más las estrellas; sin lo contestado ni lo archivado. */
-async function deGmail(env: Cloudflare.Env, filas: FilaPide[], descartados: Set<string>): Promise<{ lista: Candidato[]; ok: boolean }> {
+/**
+ * Llamadas a Gmail por consulta: el plan gratis deja 50 subrequests por invocación. Se reservan 3 (el token, iCloud y
+ * margen): 45 en total, de los que salen la lista de estrellas y un metadato por cada una; lo demás, conversaciones.
+ */
+export const PRESUPUESTO_GMAIL = 45 - 3;
+
+/**
+ * Los candidatos de Gmail: uno por conversación, el más nuevo. Un "Ya no" cubre su conversación hasta ese correo: lo
+ * que pide algo antes (o a la vez) no reaparece; uno nuevo, después, sí.
+ */
+function elegirGmail(filas: FilaPide[], estrellas: Mensaje[], descartados: Set<string>): Candidato[] {
+  const cubierto = new Map<string, number>();
+  const cubrir = (hilo: string, fecha: string) => cubierto.set(hilo, Math.max(cubierto.get(hilo) ?? 0, Date.parse(fecha)));
+  for (const f of filas) if (descartados.has(f.mensaje)) cubrir(f.hilo, f.recibido);
+  for (const m of estrellas) if (descartados.has(m.id)) cubrir(m.hilo, m.fecha);
+  const vale = (hilo: string, fecha: string) => Date.parse(fecha) > (cubierto.get(hilo) ?? -Infinity);
   const porHilo = new Map<string, Candidato>();
   for (const f of filas) {
-    if (!porHilo.has(f.hilo)) {
-      porHilo.set(f.hilo, { mensaje: f.mensaje, hilo: f.hilo, texto: texto(f.que_pide || f.asunto, f.de_nombre), fecha: f.recibido, cuenta: "gmail" });
-    }
+    if (porHilo.has(f.hilo) || descartados.has(f.mensaje) || !vale(f.hilo, f.recibido)) continue;
+    porHilo.set(f.hilo, { mensaje: f.mensaje, hilo: f.hilo, texto: texto(f.que_pide || f.asunto, f.de_nombre), fecha: f.recibido, cuenta: "gmail" });
   }
-  let candidatos = [...porHilo.values()];
+  for (const m of estrellas) {
+    // Si la conversación ya pide algo, se queda con lo que pide (dice más que el asunto).
+    if (porHilo.has(m.hilo) || descartados.has(m.id) || !vale(m.hilo, m.fecha)) continue;
+    porHilo.set(m.hilo, { mensaje: m.id, hilo: m.hilo, texto: texto(`⭐ ${m.asunto}`, m.de.nombre), fecha: m.fecha, cuenta: "gmail" });
+  }
+  return [...porHilo.values()].sort(masNuevo);
+}
+
+/** Gmail: los de D1 más las estrellas; sin lo contestado ni lo archivado. `filas` trae también las descartadas. */
+async function deGmail(env: Cloudflare.Env, filas: FilaPide[], descartados: Set<string>): Promise<{ lista: Candidato[]; ok: boolean }> {
+  let candidatos = elegirGmail(filas, [], descartados);
   try {
     const { mensajes } = await listar(env, `is:starred newer_than:${DIAS_CORREO}d`, null);
-    const ids = new Set(candidatos.map((c) => c.mensaje));
-    for (const m of mensajes) {
-      // Si ya pide algo, se queda con lo que pide (dice más que el asunto).
-      if (descartados.has(m.id) || ids.has(m.id) || porHilo.has(m.hilo)) continue;
-      candidatos.push({ mensaje: m.id, hilo: m.hilo, texto: texto(`⭐ ${m.asunto}`, m.de.nombre), fecha: m.fecha, cuenta: "gmail" });
-    }
-    // Hasta 30 conversaciones (las más nuevas): sin su estado no se sabe si ya contestó, así que las demás no salen.
-    candidatos = candidatos.sort(masNuevo).slice(0, MAX_HILOS);
+    // Las conversaciones más nuevas que caben en el presupuesto: sin su estado no se sabe si ya contestó, así que las demás no salen.
+    const caben = Math.min(MAX_HILOS, PRESUPUESTO_GMAIL - 1 - mensajes.length);
+    candidatos = elegirGmail(filas, mensajes, descartados).slice(0, caben);
     const estado = await estadoHilos(env, candidatos.map((c) => c.hilo));
     const lista = candidatos.filter((c) => {
       const e = estado.get(c.hilo);
@@ -64,18 +82,20 @@ async function deIcloud(env: Cloudflare.Env, filas: FilaPide[]): Promise<{ lista
 /** Los pendientes de correo, del más nuevo al más viejo. `sin_conexion`: Gmail o iCloud no respondieron (su parte va sin filtrar). */
 export async function deCorreo(env: Cloudflare.Env, ahoraMs: number): Promise<{ lista: Pendiente[]; estado: "ok" | "sin_conexion" }> {
   const desde = new Date(ahoraMs - DIAS_CORREO * 86_400_000).toISOString();
+  // Un "Ya no" de hace más de 14 días cubre correos que ya quedaron fuera de la ventana.
   const descartados = new Set(
-    (await env.DB.prepare("SELECT origen_id FROM pendientes WHERE origen = 'correo'").all<{ origen_id: string }>()).results.map((f) => f.origen_id),
+    (await env.DB.prepare("SELECT origen_id FROM pendientes WHERE origen = 'correo' AND creado >= ?").bind(desde).all<{ origen_id: string }>()).results
+      .map((f) => f.origen_id),
   );
   const filas = (
     await env.DB
       .prepare("SELECT mensaje, hilo, de_nombre, asunto, recibido, que_pide FROM correo_importancia WHERE pide = 1 AND recibido >= ? ORDER BY recibido DESC")
       .bind(desde)
       .all<FilaPide>()
-  ).results.filter((f) => !descartados.has(f.mensaje));
+  ).results;
   const [g, i] = await Promise.all([
     deGmail(env, filas.filter((f) => !esIdIcloud(f.mensaje)), descartados),
-    deIcloud(env, filas.filter((f) => esIdIcloud(f.mensaje))),
+    deIcloud(env, filas.filter((f) => esIdIcloud(f.mensaje) && !descartados.has(f.mensaje))),
   ]);
   const lista = [...g.lista, ...i.lista].sort(masNuevo).map((c): Pendiente => ({
     id: `correo:${c.mensaje}`,
