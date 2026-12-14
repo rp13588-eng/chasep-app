@@ -21,6 +21,7 @@ from constantes import ESTABILIDAD_S, MX  # noqa: E402
 from escaneo import escanear, olvidar_errores, sha256_de  # noqa: E402
 from estado import Estado  # noqa: E402
 from meta import reservados  # noqa: E402
+import corte  # noqa: E402
 import historico  # noqa: E402
 import portal  # noqa: E402
 from tipos import CARPETAS, clasificar, es_meta, rol_texto  # noqa: E402
@@ -56,6 +57,12 @@ class PruebaWatcher(unittest.TestCase):
         self.addCleanup(falso.stop)
         portal._falla_orden = None
         # El histórico nunca lee las carpetas reales de ~/Claude ni el estado real: todo en la carpeta temporal.
+        # El pedido del corte nunca corre Claude de verdad ni lee la config real: todo en la carpeta temporal.
+        for nombre, valor in (("CONFIG", self.tmp / "estado/portal-corte.json"), ("PEDIDO", self.tmp / "estado/corte-pedido.json"),
+                              ("CARPETA_CLAUDE", self.tmp / "claude-code")):
+            p = mock.patch.object(corte, nombre, valor)
+            p.start()
+            self.addCleanup(p.stop)
         for nombre, valor in (("CLAUDE", self.tmp / "Claude"), ("ESTADO", self.tmp / "estado/historico.json"),
                               ("BUDGET_INICIAL", self.tmp / "estado/historico-budget.json")):
             p = mock.patch.object(historico, nombre, valor)

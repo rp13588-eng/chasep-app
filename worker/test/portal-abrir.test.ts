@@ -2,12 +2,12 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { conToken, pedir, sesionDePrueba } from "./ayudas";
 
-type Orden = { pedido: string | null; hace_s: number | null };
+type Orden = { pedido: string | null; hace_s: number | null; corte: boolean };
 
 let auth: Record<string, string>;
 
 beforeEach(async () => {
-  await env.DB.prepare("DELETE FROM config WHERE clave = 'portal_abrir'").run();
+  await env.DB.prepare("DELETE FROM config WHERE clave IN ('portal_abrir', 'portal_corte')").run();
   auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
 });
 
@@ -22,7 +22,7 @@ describe("orden de abrir el portal en la Mac mini", () => {
   });
 
   it("sin ninguna orden, no hay nada que abrir", async () => {
-    expect(await orden()).toEqual({ pedido: null, hace_s: null });
+    expect(await orden()).toEqual({ pedido: null, hace_s: null, corte: false });
   });
 
   it("la app la pide y el watcher la lee con su edad en segundos", async () => {
@@ -34,6 +34,20 @@ describe("orden de abrir el portal en la Mac mini", () => {
     expect(o.pedido).toBe(pedido);
     expect(o.hace_s).toBeGreaterThanOrEqual(0);
     expect(o.hace_s).toBeLessThan(5);
+    expect(o.corte).toBe(false);
+  });
+
+  it("con { corte: true } la orden pide también el corte; la siguiente orden sin él ya no lo pide", async () => {
+    const json = { ...auth, "Content-Type": "application/json" };
+    const r = await pedir("/portal/abrir", { method: "POST", headers: json, body: JSON.stringify({ corte: true }) });
+    expect((await r.json<{ corte: boolean }>()).corte).toBe(true);
+    expect((await orden()).corte).toBe(true);
+    await new Promise((x) => setTimeout(x, 5));
+    await pedir("/portal/abrir", { method: "POST", headers: auth });
+    expect((await orden()).corte).toBe(false);
+    // Solo un true de verdad cuenta.
+    await pedir("/portal/abrir", { method: "POST", headers: json, body: JSON.stringify({ corte: "sí" }) });
+    expect((await orden()).corte).toBe(false);
   });
 
   it("una orden vieja dice cuánto lleva: el watcher no la corre", async () => {
@@ -55,7 +69,8 @@ describe("orden de abrir el portal en la Mac mini", () => {
       body: JSON.stringify({ url: "https://otro.sitio/", comando: "rm -rf" }),
     });
     expect(r.status).toBe(200);
-    expect(Object.keys(await orden()).sort()).toEqual(["hace_s", "pedido"]);
+    expect(Object.keys(await orden()).sort()).toEqual(["corte", "hace_s", "pedido"]);
+    expect((await orden()).corte).toBe(false);
     expect(await (await pedir("/config", { headers: auth })).text()).toBe(antes);
   });
 });

@@ -96,9 +96,10 @@ class TestDocsFase3(PruebaWatcher):
 
     def test_cada_tarea_trae_un_solo_bloque_para_su_prompt(self):
         for d in documentos():
-            if d.name in ("LEEME.md", "skill-whatsapp-chrome.md", "portal.md", "compras.md"):
-                # portal.md no es de una tarea: es un bloque que se agrega a dos. El prompt de Compras es completo
-                # y lo lleva la sesión "dashboards": compras.md solo guarda el contrato de su tarjeta (pruebas, abajo).
+            if d.name in ("LEEME.md", "skill-whatsapp-chrome.md", "portal.md", "portal-corte.md", "compras.md"):
+                # portal.md no es de una tarea: es un bloque que se agrega a dos (portal-corte.md, unos cambios a
+                # CHASEP interno). El prompt de Compras es completo y lo lleva la sesión "dashboards": compras.md solo
+                # guarda el contrato de su tarjeta (pruebas, abajo).
                 continue
             with self.subTest(archivo=d.name):
                 [bloque] = bloques(d.read_text(encoding="utf-8"), "markdown")
@@ -112,6 +113,14 @@ class TestDocsFase3(PruebaWatcher):
         self.assertEqual(bloques(texto, "markdown"), [])
         ids = sorted(json.loads(b)["id"] for b in bloques(texto, "json"))
         self.assertEqual(ids, ["compras-2026-12", "compras-2026-12-14"])  # un semanal y un cierre de mes
+
+    def test_el_corte_pedido_desde_la_app_va_en_un_solo_mensaje(self):
+        # Un mensaje para Workflow: nombra la tarea, lee el archivo que deja el watcher y no lleva links.
+        texto = (DOCS / "portal-corte.md").read_text(encoding="utf-8")
+        [mensaje] = bloques(texto, "text")
+        self.assertIn("trig_015894voRXKt5YPDJqeK9o2T", mensaje)
+        self.assertIn("chasep-app/estado/corte-pedido.json", mensaje)
+        self.assertNotIn("http", mensaje)
 
     def test_el_bloque_del_portal_va_entero_en_el_mensaje(self):
         # Se pega tal cual en Workflow: trae el bloque dentro (nada que bajar de un link) y nombra las dos tareas.

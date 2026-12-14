@@ -21,6 +21,7 @@ import logging
 import subprocess
 from typing import Callable, Optional
 
+import corte
 from cliente import ClienteAPI, ErrorPermanente, ErrorRed
 from estado import Estado
 
@@ -97,9 +98,11 @@ def al_ver_tarjeta(estado: Estado, card_id: str, abrir: Optional[Callable[[], st
 _falla_orden: Optional[str] = None   # la última falla al leer la orden: repetida cada 5 s, se registra una vez
 
 
-def revisar_orden(cliente: ClienteAPI, estado: Estado, abrir: Optional[Callable[[], str]] = None) -> bool:
-    """Lee la orden de la app y, si es nueva y reciente, pone Chrome al frente. Cada orden se atiende a lo más
-    una vez (la marca se guarda antes de abrir). Sin red no hace nada. Devuelve si abrió."""
+def revisar_orden(cliente: ClienteAPI, estado: Estado, abrir: Optional[Callable[[], str]] = None,
+                  pedir_corte: Optional[Callable[[Estado], str]] = None) -> bool:
+    """Lee la orden de la app y, si es nueva y reciente, pone Chrome al frente; si la orden trae `corte: true`,
+    pide además el corte (`corte.py`). Cada orden se atiende a lo más una vez (la marca se guarda antes de abrir).
+    Sin red no hace nada. Devuelve si abrió."""
     global _falla_orden
     try:
         orden = cliente.orden_portal()
@@ -117,4 +120,9 @@ def revisar_orden(cliente: ClienteAPI, estado: Estado, abrir: Optional[Callable[
         log.info("PORTAL orden de la app vencida (%s): no se abre", pedido)
         return False
     _abrir("orden de la app", abrir or abrir_portal)
+    if orden.get("corte") is True:
+        try:
+            (pedir_corte or corte.pedir)(estado)
+        except Exception as error:  # el portal ya quedó al frente: una falla aquí no lo deshace
+            log.error("CORTE no se pudo pedir: %s: %s", type(error).__name__, error)
     return True

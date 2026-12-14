@@ -2,6 +2,8 @@
 // watcher, que la lee cada pocos segundos, pone Chrome al frente en el portal Hycite: así, al entrar por Jump
 // Desktop, el portal ya está ahí. La orden es solo una hora: no lleva dirección ni comando (eso vive fijo en
 // `watcher/portal.py`), así que desde fuera no se le puede pedir a la Mac que abra otra cosa.
+// Con `{ corte: true }` (14-dic-2026) la orden pide además el corte del portal: el watcher arranca la tarea
+// CHASEP interno si no está corriendo ya. Sigue sin llevar dirección, comando ni texto: es un sí o no.
 import { Hono } from "hono";
 import { exigirSesion } from "./auth";
 import { exigirIngest } from "./ingest";
@@ -10,23 +12,27 @@ import { ahoraISO } from "./util";
 type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
 
 const CLAVE = "portal_abrir";
+const CLAVE_CORTE = "portal_corte"; // la hora de la última orden que pidió el corte
 
 export const portalAbrir = new Hono<Ambiente>();
 
 portalAbrir.post("/portal/abrir", exigirSesion, async (c) => {
   const pedido = ahoraISO();
-  await c.env.DB
-    .prepare(
-      "INSERT INTO config (clave, valor, actualizado) VALUES (?1, ?2, ?2) ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado",
-    )
-    .bind(CLAVE, pedido)
-    .run();
-  return c.json({ ok: true, pedido });
+  const cuerpo = await c.req.json().catch(() => null) as { corte?: unknown } | null;
+  const corte = cuerpo?.corte === true;
+  const guardar = c.env.DB.prepare(
+    "INSERT INTO config (clave, valor, actualizado) VALUES (?1, ?2, ?2) ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado",
+  );
+  await c.env.DB.batch([guardar.bind(CLAVE, pedido), ...(corte ? [guardar.bind(CLAVE_CORTE, pedido)] : [])]);
+  return c.json({ ok: true, pedido, corte });
 });
 
 // La edad la calcula el Worker: el reloj de la Mac no cuenta. El watcher solo corre una orden reciente.
 portalAbrir.get("/ingest/portal", exigirIngest, async (c) => {
-  const f = await c.env.DB.prepare("SELECT valor FROM config WHERE clave = ?1").bind(CLAVE).first<{ valor: string }>();
-  if (!f) return c.json({ pedido: null, hace_s: null });
-  return c.json({ pedido: f.valor, hace_s: Math.max(0, Math.floor((Date.now() - Date.parse(f.valor)) / 1000)) });
+  const { results } = await c.env.DB.prepare("SELECT clave, valor FROM config WHERE clave IN (?1, ?2)")
+    .bind(CLAVE, CLAVE_CORTE).all<{ clave: string; valor: string }>();
+  const f = results.find((r) => r.clave === CLAVE);
+  if (!f) return c.json({ pedido: null, hace_s: null, corte: false });
+  const corte = results.some((r) => r.clave === CLAVE_CORTE && r.valor === f.valor);
+  return c.json({ pedido: f.valor, hace_s: Math.max(0, Math.floor((Date.now() - Date.parse(f.valor)) / 1000)), corte });
 });

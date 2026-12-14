@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ciclo as _ciclo  # noqa: E402
 import historico  # noqa: E402
+import corte  # noqa: E402
 import portal  # noqa: E402
 from cliente import ClienteAPI, leer_token  # noqa: E402
 from constantes import API_BASE, CICLO_S, ESTADO_DB, SYNC_LOG  # noqa: E402
@@ -121,6 +122,7 @@ def bucle(estado: Estado, cliente: ClienteAPI, carpetas, parar, pausa: float = C
                 if reloj() >= proximo_historico:
                     proximo_historico = reloj() + historico.CADA_S
                     historico.revisar(cliente)
+                    corte.revisar_sesion(cliente, estado)  # una vez al día: la sesión de Claude de esta Mac
             ultima = None
         except Exception as error:
             este = "%s: %s" % (type(error).__name__, error)

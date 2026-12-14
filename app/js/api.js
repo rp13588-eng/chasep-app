@@ -54,13 +54,19 @@ export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false, 
 
 /**
  * "Entrar al portal": le pide a la Mac mini poner Chrome al frente en el portal Hycite (el watcher lee la orden
- * en segundos). No se espera ni se avisa si falla: el botón abre Jump Desktop de todos modos, y `keepalive`
- * deja salir la petición aunque la app se vaya al fondo en ese instante. La orden no lleva datos.
+ * en segundos) y, con `corte` (lo normal), arrancar además la tarea CHASEP interno si no está corriendo, para que
+ * el corte salga en cuanto Alejandro inicie sesión. No se espera ni se avisa si falla: el botón abre Jump Desktop
+ * de todos modos, y `keepalive` deja salir la petición aunque la app se vaya al fondo en ese instante. La orden
+ * lleva solo ese sí o no.
  */
-export function pedirPortal() {
+export function pedirPortal({ corte = true } = {}) {
   const s = obtener();
   if (!s) return;
   try {
-    fetch(`${API}/portal/abrir`, { method: "POST", headers: { Authorization: `Bearer ${s.token}` }, keepalive: true }).catch(() => {});
+    fetch(`${API}/portal/abrir`, {
+      method: "POST", keepalive: true,
+      headers: { Authorization: `Bearer ${s.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ corte: corte === true }),
+    }).catch(() => {});
   } catch { /* un navegador sin keepalive o sin red: el botón sigue su camino */ }
 }
