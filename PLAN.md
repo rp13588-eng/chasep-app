@@ -583,10 +583,11 @@ Pedido de Alejandro desde su chat principal; maquetas aprobadas el 14-dic ("Sí,
 ### Parámetros financieros (14-dic-2026)
 Sección nueva con los indicadores de HyCite Servicios Financieros (financiamiento, reserva, morosidad 0-30 y 31+, cesiones y mark up) por territorio, subterritorio, compañía y distribuidor, con CHASEP, MEJAB y CHASEP Global, comparación contra otro mes y "En riesgo" del correo de fortalecimiento. Maqueta aprobada y OK para construir y publicar el 14-dic-2026. Contrato: `docs/financiero/contrato.md`.
 - [x] Worker: lector de xlsx, lectura de los 4 formatos, tablas (migración 0017), `GET /financiero`, carga y lectura de Gmail en el cron.
-- [ ] App: pantalla `#/financiero` desde el tema Finanzas del Inicio.
-- [ ] Cargar el histórico (may-2025 a sep-2026, MEJAB feb–jun 2026, fortalecimiento may–oct 2026, pivote 2020–2025 y la gráfica 2023–2025).
-- [ ] Publicar (migración → Worker → carga → app) y revisar en el iPhone.
-- Faltan en Gmail: ene, jul, ago, oct y nov 2026 de CHASEP y jul–nov 2026 de MEJAB (salen como "no ha llegado"). El Excel de junio 2026 de CHASEP trae distribuidores de otro territorio: se usan las cifras de la imagen.
+- [x] App: pantalla `#/financiero` desde el tema Finanzas del Inicio.
+- [x] Histórico cargado el 14-dic-2026 (may-2025 a sep-2026, MEJAB feb–jun 2026, fortalecimiento may–oct 2026, pivote 2020–2025 y la gráfica 2023–2025): 42 meses CHASEP, 5 MEJAB, 4,009 filas por distribuidor y 500 de riesgo.
+- [x] Publicado el 14-dic-2026 08:37 (migración 0017, Worker 4bc3fb2d, app 7a73be5). Regreso: `scripts/regresar.sh --worker 31ea1ea8-a1ce-406b-9c76-bfcb144f1032 --cron "*/10 * * * *" --app 1b461e3`.
+- [ ] Revisar en el iPhone con datos reales.
+- Faltan en Gmail: dic 2025, ene, jul, ago, oct y nov 2026 de CHASEP y jul–nov 2026 de MEJAB (salen como "no ha llegado"). El Excel de junio 2026 de CHASEP trae distribuidores de otro territorio: se usan las cifras de la imagen.
 
 ## Terminado cuando
 
