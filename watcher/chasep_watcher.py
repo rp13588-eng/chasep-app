@@ -17,6 +17,7 @@ from typing import Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ciclo as _ciclo  # noqa: E402
+import historico  # noqa: E402
 import portal  # noqa: E402
 from cliente import ClienteAPI, leer_token  # noqa: E402
 from constantes import API_BASE, CICLO_S, ESTADO_DB, SYNC_LOG  # noqa: E402
@@ -106,6 +107,7 @@ def bucle(estado: Estado, cliente: ClienteAPI, carpetas, parar, pausa: float = C
     """Un ciclo y luego `pausa` s, hasta que `parar` se active. Una excepción se registra (con su traceback) y
     el bucle sigue; la misma falla repetida no vuelve a llenar el registro mientras no cambie."""
     sin_importacion, ultima = False, None
+    proximo_historico = 0.0
     while True:
         try:
             if estado.marca("importacion_hecha") is None:
@@ -115,6 +117,10 @@ def bucle(estado: Estado, cliente: ClienteAPI, carpetas, parar, pausa: float = C
             else:
                 sin_importacion = False
                 _ciclo.ciclo(carpetas, estado, cliente, reloj(), parar.is_set)
+                # Histórico de los comparativos: una vez por hora, solo lo que cambió (no detiene las tarjetas).
+                if reloj() >= proximo_historico:
+                    proximo_historico = reloj() + historico.CADA_S
+                    historico.revisar(cliente)
             ultima = None
         except Exception as error:
             este = "%s: %s" % (type(error).__name__, error)

@@ -533,8 +533,9 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
 **Pregúntale a Claude, fase 2: organigrama y entregas (13-dic-2026; OK: "Va, las dos"; rama `entregas-organigrama`, sin publicar).** Diseño: `docs/superpowers/specs/2026-12-13-entregas-organigrama-design.md`.
 - [x] Worker: `GET`/`PUT /organigrama` (D1 `config.organigrama`, nunca en el repo) y `entregas` en `POST /pregunta` (archivos `[A#]` de cada reporte, máx. 4, sin inventados).
 - [x] App: Ajustes › Organigrama; bajo la respuesta, cada archivo con "Ver", "Compartir" y "Abrir el reporte". Probado en local: "Dame el reporte de Damaro" entrega `03 DAMARO D06.png`.
-- [ ] Publicar (con su OK): Worker y luego app. Después, Alejandro escribe su organigrama en Ajustes.
-- [ ] Probar con el Claude real: "dame el reporte de Damaro", por líder y por red.
+- [x] Histórico y comparativos (13-dic; sus palabras: "lo que busco es que se tenga todo el histórico"). Diseño: `docs/superpowers/specs/2026-12-13-historico-comparativos-design.md`. Migración 0015 (tablas `hist_*`), `PUT /ingest/historico` y `comparativo` en `POST /pregunta`: Claude dice qué comparar, el Worker hace las cuentas. `watcher/historico.py` sube Hycite (ene–dic 2026 por distribuidor), budget (33 cortes desde el Sheet), Icebreakers, Radiografía y Crecimiento, cada hora y solo lo que cambió. La app pinta la tabla y la comparte como imagen. Probado en local con los datos reales: "DAMARO contra FORZA".
+- [ ] Publicar (con su OK): migración 0015 remota, Worker, app y reiniciar el watcher (sube el histórico solo). Después, Alejandro escribe su organigrama en Ajustes y pega en Workflow `docs/historico/budget-workflow.md`.
+- [ ] Probar con el Claude real: "dame el reporte de Damaro", por líder y por red, y comparativos (equipo contra equipo, mes contra mes, una compañía sola).
 - [ ] Ver costo y calidad con preguntas reales (`wrangler tail`: línea `pregunta {usage}`).
 - [ ] Ver el primer resumen real a las 6:00 y su costo en Claude.
 - [ ] Después: pendientes de juntas (Plaud, idea 5). Adeudos: fuera por ahora.

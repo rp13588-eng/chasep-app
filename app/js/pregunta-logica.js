@@ -4,7 +4,7 @@ export const MIN_PREGUNTA = 3;
 export const MAX_PREGUNTA = 300;
 /** Lo que tarda Claude como máximo (el Worker corta a los 25 s) más un margen. */
 export const LIMITE_PREGUNTA_MS = 35000;
-export const EJEMPLOS = ["¿Cómo va el budget?", "¿Qué tengo hoy?", "Dame el reporte de Damaro"];
+export const EJEMPLOS = ["¿Cómo va el budget?", "Dame el reporte de Damaro", "Damaro contra Forza en noviembre"];
 
 /** La pregunta lista para mandar (espacios juntados), o null si es muy corta o muy larga. */
 export function preguntaLista(texto) {

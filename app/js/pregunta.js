@@ -5,6 +5,7 @@
 // abre la hoja de iOS y Alejandro elige a quién. Nada se envía solo.
 import { pedir, SinConexion } from "./api.js";
 import { API } from "./config.js";
+import { vistaComparativo } from "./comparativo.js";
 import { preguntaLista, textoErrorPregunta, EJEMPLOS, MAX_PREGUNTA, LIMITE_PREGUNTA_MS } from "./pregunta-logica.js";
 import { h, cifras } from "./ui.js";
 
@@ -38,7 +39,7 @@ export function cajaPregunta() {
         f.ruta ? h("a", { href: f.ruta }, f.titulo) : f.titulo,
       ]))
       : null;
-    return [h("p", { class: `pregunta-respuesta${d.sin_datos ? " sin-datos" : ""}` }, cifras(d.respuesta)), entregas(d.entregas ?? []), fuentes];
+    return [h("p", { class: `pregunta-respuesta${d.sin_datos ? " sin-datos" : ""}` }, cifras(d.respuesta)), d.comparativo ? vistaComparativo(d.comparativo) : null, entregas(d.entregas ?? []), fuentes];
   }
 
   function entregas(lista) {

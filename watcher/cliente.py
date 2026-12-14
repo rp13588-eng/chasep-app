@@ -104,6 +104,14 @@ class ClienteAPI:
             self._fallar(estado, cuerpo)
         return self._json(cuerpo)
 
+    def historico(self, cuerpo: dict) -> dict:
+        """Sube una fuente del histórico (`PUT /ingest/historico`): `{"ok", "fuente", "resumen"}`."""
+        datos = json.dumps(cuerpo, ensure_ascii=False).encode("utf-8")
+        estado, respuesta = self._pedir("PUT", "/ingest/historico", datos, "application/json")
+        if estado != 200:
+            self._fallar(estado, respuesta)
+        return self._json(respuesta)
+
     # ---------- por dentro ----------
 
     def _pedir(self, metodo: str, ruta: str, cuerpo: Optional[bytes] = None, tipo: Optional[str] = None,

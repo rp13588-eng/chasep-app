@@ -783,3 +783,19 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 .organigrama-campo:focus { outline: 2px solid var(--azul); outline-offset: 1px; background: var(--panel); }
 .boton.boton-suave { background: var(--azul-etiqueta); color: var(--azul-etiqueta-texto); }
 .panel-organigrama .boton { width: 100%; }
+/* Comparativo (fase 2): la tabla que calcula el Worker con el histórico; la barra de fondo es la columna principal. */
+.comparativo { margin: 4px 0 10px; padding: 12px; border: 1px solid var(--linea); border-radius: 16px; background: var(--fondo); }
+.comparativo-titulo { margin: 0 2px 8px; font-size: 14px; font-weight: 700; color: var(--navy); }
+.comparativo-tabla { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.comparativo-fila { display: grid; grid-auto-flow: column; grid-template-columns: minmax(84px, 1.2fr); grid-auto-columns: minmax(64px, 1fr);
+  align-items: center; gap: 6px; padding: 9px 4px; border-bottom: 1px solid var(--linea); font-size: 13px; font-variant-numeric: tabular-nums;
+  background: linear-gradient(90deg, rgba(30, 94, 255, 0.09) var(--barra, 0%), transparent var(--barra, 0%)) no-repeat; background-size: 100% 70%; background-position: 0 50%; }
+.comparativo-fila span { text-align: right; color: var(--navy); white-space: nowrap; }
+.comparativo-fila .comparativo-grupo { text-align: left; font-weight: 700; white-space: normal; overflow-wrap: anywhere; }
+.comparativo-fila .sube { color: var(--azul); font-weight: 700; }
+.comparativo-fila .baja { color: #C0392B; font-weight: 700; }
+.comparativo-encabezado { background: none; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
+.comparativo-encabezado span { color: var(--plata); white-space: normal; }
+.comparativo-encabezado span:first-child { text-align: left; }
+.comparativo-nota { margin: 8px 2px 0; font-size: 12px; color: var(--plata); }
+.comparativo .pregunta-entrega-botones { margin-top: 10px; }
