@@ -5,6 +5,7 @@ import { leerConfig } from "./config";
 import { avisar } from "./notificar";
 import type { Motivo } from "./notificar";
 import { recalcularEstado } from "./estado";
+import { guardarDeWhatsapp } from "./pendientes-datos";
 import { renderizarPie } from "./pie";
 import { CIERRAN_PORTAL, TIPO_PORTAL, cerrarPortal } from "./portal";
 import type { EntradaIngest, Tipo } from "./tipos";
@@ -300,11 +301,7 @@ ingest.post("/ingest", async (c) => {
   const db = c.env.DB;
 
   // Pendientes de WhatsApp: solo filas, sin tarjeta, aviso ni llegada.
-  // Import dinámico: pendientes.ts importa auth.ts, que importa este archivo (exigirIngest); uno estático hace un ciclo.
-  if (e.tipo === "pendientes") {
-    const { guardarDeWhatsapp } = await import("./pendientes");
-    return c.json({ ok: true, pendientes: await guardarDeWhatsapp(c.env, e.id, e.pie ?? "", Date.now()) });
-  }
+  if (e.tipo === "pendientes") return c.json({ ok: true, pendientes: await guardarDeWhatsapp(c.env, e.id, e.pie ?? "", Date.now()) });
 
   // Lecturas (3 llamadas a D1 en paralelo); no se llama a R2.
   const shas = [...new Set([...e.archivos.map((a) => a.sha256), ...(e.miniatura ? [e.miniatura] : [])])];
