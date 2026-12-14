@@ -829,6 +829,7 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 .pendiente-circulo:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
 .pendiente-circulo.hecho { border-color: var(--azul); background: var(--azul); }
 .pendiente-circulo.hecho::after { content: ""; position: absolute; left: 7px; top: 3px; width: 6px; height: 11px; border: solid #FFFFFF; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.pendiente-marca { flex-shrink: 0; width: 26px; text-align: center; font-size: 21px; line-height: 1; color: var(--plata); pointer-events: none; }
 .pendiente-circulo:disabled { opacity: 0.55; cursor: default; }
 .pendiente-textos { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; color: inherit; text-decoration: none; }
 .pendiente-textos b { font-weight: 600; font-size: 15px; line-height: 1.35; color: var(--texto); overflow-wrap: anywhere; }

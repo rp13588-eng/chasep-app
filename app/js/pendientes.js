@@ -112,6 +112,11 @@ export function vistaPendientes({ soloLectura = false } = {}) {
     });
   }
 
+  /** Ocupa la columna del círculo, pero no es un botón: solo dice "correo". */
+  function marcaCorreo() {
+    return h("span", { class: "pendiente-marca", "aria-hidden": "true" }, "\u2709\uFE0E");
+  }
+
   function textos(p, hoy) {
     const vence = textoVence(p, hoy);
     const origen = etiquetaOrigen(p);
@@ -186,7 +191,7 @@ export function vistaPendientes({ soloLectura = false } = {}) {
 
   function filaAbierta(p, hoy) {
     const accion = textoDeslizar(p);
-    const frente = h("div", { class: "pendiente-frente" }, llevaCirculo(p) ? circulo(p, false) : null, textos(p, hoy));
+    const frente = h("div", { class: "pendiente-frente" }, llevaCirculo(p) ? circulo(p, false) : marcaCorreo(), textos(p, hoy));
     const fila = h("div", { class: "pendiente" },
       h("button", {
         class: `pendiente-accion${p.origen === "correo" ? " ya-no" : ""}`, type: "button", tabindex: "-1",
