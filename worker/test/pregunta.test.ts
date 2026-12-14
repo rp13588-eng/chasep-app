@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
-import { fijarAgendaSimulada } from "../src/gmail-simulado";
+import { fijarAgendaSimulada, llamadasGmailSimuladas } from "../src/gmail-simulado";
 import { app } from "../src/index";
 import { armarContexto, fechaHumana, textoAgenda } from "../src/pregunta";
 import { ingestar, sesionDePrueba, subirArchivo } from "./ayudas";
@@ -125,6 +125,37 @@ describe("el contexto", () => {
     expect(bloque).toContain("[PENDIENTES] Comprar tóner (sin fecha)");
     expect(ctx.texto).not.toContain("Ya lo hice");
     expect(ctx.fuentes.PENDIENTES).toEqual({ titulo: "Pendientes", ruta: "#/pendientes" });
+  });
+
+  it("los correos que piden algo, de D1 y sin llamar a Gmail", async () => {
+    const ahora = Date.now();
+    const pide = (mensaje: string, hilo: string, de: string, quePide: string | null, dias: number) =>
+      env.DB.prepare(
+        `INSERT INTO correo_importancia (mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, pide, que_pide, aviso)
+         VALUES (?1, ?2, ?3, 'x@ejemplo.com', 'Asunto ' || ?1, ?4, 0, 'Pide algo', 1, ?5, 0)`,
+      ).bind(mensaje, hilo, de, new Date(ahora - dias * 86_400_000).toISOString(), quePide).run();
+    await pide("g1", "h-g1", "Distribuidor Norte", "Te pide el inventario", 1);
+    await pide("g2", "h-g2", "Oficina", null, 2); // sin que_pide: sale el asunto
+    await pide("g3v", "h-g3", "Proveedor", "Te pidió una cotización", 3); // la misma conversación: sale solo la más nueva
+    await pide("g3", "h-g3", "Proveedor", "Te pide confirmar la cotización", 2);
+    await pide("g4", "h-g4", "Banco Ejemplo", "Te pide firmar", 1); // descartado con "Ya no"
+    await pide("g5v", "h-g5", "Contador", "Te pidió facturas", 20); // fuera de los 14 días
+    await pide(`ic-1-9`, `ic-1-9`, "Agencia", "Te pide la fecha del evento", 1);
+    await env.DB.prepare("INSERT INTO pendientes (texto, origen, origen_id, cuenta, creado, descartado) VALUES ('Ya no', 'correo', 'g4', 'gmail', ?1, ?1)")
+      .bind(new Date(ahora).toISOString()).run();
+    await conectar();
+    const antes = llamadasGmailSimuladas();
+    const ctx = await armarContexto(E, ahora);
+    expect(llamadasGmailSimuladas()).toBe(antes);
+    const bloque = ctx.texto.slice(ctx.texto.indexOf("PENDIENTES:"), ctx.texto.indexOf("\n\n", ctx.texto.indexOf("PENDIENTES:")));
+    expect(bloque).toContain("[PENDIENTES] - Te pide el inventario · correo de Distribuidor Norte");
+    expect(bloque).toContain("[PENDIENTES] - Asunto g2 · correo de Oficina");
+    expect(bloque).toContain("[PENDIENTES] - Te pide confirmar la cotización · correo de Proveedor");
+    expect(bloque).toContain("[PENDIENTES] - Te pide la fecha del evento · correo de Agencia");
+    expect(bloque).not.toContain("Te pidió una cotización");
+    expect(bloque).not.toContain("Te pide firmar");
+    expect(bloque).not.toContain("Te pidió facturas");
+    expect(bloque).not.toContain("No hay pendientes abiertos");
   });
 
   it("sin Google conectado lo dice en vez de tronar", async () => {

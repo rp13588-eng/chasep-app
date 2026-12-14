@@ -17,6 +17,7 @@ import { leerConfig } from "./config";
 import { sinRespaldo } from "./explicacion";
 import { claudeListo, cliente, MODELO } from "./importantes";
 import { abiertos } from "./pendientes";
+import { DIAS_CORREO } from "./pendientes-correo";
 import { minutoCdmx } from "./silencio";
 
 const MS_DIA = 86_400_000;
@@ -26,6 +27,7 @@ const MAX_PIE = 1200;
 const MAX_CORREOS = 15;
 const MAX_POR_REENVIAR = 10;
 const MAX_PENDIENTES = 50;
+const MAX_PENDIENTES_CORREO = 20;
 export const MIN_PREGUNTA = 3;
 export const MAX_PREGUNTA = 300;
 const MAX_RESPUESTA = 800;
@@ -77,6 +79,27 @@ export function textoAgenda(rotulo: string, dia: string, a: Agenda): string {
     return `${cuando} ${e.titulo}${e.lugar ? ` (${e.lugar})` : ""}`;
   });
   return `${rotulo} (${dia}): ${eventos.join("; ")}.`;
+}
+
+type FilaPide = { mensaje: string; hilo: string; de_nombre: string; asunto: string; que_pide: string | null };
+
+/**
+ * Los correos que piden algo de los últimos 14 días, solo de D1 (las estrellas y si ya contestó piden a Gmail): el más
+ * nuevo de cada conversación, sin los de "Ya no". Un "Ya no" en el más nuevo cubre también a los viejos de su conversación.
+ */
+async function correosQuePiden(env: Cloudflare.Env, ahoraMs: number): Promise<FilaPide[]> {
+  const desde = new Date(ahoraMs - DIAS_CORREO * MS_DIA).toISOString();
+  const filas = (
+    await env.DB.prepare(
+      `SELECT ci.mensaje, ci.hilo, ci.de_nombre, ci.asunto, ci.que_pide,
+              EXISTS (SELECT 1 FROM pendientes p WHERE p.origen = 'correo' AND p.origen_id = ci.mensaje AND p.descartado IS NOT NULL) AS descartado
+         FROM correo_importancia ci WHERE ci.pide = 1 AND ci.recibido >= ? ORDER BY ci.recibido DESC`,
+    )
+      .bind(desde)
+      .all<FilaPide & { descartado: number }>()
+  ).results;
+  const vistos = new Set<string>();
+  return filas.filter((f) => !vistos.has(f.hilo) && vistos.add(f.hilo) && !f.descartado);
 }
 
 type FilaReporte = { id: string; tipo: string; titulo: string; fecha: string; kpi: string | null; pie: string; estado: string; explicacion: string | null };
@@ -200,13 +223,16 @@ export async function armarContexto(env: Cloudflare.Env, ahoraMs: number): Promi
   fuentes.AGENDA = { titulo: "Agenda", ruta: null };
   partes.push("AGENDA:", `[AGENDA] ${textoAgenda("Hoy", hoy, aHoy)}`, `[AGENDA] ${textoAgenda("Mañana", manana, aManana)}`, "");
 
-  // Pendientes abiertos (a mano y de WhatsApp; los de correo piden consultar Gmail y no caben con Claude y la agenda).
+  // Pendientes abiertos: a mano y de WhatsApp, y los correos que piden algo (solo D1: sin llamar a Gmail ni a iCloud).
   const lista = await abiertos(env, ahoraMs);
+  const correosPide = await correosQuePiden(env, ahoraMs);
   fuentes.PENDIENTES = { titulo: "Pendientes", ruta: "#/pendientes" };
   partes.push("PENDIENTES:");
-  if (!lista.length) partes.push("[PENDIENTES] No hay pendientes abiertos.");
+  if (!lista.length && !correosPide.length) partes.push("[PENDIENTES] No hay pendientes abiertos.");
   for (const p of lista.slice(0, MAX_PENDIENTES)) partes.push(`[PENDIENTES] ${p.texto} (${p.fecha_limite ? `para el ${p.fecha_limite}` : "sin fecha"})`);
   if (lista.length > MAX_PENDIENTES) partes.push(`[PENDIENTES] Y ${lista.length - MAX_PENDIENTES} más.`);
+  for (const c of correosPide.slice(0, MAX_PENDIENTES_CORREO)) partes.push(`[PENDIENTES] - ${limpio(c.que_pide) || limpio(c.asunto)} · correo de ${c.de_nombre}`);
+  if (correosPide.length > MAX_PENDIENTES_CORREO) partes.push(`[PENDIENTES] Y ${correosPide.length - MAX_PENDIENTES_CORREO} correos más.`);
 
   partes.push("", await indiceHistorico(env));
   return { texto: partes.join("\n"), fuentes, archivos };
