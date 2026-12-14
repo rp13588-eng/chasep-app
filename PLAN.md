@@ -525,7 +525,11 @@ Pestaña nueva "Correo" con el Gmail de Alejandro (Gmail API, OAuth de Google), 
 - [x] Pruebas: Worker 363, app 322; vista previa local con datos de ejemplo.
 - [ ] Alejandro: activar Calendar en Google Cloud (`docs/correo/agenda.md`, parte 1).
 - [x] Publicado el 13-dic, 13:01: prueba-e2e pasó, migración 0014 en producción, Worker `741d5b6c-eaea-4068-b722-b8d475d1d6b7`, app `7e149e3`; `/salud` ok, watcher corriendo. Regreso: `scripts/regresar.sh --worker 7f1bd935-d5c9-4dd1-b834-6de1c1cd0aaf --cron "*/10 * * * *" --app bbb7819`.
-- [ ] Alejandro: "Conectar de nuevo" en Ajustes › Correo (`docs/correo/agenda.md`, parte 2).
+- [x] Alejandro activó Calendar y reconectó (13-dic, 19:48): el permiso `calendar.readonly` quedó guardado. Falta ver la agenda en el primer resumen real (14-dic, 6:00).
+
+**Pregúntale a Claude, versión A (13-dic-2026; OK: "Probemos con la A"; rama `preguntale-claude`, sin publicar).** Diseño: `docs/superpowers/specs/2026-12-13-preguntale-claude-design.md`. Caja en el inicio → `POST /pregunta` (`worker/src/pregunta.ts`): Haiku contesta solo con texto de la app (última tarjeta de cada tipo, pendientes, correos importantes, agenda de hoy y mañana) y dice de dónde sacó el dato. Sin migración.
+- [ ] Publicar (con su OK): Worker y luego app.
+- [ ] Ver costo y calidad con preguntas reales (`wrangler tail`: línea `pregunta {usage}`).
 - [ ] Ver el primer resumen real a las 6:00 y su costo en Claude.
 - [ ] Después: pendientes de juntas (Plaud, idea 5). Adeudos: fuera por ahora.
 
