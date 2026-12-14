@@ -8,6 +8,7 @@ import { rutaCorreo } from "./correo-logica.js";
 import { abrirSeccionCorreo } from "./correo.js";
 import { rutaReporte, mensajePanel } from "./lista.js";
 import { TEMAS, temasInicio, kpiDeTema, saludo, fechaLarga, cuentasHoy } from "./inicio-logica.js";
+import { cajaPregunta } from "./pregunta.js";
 import { h, cifras } from "./ui.js";
 
 const RECARGA_MS = 60000;
@@ -38,6 +39,7 @@ export function vistaInicio() {
       h("span", { class: "inicio-resumen-sol", "aria-hidden": "true" }, "☀"),
       h("span", { class: "inicio-fila-textos" }, h("b", {}, "Resumen de las 6:00"), h("small", {}, "Ventas, correo, agenda y lo urgente")),
       h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›")),
+    cajaPregunta(),
     temas,
     h("p", { class: "inicio-pie" }, h("a", { href: "#/historial" }, "Historial y búsqueda")));
 

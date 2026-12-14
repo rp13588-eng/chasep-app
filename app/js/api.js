@@ -17,13 +17,14 @@ export class ErrorApi extends Error {
 // Con mala señal, iOS espera cerca de 1 min antes de fallar: a los 10 s más vale la copia o "sin conexión".
 // La red primero del service worker se rinde antes (sw.js), para que la página reciba su copia.
 const LIMITE_MS = 10000;
-const limite = () => (typeof globalThis.AbortSignal?.timeout === "function" ? AbortSignal.timeout(LIMITE_MS) : undefined);
+const limite = (ms) => (typeof globalThis.AbortSignal?.timeout === "function" ? AbortSignal.timeout(ms) : undefined);
 
-export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false } = {}) {
+/** `limiteMs`: para lo que tarda más de 10 s a propósito (Pregúntale a Claude). */
+export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false, limiteMs = LIMITE_MS } = {}) {
   const headers = {};
   const s = obtener();
   if (s) headers.Authorization = `Bearer ${s.token}`;
-  const op = { method: metodo, headers, signal: limite() };
+  const op = { method: metodo, headers, signal: limite(limiteMs) };
   if (cuerpo !== undefined) {
     headers["Content-Type"] = "application/json";
     op.body = JSON.stringify(cuerpo);

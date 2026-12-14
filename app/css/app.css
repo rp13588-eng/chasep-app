@@ -746,3 +746,25 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 .resumen-punto { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin: 0 4px; background: var(--azul); }
 .inicio-fila-textos b.resumen-envuelve { white-space: normal; }
 .correo-agenda { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; }
+
+/* Pregúntale a Claude (13-dic-2026): caja del inicio, bajo el acceso al resumen. Azul y plateado. */
+.pregunta { margin: 0 0 22px; padding-bottom: 14px; }
+.pregunta-form { display: flex; gap: 8px; align-items: flex-end; }
+.pregunta-campo { flex: 1; min-width: 0; resize: none; padding: 10px 12px; border: 1px solid var(--linea); border-radius: 14px; background: var(--fondo);
+  font: inherit; font-size: 15px; line-height: 1.35; color: var(--navy); }
+.pregunta-campo:focus { outline: 2px solid var(--azul); outline-offset: 1px; background: var(--panel); }
+.pregunta-boton { flex-shrink: 0; height: 44px; padding: 0 16px; border-radius: 14px; }
+.pregunta-ejemplos { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.pregunta-ejemplo { padding: 6px 10px; border: 0; border-radius: 999px; background: var(--azul-etiqueta); color: var(--azul-etiqueta-texto);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.pregunta-salida:empty { display: none; }
+.pregunta-salida { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--linea); }
+.pregunta-tu { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--plata); }
+.pregunta-respuesta { margin: 0 0 6px; font-size: 15px; line-height: 1.45; color: var(--navy); white-space: pre-line; overflow-wrap: anywhere; }
+.pregunta-respuesta.sin-datos { color: var(--plata); }
+.pregunta-nota { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--plata); }
+.pregunta-nota.error { color: var(--rojo); }
+.pregunta-pensando { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--azul-etiqueta); border-top-color: var(--azul); animation: pregunta-gira 0.9s linear infinite; }
+@keyframes pregunta-gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pregunta-pensando { animation: none; } }
+.pregunta-pie { margin: 10px 0 0; font-size: 11.5px; color: var(--plata); }

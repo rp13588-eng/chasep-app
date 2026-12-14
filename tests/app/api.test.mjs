@@ -74,3 +74,12 @@ test("pedirPortal: manda la orden con la sesión, sin datos y sin esperar; sin s
   assert.deepEqual(op.headers, { Authorization: "Bearer tok-de-prueba" });
   assert.equal(op.body, undefined);
 });
+
+test("api: Pregúntale a Claude espera más que el resto (limiteMs)", async (t) => {
+  const { limites } = limiteFalso(t);
+  globalThis.fetch = async () => new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+  const { pedir } = await import("../../app/js/api.js");
+  await pedir("/pregunta", { metodo: "POST", cuerpo: { texto: "hola" }, limiteMs: 35000 });
+  await pedir("/cards");
+  assert.deepEqual(limites, [35000, 10000]);
+});
