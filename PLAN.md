@@ -558,7 +558,7 @@ Lista "Pendientes" en la app (a mano, WhatsApp y correos que piden algo), tambi�
   - [x] Aviso de las 6:00: "1 urgente · 5 pendientes" (singular y plural); sin pendientes, sigue "N pendientes urgentes" (`avisoDe`, `resumen.ts`).
 
 ### Inicio Ventas y diseño (14-dic-2026)
-Bloque Ventas en el Inicio y propuestas de diseño 3 a 8. Spec: `docs/superpowers/specs/2026-12-14-inicio-ventas-y-diseno-design.md`; plan: `docs/superpowers/plans/2026-12-14-inicio-ventas-y-diseno.md`. Rama `inicio-ventas`, sin publicar.
+Bloque Ventas en el Inicio y propuestas de diseño 3 a 8. Spec: `docs/superpowers/specs/2026-12-14-inicio-ventas-y-diseno-design.md`; plan: `docs/superpowers/plans/2026-12-14-inicio-ventas-y-diseno.md`. Publicado el 14-dic-2026 a las 00:50 (Worker 22de1640, app 5635b42; un solo commit en main). Regreso: `scripts/regresar.sh --worker 56075648-dd7c-4e19-b2cc-528f1720c49e --cron "*/10 * * * *" --app c4afa19`.
 - [x] Worker: `GET /inicio/ventas` (budget, portal CHASEP/MEJAB/global y HyCite), cada bloque `null` si no hay datos (`worker/src/inicio-ventas.ts`).
 - [x] Inicio: bloque Ventas debajo de "Pregúntale a Claude", cifras que se tocan y abren su reporte, "Actualizado hh:mm" (`app/js/ventas-logica.js`).
 - [x] Barra: Inicio, Bandeja, Correo, Pendientes, Ajustes; Estado pasa a Ajustes; eventos del resumen abren Google Calendar.
@@ -566,9 +566,10 @@ Bloque Ventas en el Inicio y propuestas de diseño 3 a 8. Spec: `docs/superpower
 - [x] Esqueleto de carga (`esqueleto()`) en lugar de "Cargando…".
 - [x] Pendientes: Deshacer al quitar (cola de 5 s, `colaQuitar`).
 - [x] CLAUDE.md y PLAN.md al día.
-- [ ] Revisión final y OK de Alejandro.
-- [ ] Publicar (fuera de las ventanas, con `scripts/regresar.sh --anotar` antes y `prueba-e2e.py`).
-- [ ] Después de publicar: `GET /salud`, watcher corriendo y comprobar `GET /inicio/ventas` en producción.
+- [x] Revisión final y OK de Alejandro (14-dic). Tarjeta azul: la cifra media en azul, no en ámbar. MEJAB no va en el Budget por ahora.
+- [x] Publicar (fuera de las ventanas, con `scripts/regresar.sh --anotar` antes y `prueba-e2e.py`).
+- [x] Después de publicar: `GET /salud` ok, `/inicio/ventas` 401 sin sesión, watcher corriendo; datos de los tres bloques en D1/R2 (budget D13 28.2 % y 32.4 %).
+- [ ] En el iPhone: barra de estado en oscuro y Deshacer al cerrar la app.
 
 ## Terminado cuando
 
