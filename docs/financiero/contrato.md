@@ -15,8 +15,8 @@ distribuidor. Maqueta aprobada por Alejandro el 14-dic-2026. Aquí no van cifras
    - **Pivote** (primer correo de may-2025): tasa de financiamiento por distribuidor y mes, 2020–2025.
 2. **"Información para el fortalecimiento de su red | MX [PNL] 13588 …"**: cada 2–4 semanas. Por distribuidor:
    cartera, saldo de reserva, `Actual Reserves %`, `Avg 6 Mo Chargeback %` y, desde oct-2026, `At Risk Status`.
-   Antes de oct-2026 no viene la columna: "en riesgo" se calcula como reserva real < 15 % (regla que cuadra con la
-   columna `At Risk Status` cuando empezó a venir) y se marca como calculado.
+   Antes de oct-2026 no viene la columna: "en riesgo" se calcula como reserva real < 15 % (con 2 decimales) o reserva
+   en NaN (distribuidor sin cartera: HyCite también lo cuenta; así cuadran los % "At Risk" de sus capturas de may y jun-2026) y se marca como calculado.
 
 ## Indicadores, fórmula y meta
 | Indicador | Qué mide | Meta | Suma por grupo (sub, compañía, Global) |
@@ -71,3 +71,12 @@ entre el primero que hay y el último que ya debió llegar (mes anterior si hoy 
   grafica: gráfica 2023–2025, junio 2026, MEJAB marzo 2026). Las cifras viven fuera del repo. La gráfica sobre un mes que ya
   tiene fila solo pone el financiamiento (la cifra oficial); `dist_dudoso` nunca baja, y un Excel dudoso no guarda su detalle.
   Un correo de Gmail que falla por Google se reintenta; uno cuyo Excel no se pudo leer queda como `error`.
+
+## Cifras oficiales
+El financiamiento del bloque de indicadores del Excel no siempre es el que HyCite escribe en el correo o en su imagen
+(Power BI): difieren por unas décimas algunos meses. Donde el correo o la imagen traen cifras, esas mandan: se cargan a
+mano como `fuente: "imagen"` (con `% Aprobación`, que solo viene ahí, y la fecha de llegada). Desde jun-2026 el cuerpo
+ya no trae cifras y la imagen puede venir recortada: los meses que lee el cron usan el bloque del Excel. Morosidad,
+cesiones y cartera del territorio coinciden con la tabla del Excel pesada por cartera. Los KPI del territorio se
+muestran con 2 decimales, como HyCite; las tablas, con 1. Global: el financiamiento oficial de cada red pesado por sus
+órdenes totales (aprox.).

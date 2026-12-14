@@ -61,12 +61,12 @@ export function fechaCorta(iso) {
   return `${Number(s.slice(8, 10))} ${MESES[m - 1]}`;
 }
 
-/** Una cifra: porcentaje "41.5%" o Mark Up "3.30"; sin dato, "—". */
-export function formatear(v, ind) {
+/** Una cifra: porcentaje "41.5%" (con `exacto`, "41.52%", como lo escribe HyCite) o Mark Up "3.30"; sin dato, "—". */
+export function formatear(v, ind, { exacto = false } = {}) {
   const x = num(v);
   if (x === null) return "—";
   const i = typeof ind === "string" ? indicador(ind) : ind;
-  const t = Math.abs(x).toFixed(i?.pct === false ? 2 : 1);
+  const t = Math.abs(x).toFixed(i?.pct === false || exacto ? 2 : 1);
   const signo = x < 0 && Number(t) !== 0 ? MENOS : "";
   return `${signo}${t}${i?.pct === false ? "" : "%"}`;
 }
@@ -236,7 +236,16 @@ export function territorio(n, red, periodo) {
     }));
     const porRed = (id) => (filas.every((f) => num(f[id]) !== null && cxcRed.get(f.red) !== null) ? pesado(filas, id, (f) => cxcRed.get(f.red)) : null);
 
-    valores.financiamiento = porOrdenes(filas) ?? (conDist ? porOrdenes(dist.filter((d) => num(d.ord_tot) !== null)) : null);
+    // La cifra oficial de cada red, pesada por sus órdenes totales (Σ financiadas ÷ Σ totales cuando la oficial es esa
+    // cuenta); si a una red le faltan las órdenes, por las de sus distribuidores, y si no, por su cartera.
+    const ordenes = (f) => {
+      if (num(f.ord_tot) > 0) return f.ord_tot;
+      const s = dist.filter((d) => d.red === f.red).reduce((a, d) => a + (num(d.ord_tot) ?? 0), 0);
+      return s > 0 ? s : null;
+    };
+    valores.financiamiento = filas.every((f) => num(f.financiamiento) !== null && ordenes(f) !== null)
+      ? pesado(filas, "financiamiento", ordenes)
+      : porRed("financiamiento") ?? porOrdenes(filas) ?? (conDist ? porOrdenes(dist.filter((d) => num(d.ord_tot) !== null)) : null);
     if (valores.financiamiento !== null) aprox.financiamiento = true;
     for (const id of PESADOS) {
       valores[id] = conDist ? pesado(dist, id) : null;
@@ -302,12 +311,12 @@ export function kpis(n, { red, periodo, comparar = "anterior" }) {
       return {
         ...ind,
         valor: v,
-        texto: formatear(v, ind),
+        texto: formatear(v, ind, { exacto: true }),
         semaforo: semaforo(v, ind),
         meta: textoMeta(ind),
         aprox: Boolean(actual?.aprox?.[ind.id]),
         antes: a,
-        antesTexto: a === null ? null : formatear(a, ind),
+        antesTexto: a === null ? null : formatear(a, ind, { exacto: true }),
         delta: delta(v, a, ind),
       };
     }),

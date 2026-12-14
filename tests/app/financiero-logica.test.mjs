@@ -102,6 +102,19 @@ test("territorio global: financiamiento por órdenes, morosidad pesada por distr
   assert.ok(Object.values(solo.valores).every((v) => v === null));
 });
 
+test("global: el financiamiento oficial de cada red pesado por sus órdenes, aunque no sea la cuenta exacta", () => {
+  const datos = structuredClone(DATOS);
+  datos.territorio.find((f) => f.red === "chasep" && f.periodo === "2026-09").financiamiento = 36.3; // HyCite: 36.3, la cuenta: 36
+  datos.territorio.find((f) => f.red === "mejab" && f.periodo === "2026-09").ord_tot = 50;
+  cerca(territorio(normalizar(datos), "global", "2026-09").valores.financiamiento, (36.3 * 100 + 60 * 50) / 150);
+  // Una red sin órdenes (de la imagen) ni distribuidores: por la cartera de cada red.
+  const sinOrdenes = structuredClone(DATOS);
+  const ch = sinOrdenes.territorio.find((f) => f.red === "chasep" && f.periodo === "2026-09");
+  delete ch.ord_tot; delete ch.ord_fin;
+  sinOrdenes.distribuidores.filas = sinOrdenes.distribuidores.filas.filter((f) => f[0] !== "chasep");
+  cerca(territorio(normalizar(sinOrdenes), "global", "2026-09").valores.financiamiento, (36 * 12 + 60 * 4) / 16);
+});
+
 test("global sin detalle por distribuidor: morosidad pesada por la cartera de cada red, marcada aprox.", () => {
   const n = normalizar({ ...DATOS, distribuidores: { campos: [], filas: [] } });
   const g = territorio(n, "global", "2026-09");
@@ -126,7 +139,7 @@ test("kpis contra el mes anterior: mejor o peor según el sentido de la meta", (
   assert.equal(k.comparado, "2026-08");
   assert.equal(k.etiquetaComparado, "ago");
   const por = Object.fromEntries(k.items.map((i) => [i.id, i]));
-  assert.equal(por.financiamiento.texto, "36.0%");
+  assert.equal(por.financiamiento.texto, "36.00%"); // los KPI del territorio, con 2 decimales como HyCite
   assert.equal(por.financiamiento.semaforo, "rojo");
   assert.deepEqual([por.financiamiento.delta.flecha, por.financiamiento.delta.juicio], ["▼", "peor"]);
   assert.deepEqual([por.reserva.delta.flecha, por.reserva.delta.juicio], ["▲", "mejor"]);

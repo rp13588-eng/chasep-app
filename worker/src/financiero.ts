@@ -253,7 +253,7 @@ financiero.post("/ingest/financiero/cargar", exigirIngest, async (c) => {
     return c.json({ error: "listas inválidas o demasiado grandes" }, 400);
   }
   const malT = ter.find((t) => !RED.has(t.red as string) || !PERIODO.test(String(t.periodo)) || !["imagen", "grafica"].includes(t.fuente as string)
-    || !validarKpis(t, ["aprobacion", "cxc", "ord_fin", "ord_tot"]));
+    || !validarKpis(t, ["aprobacion", "cxc", "ord_fin", "ord_tot"]) || !(t.llego === undefined || t.llego === null || FECHA.test(String(t.llego))));
   if (malT) return c.json({ error: "fila de territorio inválida", fila: malT }, 400);
   for (const { informe: inf, llego } of infs) {
     const ok = inf && ["A", "B", "C", "pivote"].includes(inf.formato) && Array.isArray(inf.dists) && inf.dists.length <= 6000
@@ -275,7 +275,7 @@ financiero.post("/ingest/financiero/cargar", exigirIngest, async (c) => {
       cesiones: (t.cesiones ?? null) as number | null, markup: (t.markup ?? null) as number | null, aprobacion: (t.aprobacion ?? null) as number | null,
       cxc: (t.cxc ?? null) as number | null, ord_fin: (t.ord_fin ?? null) as number | null, ord_tot: (t.ord_tot ?? null) as number | null,
       fuente: t.fuente as "imagen" | "grafica", dist_dudoso: t.dist_dudoso === true,
-    }, null, true)),
+    }, (t.llego ?? null) as string | null, true)),
     ...stRiesgo(c.env.DB, ries.map((r) => ({
       fecha: r.fecha as string, dist: r.dist as string, rank: typeof r.rank === "string" ? r.rank : null, en_riesgo: r.en_riesgo as boolean,
       calculado: r.calculado as boolean, cxc: (r.cxc ?? null) as number | null, reserva_pct: (r.reserva_pct ?? null) as number | null, cb6: (r.cb6 ?? null) as number | null,

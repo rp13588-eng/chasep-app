@@ -218,7 +218,9 @@ export function leerFortalecimiento(filas: Celda[][], fecha: string): FilaRiesgo
     const explicito = cA >= 0;
     r.push({
       fecha, dist: d, rank: celda(f, cR) === null ? null : String(celda(f, cR)),
-      en_riesgo: explicito ? /^\s*(at risk|en riesgo)\s*$/i.test(String(celda(f, cA) ?? "")) : reserva !== null && reserva < RESERVA_EN_RIESGO,
+      // Sin la columna: reserva real abajo de 15 % (redondeada a 2 decimales, como la muestra HyCite). Un distribuidor sin
+      // cartera trae la reserva en NaN y HyCite también lo cuenta en riesgo (así cuadran los % de sus capturas).
+      en_riesgo: explicito ? /^\s*(at risk|en riesgo)\s*$/i.test(String(celda(f, cA) ?? "")) : reserva === null || reserva < RESERVA_EN_RIESGO,
       calculado: !explicito, cxc: num(celda(f, cX)), reserva_pct: reserva, cb6: pct(celda(f, cCb)),
     });
   }

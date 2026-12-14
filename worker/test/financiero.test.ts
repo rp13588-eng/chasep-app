@@ -162,9 +162,10 @@ describe("leerFortalecimiento", () => {
     const r = leerFortalecimiento(FORT(true), "2026-10-06");
     expect(r.map((x) => [x.dist, x.en_riesgo, x.calculado, x.reserva_pct])).toEqual([["11111", true, false, 12], ["22222", false, false, 15]]);
   });
-  it("sin la columna: en riesgo si la reserva real es menor a 15 %", () => {
-    const r = leerFortalecimiento(FORT(false), "2026-05-07");
-    expect(r.map((x) => [x.dist, x.en_riesgo, x.calculado])).toEqual([["11111", true, true], ["22222", false, true]]);
+  it("sin la columna: en riesgo si la reserva real es menor a 15 % (redondeada) o viene en NaN (sin cartera)", () => {
+    const f = [...FORT(false), ["13588", "1", "33333 - TRES", "DJ", 0, 0, "NaN", 0], ["13588", "1", "44444 - CUATRO", "DJ", 500, 75, 0.14999999999605979, 0]];
+    const r = leerFortalecimiento(f, "2026-05-07");
+    expect(r.map((x) => [x.dist, x.en_riesgo, x.calculado, x.reserva_pct])).toEqual([["11111", true, true, 12], ["22222", false, true, 15], ["33333", true, true, null], ["44444", false, true, 15]]);
   });
 });
 
@@ -196,11 +197,12 @@ describe("GET /financiero y carga", () => {
     const r = await cargar({
       informes: [{ informe: leerInforme(FORMATO_C, "chasep", "2026-09"), llego: "2026-10-14" }],
       riesgo: leerFortalecimiento(FORT(true), "2026-10-06"),
-      territorio: [{ red: "chasep", periodo: "2023-01", financiamiento: 50, fuente: "grafica" }],
+      territorio: [{ red: "chasep", periodo: "2023-01", financiamiento: 50, fuente: "grafica" }, { red: "mejab", periodo: "2026-03", financiamiento: 45, aprobacion: 88, fuente: "imagen", llego: "2026-04-09" }],
     });
     expect(r.status).toBe(200);
     const d = await datos();
-    expect(d.territorio.map((t: any) => [t.periodo, t.fuente, t.financiamiento, t.llego])).toEqual([["2023-01", "grafica", 50, null], ["2026-09", "excel", 40, "2026-10-14"]]);
+    expect(d.territorio.map((t: any) => [t.red, t.periodo, t.fuente, t.financiamiento, t.llego])).toEqual([["chasep", "2023-01", "grafica", 50, null], ["chasep", "2026-09", "excel", 40, "2026-10-14"], ["mejab", "2026-03", "imagen", 45, "2026-04-09"]]);
+    expect(d.territorio[2].aprobacion).toBe(88);
     expect(d.distribuidores.campos).toEqual(["red", "periodo", "dist", "cxc", "ord_fin", "ord_tot", "financiamiento", "reserva", "mor030", "mor31", "cesiones", "markup"]);
     expect(d.distribuidores.filas[0]).toEqual(["chasep", "2026-09", "11111", 1000, 1, 4, 25, 20, 10, 5, 1, 3.5]);
     expect(d.riesgo.filas[0]).toEqual(["2026-10-06", "11111", true, false, 1000, 12, 2]);
@@ -246,6 +248,7 @@ describe("GET /financiero y carga", () => {
     expect((await cargar({ territorio: [{ red: "otra", periodo: "2026-01", fuente: "imagen" }] })).status).toBe(400);
     expect((await cargar({ territorio: [{ red: "chasep", periodo: "2026-13", fuente: "imagen" }] })).status).toBe(400);
     expect((await cargar({ territorio: [{ red: "chasep", periodo: "2026-01", fuente: "excel" }] })).status).toBe(400);
+    expect((await cargar({ territorio: [{ red: "chasep", periodo: "2026-01", fuente: "imagen", llego: "ayer" }] })).status).toBe(400);
     expect((await cargar({ riesgo: [{ fecha: "2026-01-01", dist: "x", en_riesgo: true, calculado: false }] })).status).toBe(400);
     expect((await cargar({ informes: [{ informe: { formato: "C", territorio: null, dists: [{ red: "chasep", periodo: "2026-01", dist: "11111", financiamiento: "mucho" }] } }] })).status).toBe(400);
   });
