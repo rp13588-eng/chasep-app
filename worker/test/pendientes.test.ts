@@ -218,7 +218,7 @@ describe("pendientes de correo", () => {
     ajustarSimulado("s02", { horas: 72 }); // con estrella, hace 3 días
     ajustarSimulado("s10", { horas: 480 }); // con estrella, hace 20 días
     const l = deCorreoEn(await listaE());
-    expect(l.find((p) => p.id === "correo:s02")?.texto).toBe("⭐ Depósitos de la semana · Oficina");
+    expect(l.find((p) => p.id === "correo:s02")?.texto).toBe("★ Depósitos de la semana · Oficina");
     expect(l.map((p) => p.id)).not.toContain("correo:s10");
     expect(l.map((p) => p.id)).not.toContain("correo:s13");
     // Con estrella y además pide algo: una sola fila, con lo que pide.

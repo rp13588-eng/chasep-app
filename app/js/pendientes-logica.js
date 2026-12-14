@@ -64,4 +64,7 @@ export function textoVence(p, hoy) {
 }
 
 /** Lo que aparece al deslizar a la izquierda: los de correo no se borran (el correo no se toca), solo salen de la lista. */
+/** Los de correo no llevan círculo: solo "Ya no" (deslizar) y tocar para abrirlos. */
+export const llevaCirculo = (p) => p?.origen !== "correo";
+
 export const textoDeslizar = (p) => (p?.origen === "correo" ? "Ya no" : "Borrar");

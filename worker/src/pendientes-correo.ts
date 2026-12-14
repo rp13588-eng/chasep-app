@@ -43,7 +43,7 @@ function elegirGmail(filas: FilaPide[], estrellas: Mensaje[], descartados: Set<s
   for (const m of estrellas) {
     // Si la conversación ya pide algo, se queda con lo que pide (dice más que el asunto).
     if (porHilo.has(m.hilo) || descartados.has(m.id) || !vale(m.hilo, m.fecha)) continue;
-    porHilo.set(m.hilo, { mensaje: m.id, hilo: m.hilo, texto: texto(`⭐ ${m.asunto}`, m.de.nombre), fecha: m.fecha, cuenta: "gmail" });
+    porHilo.set(m.hilo, { mensaje: m.id, hilo: m.hilo, texto: texto(`★ ${m.asunto}`, m.de.nombre), fecha: m.fecha, cuenta: "gmail" });
   }
   return [...porHilo.values()].sort(masNuevo);
 }

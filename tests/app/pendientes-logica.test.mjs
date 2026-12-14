@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { etiquetaOrigen, textoFila, textoVence, fechaValida, cuentasFila, textoDeslizar } from "../../app/js/pendientes-logica.js";
+import { etiquetaOrigen, textoFila, textoVence, fechaValida, cuentasFila, textoDeslizar, llevaCirculo } from "../../app/js/pendientes-logica.js";
 import { analizar } from "../../app/js/rutas.js";
 
 test("etiqueta del origen", () => {
@@ -60,4 +60,11 @@ test("deslizar: Borrar o, en los de correo, Ya no", () => {
 
 test("la ruta #/pendientes", () => {
   assert.deepEqual(analizar("#/pendientes"), { nombre: "pendientes", id: null });
+});
+
+test("círculo: solo manuales y de WhatsApp; los de correo no llevan", () => {
+  assert.equal(llevaCirculo({ origen: "mano" }), true);
+  assert.equal(llevaCirculo({ origen: "whatsapp" }), true);
+  assert.equal(llevaCirculo({ origen: "correo", cuenta: "gmail" }), false);
+  assert.equal(llevaCirculo({ origen: "correo", cuenta: "icloud" }), false);
 });

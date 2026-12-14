@@ -276,10 +276,12 @@ const cuenta = (n: number, uno: string, varios: string) => (n === 0 ? "" : `${n}
 
 /** El aviso del iPhone: la primera línea de Ventas y los conteos de lo demás. */
 export function avisoDe(c: Contenido, badge: number): DatosAviso {
+  const hayPendientes = (c.pendientes?.abiertos ?? 0) > 0;
   const conteos = [
     cuenta(c.correo.length, "correo importante", "correos importantes"),
     c.agenda.estado === "ok" ? cuenta(c.agenda.eventos.length, "evento hoy", "eventos hoy") : "",
-    cuenta(c.urgente.length, "pendiente urgente", "pendientes urgentes"),
+    // Con la lista de pendientes al lado, "1 urgente · 5 pendientes"; sin ella, el nombre completo.
+    hayPendientes ? cuenta(c.urgente.length, "urgente", "urgentes") : cuenta(c.urgente.length, "pendiente urgente", "pendientes urgentes"),
     cuenta(c.pendientes?.abiertos ?? 0, "pendiente", "pendientes"),
   ].filter(Boolean);
   return {

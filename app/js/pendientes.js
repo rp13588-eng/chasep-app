@@ -1,11 +1,11 @@
 // Pendientes del día (13-dic-2026; docs/superpowers/specs/2026-12-13-pendientes-del-dia-design.md): #/pendientes.
 // Los que anota Alejandro, los de su WhatsApp y los correos que le piden algo. Agregar (texto y fecha opcional),
 // palomear, y deslizar a la izquierda para "Borrar" (en los de correo, "Ya no": el correo no se toca, solo sale de la
-// lista). Tocar uno de correo lo abre. Nada aquí envía nada.
+// lista). Tocar uno de correo lo abre. Los de correo no llevan círculo (llevaCirculo). Nada aquí envía nada.
 import { pedir, SinConexion } from "./api.js";
 import { textoErrorCarga } from "./logica.js";
 import { mensajePanel } from "./lista.js";
-import { etiquetaOrigen, textoFila, cuentasFila, textoVence, fechaValida, diaHoy, textoDeslizar } from "./pendientes-logica.js";
+import { etiquetaOrigen, textoFila, cuentasFila, textoVence, fechaValida, diaHoy, textoDeslizar, llevaCirculo } from "./pendientes-logica.js";
 import { h, aviso } from "./ui.js";
 
 const MAX_TEXTO = 200;
@@ -86,7 +86,6 @@ export function vistaPendientes({ soloLectura = false } = {}) {
   }
 
   function palomear(p, hecho) {
-    if (p.origen === "correo") return quitar(p); // un correo no queda "hecho": sale de la lista, igual que "Ya no"
     cambiar(() => {
       if (hecho) {
         datos.abiertos = datos.abiertos.filter((x) => x.id !== p.id);
@@ -108,7 +107,7 @@ export function vistaPendientes({ soloLectura = false } = {}) {
   function circulo(p, hecho) {
     return h("button", {
       class: `pendiente-circulo${hecho ? " hecho" : ""}`, type: "button", "aria-pressed": String(hecho),
-      "aria-label": hecho ? "Desmarcar" : p.origen === "correo" ? "Ya lo atendí" : "Marcar como hecho",
+      "aria-label": hecho ? "Desmarcar" : "Marcar como hecho",
       disabled: soloLectura, onclick: () => palomear(p, !hecho),
     });
   }
@@ -187,7 +186,7 @@ export function vistaPendientes({ soloLectura = false } = {}) {
 
   function filaAbierta(p, hoy) {
     const accion = textoDeslizar(p);
-    const frente = h("div", { class: "pendiente-frente" }, circulo(p, false), textos(p, hoy));
+    const frente = h("div", { class: "pendiente-frente" }, llevaCirculo(p) ? circulo(p, false) : null, textos(p, hoy));
     const fila = h("div", { class: "pendiente" },
       h("button", {
         class: `pendiente-accion${p.origen === "correo" ? " ya-no" : ""}`, type: "button", tabindex: "-1",

@@ -133,6 +133,20 @@ describe("piezas", () => {
 });
 
 describe("armarResumen", () => {
+  it("urgentes y pendientes juntos: '1 urgente · 5 pendientes'", () => {
+    const base = {
+      fecha: "2026-12-15",
+      ventas: { lineas: [], fuente: "kpi" as const, reportes: [] },
+      correo: [],
+      agenda: { estado: "ok" as const, eventos: [] },
+    };
+    const urg = (n: number) => Array.from({ length: n }, (_, i) => ({ texto: `u${i}`, ruta: "#/inicio" }));
+    const pend = (n: number) => ({ abiertos: n, lineas: [] });
+    expect(avisoDe({ ...base, urgente: urg(1), pendientes: pend(5) }, 0).cuerpo).toBe("1 urgente · 5 pendientes");
+    expect(avisoDe({ ...base, urgente: urg(2), pendientes: pend(1) }, 0).cuerpo).toBe("2 urgentes · 1 pendiente");
+    expect(avisoDe({ ...base, urgente: urg(2), pendientes: pend(0) }, 0).cuerpo).toBe("2 pendientes urgentes");
+  });
+
   it("junta ventas (Claude), correo, agenda y urgente", async () => {
     await conectar();
     await reportesDeVentas();
