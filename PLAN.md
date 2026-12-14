@@ -577,7 +577,7 @@ Pedido de Alejandro desde su chat principal; maquetas aprobadas el 14-dic ("Sí,
 - [x] Icebreakers: por subterritorio, el mes y el año contra el mismo periodo del año anterior (del `data.json` del dashboard).
 - [x] TMR y Bootcamp: secciones propias en el Inicio, debajo de Ventas.
 - [x] HyCite: solo del correo "Mexico Purchase Growth", con todo México y el ranking de territorios; CHASEP y MEJAB del portal quedan en "CHASEP · portal" (el CHASEP interno). La mezcla era de presentación: el bloque HyCite mostraba las mismas filas CHASEP, MEJAB y CHASEP Global que el del portal.
-- [ ] Publicar Worker y app con su OK, fuera de las ventanas (sin migración ni watcher).
+- [x] Publicado el 14-dic-2026 08:20 (Worker 31ea1ea8, app 1b461e3; sin migración ni watcher). Regreso: Worker 22de1640, app 5635b42.
 - [ ] Revisar en el iPhone con datos reales.
 
 ## Terminado cuando
