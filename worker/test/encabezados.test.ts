@@ -65,7 +65,7 @@ describe("GET /reporte/encabezado/:tipo", () => {
   it("hycite: lee crecimiento.json de R2", async () => {
     await env.ARCHIVOS.put("historico/crecimiento.json", JSON.stringify(CREC));
     const { datos } = await enc("hycite");
-    expect(datos.territorios.map((t: any) => [t.id, t.lugar])).toEqual([["2", 1], ["13588", 2], ["29365", 3], ["1", null]]);
+    expect(datos.territorios.map((t: any) => [t.id, t.lugar])).toEqual([["2", 1], ["13588", 2], ["29365", 3], ["10358", 4], ["OTROS", null]]);
   });
 });
 
@@ -114,7 +114,8 @@ const doce = (vals: number[]) => Array.from({ length: 12 }, (_, i) => vals[i] ??
 const CREC = {
   current: 2026,
   years: { "2026": { cur: 1, cutDate: "2026-03-01", T: [
-    { id: "1", n: "CORPORATIVO X", a: doce([500, 500]), b: doce([900, 900]) },
+    { id: "OTROS", n: "Otros (sin director asignado en el reporte)", a: doce([500, 500]), b: doce([900, 900]) },
+    { id: "10358", n: "CORPORATIVO EN CRECIMIENTO", a: doce([1, 1]), b: doce([1, 1]) },
     { id: "13588", n: "  CHASEP   DIRECTOR ", a: doce([100, 100]), b: doce([110, 130]) },
     { id: "29365", n: "MEJAB", a: doce([50, 50]), b: doce([40, 60]) },
     { id: "2", n: "OTRO", a: doce([0, 0]), b: doce([300, 10]) },
@@ -122,16 +123,17 @@ const CREC = {
 };
 
 describe("calcularHycite", () => {
-  it("total de México con todos (corporativo incluido) y lugar por el año, sin el corporativo", () => {
+  it("total de México con todos (Otros incluido) y lugar por el año, sin Otros; el corporativo es un director y sí lleva lugar", () => {
     const r = calcularHycite(CREC)!;
     expect(r.fecha).toBe("2026-03-01");
     expect(r.mes).toBe(1);
-    expect(r.total.mes).toEqual({ actual: 1100, anterior: 650, pct: 69.2 });
-    expect(r.total.anio).toEqual({ actual: 2450, anterior: 1300, pct: 88.5 });
+    expect(r.total.mes).toEqual({ actual: 1101, anterior: 651, pct: 69.1 });
+    expect(r.total.anio).toEqual({ actual: 2452, anterior: 1302, pct: 88.3 });
     expect(r.territorios[1]).toEqual({ id: "13588", nombre: "CHASEP DIRECTOR", lugar: 2, mes: { actual: 130, anterior: 100, pct: 30 }, anio: { actual: 240, anterior: 200, pct: 20 } });
     // Año anterior en 0: pct null.
     expect(r.territorios[0].anio.pct).toBeNull();
-    expect(r.territorios[3]).toMatchObject({ id: "1", lugar: null });
+    expect(r.territorios[3]).toMatchObject({ id: "10358", lugar: 4 });
+    expect(r.territorios[4]).toMatchObject({ id: "OTROS", lugar: null });
   });
 
   it("datos raros: null", () => {

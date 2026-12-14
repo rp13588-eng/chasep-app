@@ -142,3 +142,17 @@ test("partirKpiBootcamp y seccionBootcamp: registrados, calificados y meta por c
   // Un KPI que no se entiende sale tal cual.
   assert.equal(seccionBootcamp([card("b2", "bootcamp_corte", "2026-12-08T00:47:00Z", "Corte", { kpi: "Algo nuevo" })]).texto, "Algo nuevo");
 });
+
+test("revisión: flyer con año, meta con coma y ponente sin falsos parecidos", async () => {
+  const { sesionDeFlyer, partirKpiBootcamp, seccionTmr } = await import("../../app/js/secciones-logica.js");
+  assert.deepEqual(sesionDeFlyer({ titulo: "🎙️ TMR · Flyer · Ana · 5-ene-2027", fecha: "2026-12-20T18:00:00Z" }), { dia: "2027-01-05", ponente: "Ana" });
+  const k = partirKpiBootcamp("Registrados 3 · Meta compras dic: UNO 11,5% · DOS 4%");
+  assert.deepEqual(k.meta.filas.map((f) => [f.nombre, f.pct]), [["UNO", 11.5], ["DOS", 4]]);
+  const cards = [
+    { id: "f", tipo: "tmr_flyer", titulo: "🎙️ TMR · Flyer · Ana · 15-dic", fecha: "2026-12-10T18:00:00Z", estado: "reenviada" },
+    { id: "x", tipo: "tmr_ponentes", titulo: "🎙️ TMR · Recordatorio de una semana", fecha: "2026-12-08T18:00:00Z", estado: "reenviada" },
+    { id: "y", tipo: "tmr_ponentes", titulo: "🎙️ TMR · Ana · Invitación", fecha: "2026-12-08T18:00:00Z", estado: "reenviada" },
+  ];
+  const s = seccionTmr(cards, new Date("2026-12-14T15:00:00Z"));
+  assert.deepEqual(s.items.map((i) => i.id).sort(), ["f", "y"]);
+});

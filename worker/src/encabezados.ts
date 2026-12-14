@@ -86,7 +86,7 @@ export function calcularIcebreakers(d: any): EncIcebreakers | null {
 }
 
 export async function encabezadoIcebreakers(): Promise<EncIcebreakers | null> {
-  const r = await fetch(URL_ICEBREAKERS, { cf: { cacheTtl: 600 } } as RequestInit);
+  const r = await fetch(URL_ICEBREAKERS, { cf: { cacheTtl: 600 }, signal: AbortSignal.timeout(4000) } as RequestInit);
   if (!r.ok) return null;
   return calcularIcebreakers(await r.json());
 }
@@ -97,7 +97,7 @@ export type EncHycite = { fecha: string; mes: number; anio_num: number; total: {
 export const CHASEP = "13588";
 export const MEJAB = "29365";
 
-/** Cálculo puro sobre crecimiento.json. El corporativo cuenta en el total pero no lleva lugar. */
+/** Cálculo puro sobre crecimiento.json. "Otros" (id OTROS, sin director asignado) cuenta en el total pero no lleva lugar, igual que en el dashboard. */
 export function calcularHycite(j: any): EncHycite | null {
   const anio = j?.years?.[String(j?.current)];
   const cur = anio?.cur;
@@ -114,11 +114,11 @@ export function calcularHycite(j: any): EncHycite | null {
     mes: cifra(suma(lista.map((t: Territorio) => t.mes.actual)), suma(lista.map((t: Territorio) => t.mes.anterior))),
     anio: cifra(suma(lista.map((t: Territorio) => t.anio.actual)), suma(lista.map((t: Territorio) => t.anio.anterior))),
   };
-  const corporativo = (t: { nombre: string }) => /^CORPORATIVO\b/i.test(t.nombre);
-  const ordenados = lista.filter((t: Territorio) => !corporativo(t)).sort((a: Territorio, b: Territorio) => b.anio.actual - a.anio.actual);
+  const sinDirector = (t: { id: string }) => t.id.toUpperCase() === "OTROS";
+  const ordenados = lista.filter((t: Territorio) => !sinDirector(t)).sort((a: Territorio, b: Territorio) => b.anio.actual - a.anio.actual);
   const territorios: Territorio[] = [
     ...ordenados.map((t: Territorio, i: number) => ({ ...t, lugar: i + 1 })),
-    ...lista.filter(corporativo).map((t: Territorio) => ({ ...t, lugar: null })),
+    ...lista.filter(sinDirector).map((t: Territorio) => ({ ...t, lugar: null })),
   ];
   return { fecha: String(anio.cutDate ?? ""), mes: cur, anio_num: Number(j.current), total, territorios };
 }

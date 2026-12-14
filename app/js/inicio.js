@@ -187,7 +187,7 @@ export function vistaInicio() {
         h("span", { class: "enc-nombre" }, s.cab.texto), s.cab.lado ? h("span", { class: "seccion-lado" }, s.cab.lado) : null)) : null,
       s.items.length ? h("p", { class: "seccion-nota" }, "Lo de esta sesión") : null,
       s.items.length ? h("div", { class: "seccion-chips" }, s.items.map((i) => h("a", { class: `seccion-chip${i.ok ? " ok" : ""}`, href: rutaTarjeta(i.id) },
-        i.ok ? h("span", { "aria-label": "Ya reenviado" }, "✓ ") : null, i.texto))) : null,
+        i.ok ? [h("span", { "aria-hidden": "true" }, "✓ "), h("span", { class: "solo-lectores" }, "Ya reenviado: ")] : null, i.texto))) : null,
       s.resumen ? h("a", { class: "inicio-fila", href: rutaTarjeta(s.resumen.id) },
         h("span", { class: "inicio-fila-textos" }, h("b", {}, s.resumen.texto)), h("span", { class: "inicio-lado" }, `${s.resumen.lado} ›`)) : null);
   }

@@ -93,7 +93,7 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 - `GET /reporte/encabezado/:tipo` (sesión; `worker/src/encabezados.ts`, 14-dic-2026): `budget`, `icebreakers` o `hycite` (otro, 404); `{ tipo, datos }` con `datos: null` si no hay datos o falla.
   - `budget`: último corte de `hist_budget`; CHASEP DIRECTO como total y, por subterritorio (sin las filas TOTAL), compromiso (`meta`) contra `archivado`; sin archivado, `pct` null y la app dice cuánto lleva en compras.
   - `icebreakers`: el `data.json` público del dashboard (caché de 10 min). Por subterritorio, mes y año (enero al mes del corte) contra el mismo periodo del año anterior, con la regla del dashboard: el mes abierto se compara con `prev_same`.
-  - `hycite`: `historico/crecimiento.json`; total de México (todos) y el ranking por el año (el corporativo cuenta en el total, sin lugar). `GET /inicio/ventas` usa lo mismo para `hycite.total` y `hycite.destacados`.
+  - `hycite`: `historico/crecimiento.json`; total de México (todos) y el ranking por el año ("Otros", id `OTROS`, sin director asignado, cuenta en el total y va sin lugar, igual que en el dashboard de crecimiento; el corporativo 10358 es un director más). `GET /inicio/ventas` usa lo mismo para `hycite.total` y `hycite.destacados`.
 - Cron `*/10 * * * *`: cada disparo revisa los reportes que no llegaron ("⚠️ No llegó <reporte>", una vez por corrida) y recuerda la tarjeta del portal si sigue pendiente (a los 60 min y a las 3 h); el del minuto 0 corre además el resumen de las 6:00 (sale en la primera hora después del silencio).
 - Fase 2: `POST /subscribe`, `GET` y `POST /q/:token` (página de Vanessa).
 

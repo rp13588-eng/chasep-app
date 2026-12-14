@@ -1,5 +1,5 @@
 // Secciones TMR e I-TEAM Bootcamp del Inicio (14-dic-2026, maquetas aprobadas): lógica sin DOM, probada en
-// tests/app/secciones-logica.test.mjs. Salen de las tarjetas (`GET /cards?vista=historial`): títulos y KPI que ya
+// tests/app/encabezados-secciones.test.mjs. Salen de las tarjetas (`GET /cards?vista=historial`): títulos y KPI que ya
 // dejan las tareas. Si un título no trae lo esperado, la sección muestra lo que sí hay (el título tal cual).
 import { diaCDMX } from "./logica.js";
 import { fechaCorta } from "./ventas-logica.js";
@@ -23,13 +23,14 @@ const hecha = (c) => c?.estado === "reenviada";
 export function sesionDeFlyer(card) {
   if (!card) return null;
   const titulo = String(card.titulo ?? "");
-  const f = /(\d{1,2})[-\s]+([a-z]{3})\w*\.?\s*$/i.exec(sinAcentos(titulo));
+  const f = /(\d{1,2})[-\s]+([a-z]{3})[a-z]*\.?(?:[-\s]+(\d{4}))?\s*$/i.exec(sinAcentos(titulo));
   if (!f || !MESES[f[2]]) return null;
   const dia = Number(f[1]);
   const mes = MESES[f[2]];
   const base = diaCDMX(card.fecha);
   let anio = Number(base.slice(0, 4));
-  if (mes < Number(base.slice(5, 7)) - 6) anio += 1;
+  if (f[3]) anio = Number(f[3]);
+  else if (mes < Number(base.slice(5, 7)) - 6) anio += 1;
   const iso = `${anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
   if (Number.isNaN(Date.parse(iso)) || dia < 1 || dia > 31) return null;
   const p = partes(titulo);
@@ -78,7 +79,7 @@ export function seccionTmr(cards, ahora = new Date()) {
         const d = diasEntre(diaCDMX(c.fecha), sesion.dia);
         if (d < 0) return false;
         if (d < 7) return true;
-        return d === 7 && clave !== null && c.tipo === "tmr_ponentes" && sinAcentos(c.titulo).includes(clave);
+        return d === 7 && clave !== null && c.tipo === "tmr_ponentes" && partes(c.titulo).slice(1, 2).some((p) => sinAcentos(p).startsWith(clave));
       })
       .sort((a, b) => ms(a) - ms(b))
       .map((c) => ({ id: c.id, texto: etiquetaTmr(c), ok: hecha(c) }));
@@ -100,8 +101,8 @@ export function partirKpiBootcamp(kpi) {
   const cal = /Calificados\s+(.*?)\s*(?:·\s*Meta\b|$)/i.exec(t);
   const meta = /Meta\s+compras\s+([^:·]+):\s*(.+)$/i.exec(t);
   const filas = meta
-    ? meta[2].split("·").map((x) => /^(.+?)\s+(\d+(?:\.\d+)?)\s*%$/.exec(x.trim())).filter(Boolean)
-      .map((m) => ({ nombre: m[1].trim(), pct: Number(m[2]) }))
+    ? meta[2].split("·").map((x) => /^(.+?)\s+(\d+(?:[.,]\d+)?)\s*%$/.exec(x.trim())).filter(Boolean)
+      .map((m) => ({ nombre: m[1].trim(), pct: Number(m[2].replace(",", ".")) }))
       .sort((a, b) => b.pct - a.pct)
     : [];
   return {

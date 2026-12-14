@@ -71,7 +71,10 @@ export function vistaReporte({ grupo, soloLectura = false }) {
           conEncabezado ? pedir(`/reporte/encabezado/${encodeURIComponent(tipo)}`).catch(() => null) : null,
         ]);
         if (t !== turno) return;
-        if (conEncabezado && enc) encabezado = vistaEncabezado(enc);
+        if (conEncabezado && enc) {
+          // Un encabezado con datos raros no tumba el reporte: sin él, las tarjetas salen igual.
+          try { encabezado = vistaEncabezado(enc); } catch { encabezado = null; }
+        }
         cards = mas ? cards.concat(r.cards) : r.cards;
         siguiente = r.siguiente;
       }

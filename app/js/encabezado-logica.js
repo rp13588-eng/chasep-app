@@ -1,4 +1,4 @@
-// Encabezados de reporte (14-dic-2026, maquetas aprobadas): lógica sin DOM, probada en tests/app/encabezado-logica.test.mjs.
+// Encabezados de reporte (14-dic-2026, maquetas aprobadas): lógica sin DOM, probada en tests/app/encabezados-secciones.test.mjs.
 // Convierte `GET /reporte/encabezado/:tipo` en lo que se pinta arriba del reporte de Budget, Icebreakers y HyCite.
 import { dinero, pctTexto, clasePct, fechaCorta, mesCorto } from "./ventas-logica.js";
 
@@ -108,7 +108,7 @@ export function vistaHycite(d) {
     subtitulo: dia ? `Correo del ${dia} · al cierre de ${mesCorto(d.mes)}` : "",
     totales: totalesHycite(d.total, d.mes, d.anio_num),
     filas: d.territorios.map(filaTerritorio),
-    nota: "Ordenado por el año. El corporativo cuenta en el total de México, sin lugar.",
+    nota: "Ordenado por el año. \"Otros\" (sin director asignado) cuenta en el total de México, sin lugar.",
   };
 }
 
