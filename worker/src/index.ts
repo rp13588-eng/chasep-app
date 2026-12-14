@@ -11,6 +11,7 @@ import { portalAbrir } from "./portal-abrir";
 import { revisarFaltas } from "./notificar";
 import { historico } from "./historico";
 import { inicioVentas } from "./inicio-ventas";
+import { financiero, revisarFinanciero } from "./financiero";
 import { encabezados } from "./encabezados";
 import { pendientes } from "./pendientes";
 import { pregunta } from "./pregunta";
@@ -51,6 +52,7 @@ app.route("/", historico);
 app.route("/", pendientes);
 app.route("/", inicioVentas);
 app.route("/", encabezados);
+app.route("/", financiero);
 
 /** Lo que hace cada disparo del cron. Una falla al revisar las faltas, al recordar el portal, al clasificar el correo o al explicar un reporte no detiene el resumen. */
 export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise<void> {
@@ -59,6 +61,7 @@ export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise
   await revisarImportantes(env, programadoMs).catch((e) => console.error("importantes", e));
   await revisarImportantesIcloud(env, programadoMs).catch((e) => console.error("importantes icloud", e));
   await revisarExplicaciones(env, programadoMs).catch((e) => console.error("explicaciones", e));
+  await revisarFinanciero(env, programadoMs).catch((e) => console.error("financiero", e));
   if (new Date(programadoMs).getUTCMinutes() === 0) await resumenDeLas6(env, programadoMs);
 }
 

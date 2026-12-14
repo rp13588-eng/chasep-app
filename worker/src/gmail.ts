@@ -335,6 +335,45 @@ export async function sinLeer(env: Cloudflare.Env, dias: number): Promise<Set<st
   return r;
 }
 
+/** Parámetros financieros (14-dic-2026): ids de los correos de una búsqueda, del más nuevo al más viejo (hasta `max`). */
+export async function buscarIds(env: Cloudflare.Env, q: string, max = 100): Promise<string[]> {
+  const token = await acceso(env);
+  const r: string[] = [];
+  let pagina: string | undefined;
+  while (r.length < max) {
+    const p = new URLSearchParams({ q, maxResults: String(Math.min(100, max - r.length)), fields: "messages/id,nextPageToken" });
+    if (pagina) p.set("pageToken", pagina);
+    const lista = await gmailGet<{ messages?: { id: string }[]; nextPageToken?: string }>(env, token, `/messages?${p}`);
+    for (const m of lista.messages ?? []) r.push(m.id);
+    pagina = lista.nextPageToken;
+    if (!pagina) break;
+  }
+  return r;
+}
+
+export type ConAdjuntos = { id: string; asunto: string; fecha: string; adjuntos: { nombre: string; adjunto: string; tamano: number }[] };
+
+/** Asunto, fecha y los adjuntos (con su id de Gmail) de un correo. */
+export async function mensajeConAdjuntos(env: Cloudflare.Env, id: string): Promise<ConAdjuntos> {
+  const token = await acceso(env);
+  const m = await completo(env, token, id);
+  const adjuntos: ConAdjuntos["adjuntos"] = [];
+  const recorrer = (p: ParteGmail) => {
+    if (p.filename && p.body?.attachmentId) adjuntos.push({ nombre: p.filename, adjunto: p.body.attachmentId, tamano: p.body.size ?? 0 });
+    for (const h of p.parts ?? []) recorrer(h);
+  };
+  if (m.payload) recorrer(m.payload);
+  const asunto = m.payload?.headers?.find((x) => x.name.toLowerCase() === "subject")?.value ?? "";
+  return { id: m.id, asunto, fecha: new Date(Number(m.internalDate ?? 0)).toISOString(), adjuntos };
+}
+
+/** Los bytes de un adjunto. */
+export async function bajarAdjunto(env: Cloudflare.Env, id: string, adjunto: string): Promise<Uint8Array> {
+  const token = await acceso(env);
+  const r = await gmailGet<{ data?: string }>(env, token, `/messages/${id}/attachments/${adjunto}`);
+  return deBase64Url(r.data ?? "");
+}
+
 /** Lo que Pendientes necesita de una conversación: cuándo mandó Alejandro mensajes en ella (ms) y si sigue en Recibidos. */
 export type EstadoHilo = { enviados: number[]; en_recibidos: boolean };
 export const MAX_HILOS = 30;

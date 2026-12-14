@@ -1,7 +1,7 @@
 // Google y Gmail de mentira para el Correo: solo con CORREO_SIMULADO = "1" (vista previa local y pruebas). Responde
 // como las rutas reales que usa `gmail.ts` (token, revocar, perfil, lista y metadatos de un mensaje), con correos
 // inventados cuya edad se cuenta desde ahora. Nada de aquí es de Alejandro.
-type Ficticio = { recibidos?: boolean; papelera?: boolean; id: string; de: string; asunto: string; extracto: string; horas: number; cat: "principal" | "promo" | "avisos"; no_leido: boolean; estrella: boolean };
+type Ficticio = { recibidos?: boolean; papelera?: boolean; adjunto?: { nombre: string; datos: string }; id: string; de: string; asunto: string; extracto: string; horas: number; cat: "principal" | "promo" | "avisos"; no_leido: boolean; estrella: boolean };
 
 const ORIGINALES: Ficticio[] = [
   { id: "s01", de: '"Distribuidores Hycite" <avisos@hycite.com>', asunto: "Estado de cuenta de noviembre", extracto: "Adjuntamos el estado de cuenta del periodo. Cualquier duda, escríbanos.", horas: 2, cat: "principal", no_leido: true, estrella: false },
@@ -73,6 +73,14 @@ function cuerpo(f: Ficticio) {
   };
   // Publicidad y avisos traen List-Unsubscribe, como los boletines reales (en Gmail sale "Anular suscripción").
   const baja = f.cat === "principal" ? [] : [{ name: "List-Unsubscribe", value: "<https://ejemplo.com/baja>" }];
+  // Parámetros financieros: un correo con un adjunto inventado por la prueba (datos en base64url).
+  if (f.adjunto) {
+    return {
+      mimeType: "multipart/mixed",
+      headers: cabeceras,
+      parts: [{ partId: "0", ...alternativa }, { partId: "1", mimeType: "application/octet-stream", filename: f.adjunto.nombre, body: { size: f.adjunto.datos.length, attachmentId: `adj-${f.id}` } }],
+    };
+  }
   if (f.id !== "s01") return { ...alternativa, headers: [...cabeceras, ...baja] };
   return {
     mimeType: "multipart/mixed",
@@ -106,6 +114,13 @@ function coincide(f: Ficticio, q: string): boolean {
   if (/(?:^| )-category:promotions/.test(q) && f.cat === "promo") return false;
   if (/(?:^| )category:promotions/.test(q) && f.cat !== "promo") return false;
   if (/(?:^| |\{)category:updates/.test(q) && f.cat !== "avisos") return false;
+  if (q.includes("has:attachment") && !f.adjunto && f.id !== "s01") return false;
+  // subject:("A" OR "B"): alguna de las frases en el asunto (Parámetros financieros).
+  const asunto = /subject:\(([^)]*)\)/.exec(q);
+  if (asunto) {
+    const frases = [...asunto[1].matchAll(/"([^"]+)"/g)].map((x) => x[1].toLowerCase());
+    if (!frases.some((x) => f.asunto.toLowerCase().includes(x))) return false;
+  }
   const dias = /newer_than:(\d+)d/.exec(q);
   if (dias && f.horas > Number(dias[1]) * 24) return false;
   return true;
@@ -181,6 +196,11 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
     if (!f || f.papelera) return json({ error: "no existe" }, 404);
     const enviados = ENVIADOS.filter((e) => e.threadId === `h-${f.id}`).map((e) => ({ labelIds: ["SENT"], internalDate: String(e.ms) }));
     return json({ messages: [{ labelIds: etiquetas(f), internalDate: String(Date.now() - f.horas * 3_600_000) }, ...enviados] });
+  }
+  const adj = /^\/messages\/([^/]+)\/attachments\/adj-([^/]+)$/.exec(ruta);
+  if (adj) {
+    const fa = FICTICIOS.find((x) => x.id === adj[1] && x.adjunto);
+    return fa ? json({ data: fa.adjunto!.datos, size: fa.adjunto!.datos.length }) : json({ error: "no existe" }, 404);
   }
   const m = /^\/messages\/([^/]+)$/.exec(ruta);
   const f = m && FICTICIOS.find((x) => x.id === m[1]);
