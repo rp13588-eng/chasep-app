@@ -1,5 +1,6 @@
 // Agenda del resumen de las 6:00 (13-dic-2026): los eventos de hoy del calendario principal de Google, solo lectura.
-// Pendientes (13-dic-2026): también los de mañana a 3 días (agendaProxima), para las fechas cercanas del resumen.
+// Pendientes (13-dic-2026): también los de mañana a 3 días, para las fechas cercanas del resumen, en la misma consulta
+// que los de hoy (agendaHoyYProxima: una sola llamada a Calendar en el cron).
 // Usa la misma conexión que el Correo, con el permiso `calendar.readonly` (PERMISO_AGENDA). Sin ese permiso, o sin la
 // API de Calendar activada en Google Cloud, no truena: dice qué falta para que el resumen lo muestre.
 import { cuenta, ErrorGmail, pedirConAcceso, SinGmail, tieneAgenda } from "./gmail";
@@ -36,7 +37,7 @@ const corto = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim().s
  * Los eventos que salen: sin cancelados ni los que Alejandro rechazó; por día y, en cada día, los de todo el día
  * primero (Google ya los ordena por hora).
  */
-export function eventosDe(items: ItemGoogle[]): Evento[] {
+export function eventosDe(items: ItemGoogle[], max = MAX_EVENTOS): Evento[] {
   const vigentes = items.filter((i) => i.status !== "cancelled" && !(i.attendees ?? []).some((a) => a.self && a.responseStatus === "declined"));
   const eventos = vigentes.map((i) => ({
     titulo: corto(i.summary) || "(Sin título)",
@@ -47,24 +48,33 @@ export function eventosDe(items: ItemGoogle[]): Evento[] {
     lugar: corto(i.location) || null,
   }));
   // sort es estable: en cada día se queda el orden por hora de Google.
-  return eventos.sort((a, b) => (a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : Number(b.todo_el_dia) - Number(a.todo_el_dia))).slice(0, MAX_EVENTOS);
+  return eventos.sort((a, b) => (a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : Number(b.todo_el_dia) - Number(a.todo_el_dia))).slice(0, max);
 }
-
-/** Los eventos de hoy (día de CDMX). Nunca lanza: los problemas salen en `estado`. */
-export const agendaDeHoy = (env: Cloudflare.Env, ahoraMs: number): Promise<Agenda> => agendaDelDia(env, diaCdmx(ahoraMs));
 
 /** Los eventos de un día de CDMX ("AAAA-MM-DD"). Nunca lanza. También lo usa Pregúntale a Claude (hoy y mañana). */
 export async function agendaDelDia(env: Cloudflare.Env, dia: string): Promise<Agenda> {
   return agendaEntre(env, dia, dia);
 }
 
-/** Los eventos de mañana 00:00 a `dias` días (CDMX), para las fechas cercanas del resumen. Nunca lanza. */
-export async function agendaProxima(env: Cloudflare.Env, ahoraMs: number, dias = 3): Promise<Agenda> {
-  return agendaEntre(env, diaCdmx(ahoraMs + MS_DIA), diaCdmx(ahoraMs + dias * MS_DIA));
+/**
+ * Parte una agenda de hoy en adelante: `hoy` lleva lo que empieza hoy o empezó antes y sigue (como antes la de un día);
+ * `proxima`, solo lo que empieza después de hoy (lo que ya empezó no es una fecha cercana). Cada parte, hasta 15.
+ */
+export function partirAgenda(a: Agenda, hoy: string): { hoy: Agenda; proxima: Agenda } {
+  return {
+    hoy: { estado: a.estado, eventos: a.eventos.filter((e) => e.dia <= hoy).slice(0, MAX_EVENTOS) },
+    proxima: { estado: a.estado, eventos: a.eventos.filter((e) => e.dia > hoy).slice(0, MAX_EVENTOS) },
+  };
+}
+
+/** Los eventos de hoy y de los `dias` días siguientes (CDMX) en una sola llamada a Calendar, ya partidos. Nunca lanza. */
+export async function agendaHoyYProxima(env: Cloudflare.Env, ahoraMs: number, dias = 3): Promise<{ hoy: Agenda; proxima: Agenda }> {
+  const hoy = diaCdmx(ahoraMs);
+  return partirAgenda(await agendaEntre(env, hoy, diaCdmx(ahoraMs + dias * MS_DIA), 100), hoy);
 }
 
 /** Los eventos de `desde` a `hasta` (días de CDMX, ambos incluidos). Nunca lanza: los problemas salen en `estado`. */
-async function agendaEntre(env: Cloudflare.Env, desde: string, hasta: string): Promise<Agenda> {
+async function agendaEntre(env: Cloudflare.Env, desde: string, hasta: string, max = MAX_EVENTOS): Promise<Agenda> {
   const cta = await cuenta(env).catch(() => null);
   if (!cta) return { estado: "sin_conexion", eventos: [] };
   if (!tieneAgenda(cta)) return { estado: "sin_permiso", eventos: [] };
@@ -73,7 +83,7 @@ async function agendaEntre(env: Cloudflare.Env, desde: string, hasta: string): P
     timeMax: `${hasta}T23:59:59-06:00`,
     singleEvents: "true",
     orderBy: "startTime",
-    maxResults: "30",
+    maxResults: String(Math.max(30, max)),
     timeZone: "America/Mexico_City",
   });
   try {
@@ -86,7 +96,7 @@ async function agendaEntre(env: Cloudflare.Env, desde: string, hasta: string): P
     }
     if (!r.ok) throw new ErrorGmail(`Calendar ${r.status}`);
     const datos = (await r.json()) as { items?: ItemGoogle[] };
-    return { estado: "ok", eventos: eventosDe(datos.items ?? []) };
+    return { estado: "ok", eventos: eventosDe(datos.items ?? [], max) };
   } catch (e) {
     if (e instanceof SinGmail) return { estado: "sin_conexion", eventos: [] };
     console.error("agenda", e);

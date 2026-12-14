@@ -16,13 +16,17 @@ test("texto de la fila del inicio", () => {
   assert.equal(textoFila(0, 0), "Nada pendiente");
   assert.equal(textoFila(1, 0), "1 abierto");
   assert.equal(textoFila(5, 2), "5 abiertos · 2 vencen hoy");
+  // Los vencidos también se ven en la fila.
+  assert.equal(textoFila(3, 1, 1), "3 abiertos · 1 vence hoy · 1 vencido");
+  assert.equal(textoFila(4, 0, 2), "4 abiertos · 2 vencidos");
+  assert.equal(textoFila(4, 0, 0), "4 abiertos");
 });
 
 test("cuentas de la fila: abiertos y los que vencen hoy", () => {
   const lista = [{ vence: "hoy" }, { vence: "vencido" }, { vence: null }, { vence: "hoy" }];
-  assert.deepEqual(cuentasFila({ abiertos: lista }), { abiertos: 4, hoy: 2 });
+  assert.deepEqual(cuentasFila({ abiertos: lista }), { abiertos: 4, hoy: 2, vencidos: 1 });
   assert.deepEqual(cuentasFila(null), null);
-  assert.deepEqual(cuentasFila({}), { abiertos: 0, hoy: 0 });
+  assert.deepEqual(cuentasFila({}), { abiertos: 0, hoy: 0, vencidos: 0 });
 });
 
 test("cuándo vence (día de CDMX que pasa la pantalla)", () => {

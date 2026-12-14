@@ -6,7 +6,7 @@ import { diaCdmx } from "./agenda";
 import { exigirSesion } from "./auth";
 import { idValido } from "./gmail";
 import { esIdIcloud } from "./icloud";
-import { deCorreo } from "./pendientes-correo";
+import { deCorreo, deCorreoSoloD1 } from "./pendientes-correo";
 import { MAX_TEXTO, fechaValida, guardarDeWhatsapp, lineasDePendientes } from "./pendientes-datos";
 
 export { MAX_TEXTO, fechaValida, guardarDeWhatsapp, lineasDePendientes };
@@ -25,6 +25,29 @@ export type Pendiente = {
 };
 
 export const MAX_ABIERTOS = 300;
+/**
+ * Lo que GET /pendientes espera a Gmail e iCloud (iCloud se rinde a los 25 s y Gmail no tiene límite; la app corta a los
+ * 10 s). Pasado eso responde con lo de D1 y `correo: "sin_conexion"`; la consulta sigue en segundo plano y anota lo resuelto.
+ */
+const ESPERA_CORREO_MS = 6_000;
+let esperaCorreoMs = ESPERA_CORREO_MS;
+/** Solo pruebas: otra espera (null regresa a la normal). */
+export function fijarEsperaCorreo(ms: number | null) {
+  esperaCorreoMs = ms ?? ESPERA_CORREO_MS;
+}
+
+type DeCorreo = Awaited<ReturnType<typeof deCorreo>>;
+
+/** deCorreo con tope de tiempo. `seguir` recibe la consulta para que termine (y anote lo resuelto) después de responder. */
+async function correoConTope(env: Cloudflare.Env, ahoraMs: number, seguir: (p: Promise<unknown>) => void): Promise<DeCorreo> {
+  const completo = deCorreo(env, ahoraMs);
+  let reloj: ReturnType<typeof setTimeout> | undefined;
+  const tarde = new Promise<null>((r) => { reloj = setTimeout(() => r(null), esperaCorreoMs); });
+  const r = await Promise.race([completo, tarde]).finally(() => clearTimeout(reloj));
+  if (r) return r;
+  seguir(completo.catch((e) => console.error("pendientes correo tarde", e)));
+  return { lista: await deCorreoSoloD1(env, ahoraMs), estado: "sin_conexion" };
+}
 const DIAS_HECHOS = 7;
 const MS_DIA = 86_400_000;
 
@@ -81,7 +104,14 @@ export const pendientes = new Hono<Ambiente>();
 /** GET: los de correo van después de los vencidos y los de hoy, antes de los demás. */
 pendientes.get("/pendientes", exigirSesion, async (c) => {
   const ahora = Date.now();
-  const [lista, correo, hechos] = await Promise.all([abiertos(c.env, ahora), deCorreo(c.env, ahora), hechosRecientes(c.env, ahora)]);
+  const seguir = (p: Promise<unknown>) => {
+    try {
+      c.executionCtx.waitUntil(p);
+    } catch {
+      // Sin contexto de ejecución (pruebas): la promesa sigue sola.
+    }
+  };
+  const [lista, correo, hechos] = await Promise.all([abiertos(c.env, ahora), correoConTope(c.env, ahora, seguir), hechosRecientes(c.env, ahora)]);
   const urgente = (p: Pendiente) => p.vence === "vencido" || p.vence === "hoy";
   return c.json({
     abiertos: [...lista.filter(urgente), ...correo.lista, ...lista.filter((p) => !urgente(p))],

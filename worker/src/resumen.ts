@@ -2,18 +2,18 @@
 // conteos de la mañana: un aviso que abre #/resumen con Ventas (Claude lee los últimos reportes), Correo importante,
 // Agenda de hoy y Urgente. Claude solo escribe Ventas y solo con cifras que salen en los reportes; lo demás sale de D1.
 // Pendientes (13-dic-2026; docs/superpowers/specs/2026-12-13-pendientes-del-dia-design.md): vencidos, de hoy, correos
-// sin respuesta y fechas de los próximos 3 días, en una lista (sin Claude).
+// que piden algo y fechas de los próximos 3 días, en una lista (sin Claude).
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { Hono } from "hono";
 import { z } from "zod";
-import { agendaDeHoy, agendaProxima, diaCdmx, type Agenda } from "./agenda";
+import { agendaHoyYProxima, diaCdmx, type Agenda } from "./agenda";
 import { exigirSesion } from "./auth";
 import { leerConfig } from "./config";
 import { bloque, leer, sinRespaldo, textoTarjeta, type Lectura, type Tarjeta } from "./explicacion";
 import { claudeListo, cliente, MODELO } from "./importantes";
 import { contarPorReenviar, enviarATodos, resumenDeLas7 } from "./notificar";
 import { abiertos, type Pendiente } from "./pendientes";
-import { deCorreo } from "./pendientes-correo";
+import { deCorreoSoloD1 } from "./pendientes-correo";
 import { minutoCdmx, primeraHoraTrasSilencio } from "./silencio";
 import type { Config } from "./tipos";
 import type { DatosAviso } from "./webpush";
@@ -25,14 +25,13 @@ const DIAS_REPORTE = 40;
 const MAX_LINEA = 200;
 const MAX_CORREOS = 10;
 const MAX_PENDIENTES = 8;
-/**
- * Llamadas a Gmail para los correos sin respuesta. El resumen corre en el cron del minuto 0, que comparte los 50
- * subrequests del plan gratis con Importantes (token, lista y 20 metadatos: ~22 en cada vuelta, más texto y Claude por
- * correo nuevo), iCloud, las explicaciones, Claude de Ventas, Calendar y el aviso a cada equipo: a las 6:00 ya van
- * ~36-42. La consulta completa de Pendientes (hasta 42) no cabe; con 4 se revisan las 4 conversaciones más nuevas que
- * piden algo, sin estrellas, y con Calendar (mañana a 3 días) e iCloud la sección suma ~6.
+/*
+ * Subrequests: el resumen corre en el cron del minuto 0, que comparte los 50 del plan gratis con Importantes (token,
+ * lista y 20 metadatos: ~22 en cada vuelta, más texto y Claude por correo nuevo), iCloud, las explicaciones, Claude de
+ * Ventas, Calendar y el aviso a cada equipo: a las 6:00 ya van ~36-42, y lo que se cae al pasarse es el aviso, que va al
+ * final. Por eso Pendientes no llama a nada: los correos salen de D1 (sin los `resuelto` que anotó la última consulta de
+ * la pantalla Pendientes) y la agenda de hoy y la de los próximos 3 días son una sola llamada a Calendar.
  */
-export const PRESUPUESTO_GMAIL_RESUMEN = 4;
 
 export type TemaVentas = "budget" | "mes" | "hycite" | "atrasado";
 export type LineaVentas = { tema: TemaVentas; texto: string };
@@ -220,7 +219,7 @@ const DIAS_CORTOS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 const diaCorto = (dia: string) => `${DIAS_CORTOS[new Date(`${dia}T12:00:00Z`).getUTCDay()]} ${Number(dia.slice(8, 10))}`;
 
 /**
- * La sección: hasta 8 líneas, en este orden: vencidos, de hoy, correos sin respuesta, y eventos y pendientes de los
+ * La sección: hasta 8 líneas, en este orden: vencidos, de hoy, correos que piden algo, y eventos y pendientes de los
  * próximos 3 días (por día; los eventos primero). `abiertos` cuenta todos los pendientes, también los que no salen.
  */
 export function seccionPendientes(lista: Pendiente[], correo: Pendiente[], proxima: Agenda): NonNullable<Contenido["pendientes"]> {
@@ -238,15 +237,11 @@ export function seccionPendientes(lista: Pendiente[], correo: Pendiente[], proxi
   return { abiertos: lista.length + correo.length, lineas: lineas.slice(0, MAX_PENDIENTES) };
 }
 
-/** Nunca truena el resumen: si algo falla, la sección no sale y el error queda en `errores`. */
-async function pendientesDelResumen(env: Cloudflare.Env, ahoraMs: number, errores: string[]): Promise<Contenido["pendientes"]> {
+/** Nunca truena el resumen: si algo falla, la sección no sale y el error queda en `errores`. Solo D1 (y `proxima`, ya pedida). */
+async function pendientesDelResumen(env: Cloudflare.Env, ahoraMs: number, proxima: Agenda, errores: string[]): Promise<Contenido["pendientes"]> {
   try {
-    const [lista, correo, proxima] = await Promise.all([
-      abiertos(env, ahoraMs),
-      deCorreo(env, ahoraMs, PRESUPUESTO_GMAIL_RESUMEN),
-      agendaProxima(env, ahoraMs),
-    ]);
-    return seccionPendientes(lista, correo.lista, proxima);
+    const [lista, correo] = await Promise.all([abiertos(env, ahoraMs), deCorreoSoloD1(env, ahoraMs)]);
+    return seccionPendientes(lista, correo, proxima);
   } catch (e) {
     console.error("resumen pendientes", e);
     errores.push(`pendientes: ${String(e).slice(0, 200)}`);
@@ -266,13 +261,14 @@ export async function armarResumen(env: Cloudflare.Env, ahoraMs: number, errores
   // Correo desde el resumen anterior, pero nunca más de 36 h atrás.
   const desde = new Date(Math.max(Date.parse(anterior?.generado ?? "") || 0, ahoraMs - 1.5 * MS_DIA)).toISOString();
   const nocheIds = (await env.DB.prepare("SELECT card_id FROM avisos_pendientes").all<{ card_id: string }>()).results.map((f) => f.card_id);
-  const [v, c, a, u, p] = await Promise.all([
+  const [v, c, agenda, u] = await Promise.all([
     ventas(env, config, ahoraMs, errores),
     correos(env, desde),
-    agendaDeHoy(env, ahoraMs),
+    agendaHoyYProxima(env, ahoraMs),
     urgente(env, config, ahoraMs, fecha, nocheIds),
-    pendientesDelResumen(env, ahoraMs, errores),
   ]);
+  const a = agenda.hoy;
+  const p = await pendientesDelResumen(env, ahoraMs, agenda.proxima, errores);
   return { contenido: { fecha, ventas: v, correo: c, agenda: a, urgente: u, ...(p ? { pendientes: p } : {}) }, nocheIds };
 }
 

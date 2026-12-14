@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { diaCdmx } from "../src/agenda";
 import { app } from "../src/index";
 import { agregarSimulado, ajustarSimulado, contestarSimulado, llamadasGmailSimuladas, reiniciarSimulado } from "../src/gmail-simulado";
-import { VALIDEZ_SIMULADA, marcasIcloudSimuladas, reiniciarIcloudSimulado } from "../src/icloud";
-import { lineasDePendientes, venceDe } from "../src/pendientes";
+import { VALIDEZ_SIMULADA, marcasIcloudSimuladas, reiniciarIcloudSimulado, usarTransporte } from "../src/icloud";
+import { fijarEsperaCorreo, lineasDePendientes, venceDe } from "../src/pendientes";
 import { ingestar, sesionDePrueba } from "./ayudas";
 
 let auth: Record<string, string>;
@@ -122,6 +122,25 @@ describe("pendientes de WhatsApp", () => {
     expect(((await r.json()) as any).pendientes).toBe(0);
     const v = await ingestar({ ...META_WA, pie: undefined } as any);
     expect(v.status).toBe(200);
+  });
+
+  it("el mismo texto en otro meta de WhatsApp no se duplica (14 días, abierto, hecho o borrado)", async () => {
+    await ingestar(META_WA as any);
+    // Otro meta (otra hora) con una línea igual: no se repite.
+    await ingestar({ ...META_WA, id: "pendientes-2026-12-14-0800", pie: "- Mandar el manual al líder\n- Llamar al proveedor" } as any);
+    let textos = (await lista()).abiertos.map((p) => p.texto).sort();
+    expect(textos).toEqual(["Llamar al proveedor", "Mandar el manual al líder", "Pagar la renta"]);
+    // Hecho o borrado tampoco vuelve desde otro meta.
+    const l = (await lista()).abiertos;
+    await pedir(`/pendientes/${l.find((p) => p.texto === "Llamar al proveedor").id}`, { method: "PATCH", headers: json(), body: JSON.stringify({ hecho: true }) });
+    await pedir(`/pendientes/${l.find((p) => p.texto === "Pagar la renta").id}`, { method: "DELETE", headers: auth });
+    await ingestar({ ...META_WA, id: "pendientes-2026-12-14-1200", pie: "- Llamar al proveedor\n- Pagar la renta" } as any);
+    textos = (await lista()).abiertos.map((p) => p.texto);
+    expect(textos).toEqual(["Mandar el manual al líder"]);
+    // Uno de hace más de 14 días ya no cuenta: el mismo texto vuelve a entrar.
+    await env.DB.prepare("UPDATE pendientes SET creado = ? WHERE texto = 'Llamar al proveedor'").bind(new Date(Date.now() - 15 * 86_400_000).toISOString()).run();
+    await ingestar({ ...META_WA, id: "pendientes-2026-12-14-1300", pie: "- Llamar al proveedor" } as any);
+    expect((await lista()).abiertos.map((p) => p.texto).sort()).toEqual(["Llamar al proveedor", "Mandar el manual al líder"]);
   });
 
   it("editar a un texto que ya existe da 409", async () => {
@@ -258,6 +277,50 @@ describe("pendientes de correo", () => {
     const gmail = deCorreoEn(l).filter((p) => p.cuenta === "gmail");
     expect(gmail).toHaveLength(21);
     expect(gmail.at(-1)?.id).toBe("correo:p0");
+  });
+
+  it("lo contestado, archivado o respondido en Mail queda resuelto en D1 (y ya no sale aunque Gmail no conteste)", async () => {
+    await conectarGmail();
+    await pide("s04", "Distribuidor Norte", "Te pregunta por el pedido", 30);
+    await pide("s04v", "Distribuidor Norte", "Te pidió el inventario", 40, "h-s04");
+    await pide("s01", "Distribuidores Hycite", "Te pide revisar el estado de cuenta", 2);
+    await pide("s06", "Oficina", "Te pide la lista", 3);
+    await pide(IC, "Banco Ejemplo", "Te pide autorizar un cargo", 30);
+    contestarSimulado("s04");
+    expect((await pedirE("/correo/hilos/h-s01", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recibidos: false }) })).status).toBe(200);
+    marcasIcloudSimuladas("INBOX", 102, "\\Answered");
+    const ids = deCorreoEn(await listaE()).map((p) => p.id);
+    expect(ids).toContain("correo:s06");
+    const resueltos = (await env.DB.prepare("SELECT mensaje FROM correo_importancia WHERE resuelto IS NOT NULL ORDER BY mensaje").all<{ mensaje: string }>()).results.map((f) => f.mensaje);
+    // Contestado (s04 y el viejo de su conversación), archivado (s01) y \Answered en iCloud; s06 sigue abierto.
+    expect(resueltos).toEqual([IC, "s01", "s04", "s04v"].sort());
+    // Sin Gmail ni iCloud (lista sin filtrar), los resueltos no vuelven.
+    await env.DB.prepare("DELETE FROM correo_cuenta").run();
+    const r = await pedir("/pendientes", { headers: auth });
+    const l = (await r.json()) as { abiertos: any[]; correo: string };
+    expect(l.correo).toBe("sin_conexion");
+    expect(deCorreoEn(l).map((p) => p.id)).toEqual(["correo:s06"]);
+  });
+
+  it("si Gmail o iCloud tardan, sale lo de D1 con correo sin_conexion", async () => {
+    await crear({ texto: "Llamar al contador" });
+    await pide(IC, "Banco Ejemplo", "Te pide autorizar un cargo", 30);
+    // iCloud que no contesta nunca (hasta que la prueba lo suelta).
+    let soltar = () => {};
+    const colgado = new Promise<null>((r) => { soltar = () => r(null); });
+    usarTransporte(() => ({ leer: () => colgado, escribir: async () => {}, cerrar: async () => {} }));
+    fijarEsperaCorreo(50);
+    try {
+      const inicio = Date.now();
+      const l = await listaE();
+      expect(Date.now() - inicio).toBeLessThan(3_000);
+      expect(l.correo).toBe("sin_conexion");
+      expect(l.abiertos.map((p) => p.id.startsWith("correo:") ? p.id : p.texto)).toEqual([`correo:${IC}`, "Llamar al contador"]);
+    } finally {
+      fijarEsperaCorreo(null);
+      soltar();
+      usarTransporte(null);
+    }
   });
 
   it("sin Gmail la lista sale igual", async () => {

@@ -1,10 +1,11 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { eventosDe } from "../src/agenda";
+import { eventosDe, partirAgenda } from "../src/agenda";
 import { forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
-import { fijarAgendaSimulada, llamadasGmailSimuladas, reiniciarSimulado } from "../src/gmail-simulado";
+import { fijarAgendaSimulada, llamadasAgendaSimuladas, llamadasGmailSimuladas, reiniciarSimulado } from "../src/gmail-simulado";
+import { ErrorIcloud, usarTransporte } from "../src/icloud";
 import { app } from "../src/index";
-import { armarResumen, avisoDe, avisosDeCalendario, PRESUPUESTO_GMAIL_RESUMEN, resumenDeLas6 } from "../src/resumen";
+import { armarResumen, avisoDe, avisosDeCalendario, resumenDeLas6 } from "../src/resumen";
 import { ingestar, sesionDePrueba, subirArchivo } from "./ayudas";
 
 const E = { ...env, CLAUDE_SIMULADO: "1", CORREO_SIMULADO: "1" } as Cloudflare.Env;
@@ -92,6 +93,25 @@ describe("piezas", () => {
     ]);
     expect(ev.map((e) => e.titulo)).toEqual(["Pago de la renta", "Junta", "(Sin título)"]);
     expect(ev[0]).toMatchObject({ todo_el_dia: true, inicio: null });
+  });
+
+  it("agenda de hoy y próximos de una sola consulta: lo que ya empezó (hoy o antes) no sale en próximos", () => {
+    // Como los da Google: por hora de inicio.
+    const eventos = eventosDe([
+      { status: "confirmed", summary: "Convención (empezó ayer)", start: { date: "2026-12-14" }, end: { date: "2026-12-17" } },
+      { status: "confirmed", summary: "Junta", start: { dateTime: "2026-12-15T09:00:00-06:00" }, end: { dateTime: "2026-12-15T10:00:00-06:00" } },
+      { status: "confirmed", summary: "Viaje (empieza hoy y sigue mañana)", start: { dateTime: "2026-12-15T18:00:00-06:00" }, end: { dateTime: "2026-12-16T12:00:00-06:00" } },
+      { status: "confirmed", summary: "Revisión", start: { dateTime: "2026-12-17T10:00:00-06:00" }, end: { dateTime: "2026-12-17T11:00:00-06:00" } },
+      { status: "confirmed", summary: "Cierre", start: { date: "2026-12-18" }, end: { date: "2026-12-19" } },
+    ]);
+    const { hoy, proxima } = partirAgenda({ estado: "ok", eventos }, "2026-12-15");
+    expect(hoy.estado).toBe("ok");
+    expect(hoy.eventos.map((e) => e.titulo)).toEqual(["Convención (empezó ayer)", "Junta", "Viaje (empieza hoy y sigue mañana)"]);
+    expect(proxima.eventos.map((e) => e.titulo)).toEqual(["Revisión", "Cierre"]);
+    expect(partirAgenda({ estado: "sin_permiso", eventos: [] }, "2026-12-15")).toEqual({
+      hoy: { estado: "sin_permiso", eventos: [] },
+      proxima: { estado: "sin_permiso", eventos: [] },
+    });
   });
 
   it("el aviso: primera línea de Ventas y los conteos", () => {
@@ -231,14 +251,30 @@ describe("pendientes en el resumen", () => {
     expect(contenido.pendientes?.abiertos).toBe(3);
   });
 
-  it(`en el cron no pasa de ${PRESUPUESTO_GMAIL_RESUMEN} llamadas a Gmail (plan gratis: 50 subrequests por invocación)`, async () => {
+  it("en el cron no llama a Gmail ni a iCloud para los correos, y la agenda es una sola llamada (plan gratis: 50 subrequests)", async () => {
     await conectar();
     for (const [i, id] of ["s01", "s02", "s04", "s06", "s07", "s09"].entries()) await pideAlgo(id, `Remitente ${i}`, `Te pide algo ${i}`, 1 + i);
-    const antes = llamadasGmailSimuladas();
-    const { contenido } = await armarResumen(E, SEIS);
-    expect(llamadasGmailSimuladas() - antes).toBeLessThanOrEqual(PRESUPUESTO_GMAIL_RESUMEN);
-    // Sin estrellas (no caben); solo las conversaciones más nuevas que alcanzó a revisar.
-    expect(contenido.pendientes?.lineas.map((l) => l.ruta).filter((r) => r.startsWith("#/correo/"))).toEqual(["#/correo/s01", "#/correo/s02", "#/correo/s04", "#/correo/s06"]);
+    // s02 ya está contestado o archivado (lo anotó la última consulta de Pendientes): no sale.
+    await env.DB.prepare("UPDATE correo_importancia SET resuelto = ? WHERE mensaje = 's02'").bind(new Date(SEIS - 3_600_000).toISOString()).run();
+    let sesionesIcloud = 0;
+    usarTransporte(() => {
+      sesionesIcloud++;
+      throw new ErrorIcloud("no debe abrir iCloud");
+    });
+    try {
+      const gmail = llamadasGmailSimuladas();
+      const agenda = llamadasAgendaSimuladas();
+      const { contenido } = await armarResumen(E, SEIS);
+      expect(llamadasGmailSimuladas() - gmail).toBe(0);
+      expect(llamadasAgendaSimuladas() - agenda).toBe(1);
+      expect(sesionesIcloud).toBe(0);
+      expect(contenido.agenda.eventos.map((e) => e.titulo)).toEqual(["Pago de la renta", "Junta de líderes", "Zoom TMR"]);
+      // Solo de D1 y sin los resueltos (después van los próximos 3 días).
+      expect(contenido.pendientes?.lineas.map((l) => l.ruta).filter((r) => r.startsWith("#/correo/"))).toEqual(["#/correo/s01", "#/correo/s04", "#/correo/s06", "#/correo/s07", "#/correo/s09"]);
+      expect(contenido.pendientes?.abiertos).toBe(5);
+    } finally {
+      usarTransporte(null);
+    }
   });
 
   it("sin Gmail salen los de D1, y si los pendientes truenan el resumen sale sin la sección", async () => {

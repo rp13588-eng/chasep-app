@@ -199,25 +199,27 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
 
 /**
  * Agenda de mentira (resumen de las 6:00): tres eventos del día que pide `timeMin` (hora de CDMX) y uno cancelado que
- * no debe salir; si pide varios días (Pendientes), uno solo el segundo día. Con AGENDA_SIMULADA = "no_activada" contesta
+ * no debe salir; si pide varios días (hoy y los próximos, en el resumen), además uno el tercer día del rango (pasado
+ * mañana). `llamadasAgendaSimuladas` cuenta las consultas. Con AGENDA_SIMULADA = "no_activada" contesta
  * como Google cuando falta activar Calendar en Google Cloud.
  */
 let AGENDA_SIMULADA: "ok" | "no_activada" | "sin_permiso" = "ok";
+let LLAMADAS_AGENDA = 0;
+export const llamadasAgendaSimuladas = () => LLAMADAS_AGENDA;
 export function fijarAgendaSimulada(modo: typeof AGENDA_SIMULADA): void {
   AGENDA_SIMULADA = modo;
 }
 
 function eventosSimulados(u: URL): Response {
+  LLAMADAS_AGENDA++;
   if (AGENDA_SIMULADA === "no_activada")
     return json({ error: { code: 403, message: "Google Calendar API has not been used in project 1 before or it is disabled.", errors: [{ reason: "accessNotConfigured" }] } }, 403);
   if (AGENDA_SIMULADA === "sin_permiso")
     return json({ error: { code: 403, message: "Request had insufficient authentication scopes.", errors: [{ reason: "insufficientPermissions" }] } }, 403);
   const dia = (u.searchParams.get("timeMin") ?? "2026-12-14T00:00:00-06:00").slice(0, 10);
-  // Varios días (fechas cercanas de Pendientes): un solo evento, el segundo día del rango.
-  if ((u.searchParams.get("timeMax") ?? "").slice(0, 10) > dia) {
-    const segundo = new Date(Date.parse(`${dia}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-    return json({ items: [{ status: "confirmed", summary: "Revisión de inventario", start: { dateTime: `${segundo}T10:00:00-06:00` }, end: { dateTime: `${segundo}T11:00:00-06:00` } }] });
-  }
+  // Varios días (hoy y las fechas cercanas de Pendientes): los de hoy y uno más el tercer día del rango.
+  const varios = (u.searchParams.get("timeMax") ?? "").slice(0, 10) > dia;
+  const tercero = new Date(Date.parse(`${dia}T12:00:00Z`) + 2 * 86_400_000).toISOString().slice(0, 10);
   return json({
     items: [
       { status: "confirmed", summary: "Pago de la renta", start: { date: dia }, end: { date: dia } },
@@ -228,6 +230,9 @@ function eventosSimulados(u: URL): Response {
         attendees: [{ self: true, responseStatus: "declined" }],
       },
       { status: "confirmed", summary: "Zoom TMR", start: { dateTime: `${dia}T19:00:00-06:00` }, end: { dateTime: `${dia}T20:00:00-06:00` } },
+      ...(varios
+        ? [{ status: "confirmed", summary: "Revisión de inventario", start: { dateTime: `${tercero}T10:00:00-06:00` }, end: { dateTime: `${tercero}T11:00:00-06:00` } }]
+        : []),
     ],
   });
 }

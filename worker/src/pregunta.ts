@@ -85,7 +85,8 @@ type FilaPide = { mensaje: string; hilo: string; de_nombre: string; asunto: stri
 
 /**
  * Los correos que piden algo de los últimos 14 días, solo de D1 (las estrellas y si ya contestó piden a Gmail): el más
- * nuevo de cada conversación, sin los de "Ya no". Un "Ya no" en el más nuevo cubre también a los viejos de su conversación.
+ * nuevo de cada conversación, sin los de "Ya no" ni los `resuelto` (contestados o archivados según la última vez que se
+ * abrió Pendientes). Un "Ya no" en el más nuevo cubre también a los viejos de su conversación.
  */
 async function correosQuePiden(env: Cloudflare.Env, ahoraMs: number): Promise<FilaPide[]> {
   const desde = new Date(ahoraMs - DIAS_CORREO * MS_DIA).toISOString();
@@ -93,7 +94,7 @@ async function correosQuePiden(env: Cloudflare.Env, ahoraMs: number): Promise<Fi
     await env.DB.prepare(
       `SELECT ci.mensaje, ci.hilo, ci.de_nombre, ci.asunto, ci.que_pide,
               EXISTS (SELECT 1 FROM pendientes p WHERE p.origen = 'correo' AND p.origen_id = ci.mensaje AND p.descartado IS NOT NULL) AS descartado
-         FROM correo_importancia ci WHERE ci.pide = 1 AND ci.recibido >= ? ORDER BY ci.recibido DESC`,
+         FROM correo_importancia ci WHERE ci.pide = 1 AND ci.resuelto IS NULL AND ci.recibido >= ? ORDER BY ci.recibido DESC`,
     )
       .bind(desde)
       .all<FilaPide & { descartado: number }>()
@@ -229,9 +230,11 @@ export async function armarContexto(env: Cloudflare.Env, ahoraMs: number): Promi
   fuentes.PENDIENTES = { titulo: "Pendientes", ruta: "#/pendientes" };
   partes.push("PENDIENTES:");
   if (!lista.length && !correosPide.length) partes.push("[PENDIENTES] No hay pendientes abiertos.");
-  for (const p of lista.slice(0, MAX_PENDIENTES)) partes.push(`[PENDIENTES] ${p.texto} (${p.fecha_limite ? `para el ${p.fecha_limite}` : "sin fecha"})`);
+  for (const p of lista.slice(0, MAX_PENDIENTES)) partes.push(`[PENDIENTES] ${limpio(p.texto)} (${p.fecha_limite ? `para el ${p.fecha_limite}` : "sin fecha"})`);
   if (lista.length > MAX_PENDIENTES) partes.push(`[PENDIENTES] Y ${lista.length - MAX_PENDIENTES} más.`);
-  for (const c of correosPide.slice(0, MAX_PENDIENTES_CORREO)) partes.push(`[PENDIENTES] - ${limpio(c.que_pide) || limpio(c.asunto)} · correo de ${c.de_nombre}`);
+  // Lo contestado se sabe solo hasta la última vez que se abrió Pendientes: "pidieron algo", no "sin respuesta".
+  if (correosPide.length) partes.push("[PENDIENTES] Correos de los últimos 14 días que le pidieron algo (alguno quizá ya lo contestó):");
+  for (const c of correosPide.slice(0, MAX_PENDIENTES_CORREO)) partes.push(`[PENDIENTES] - ${limpio(c.que_pide) || limpio(c.asunto)} · correo de ${limpio(c.de_nombre)}`);
   if (correosPide.length > MAX_PENDIENTES_CORREO) partes.push(`[PENDIENTES] Y ${correosPide.length - MAX_PENDIENTES_CORREO} correos más.`);
 
   partes.push("", await indiceHistorico(env));

@@ -141,6 +141,10 @@ describe("el contexto", () => {
     await pide("g4", "h-g4", "Banco Ejemplo", "Te pide firmar", 1); // descartado con "Ya no"
     await pide("g5v", "h-g5", "Contador", "Te pidió facturas", 20); // fuera de los 14 días
     await pide(`ic-1-9`, `ic-1-9`, "Agencia", "Te pide la fecha del evento", 1);
+    await pide("g6", "h-g6", "Cliente *Uno*", "Te pide _la_ garantía", 1); // marcas de formato: se limpian
+    await pide("g7", "h-g7", "Proveedor Sur", "Te pide el pedido de enero", 1); // ya contestado (resuelto): no sale
+    await env.DB.prepare("UPDATE correo_importancia SET resuelto = ?1 WHERE mensaje = 'g7'").bind(new Date(ahora).toISOString()).run();
+    await env.DB.prepare("INSERT INTO pendientes (texto, origen, creado) VALUES ('Pagar *la* luz', 'mano', ?1)").bind(new Date(ahora).toISOString()).run();
     await env.DB.prepare("INSERT INTO pendientes (texto, origen, origen_id, cuenta, creado, descartado) VALUES ('Ya no', 'correo', 'g4', 'gmail', ?1, ?1)")
       .bind(new Date(ahora).toISOString()).run();
     await conectar();
@@ -155,6 +159,12 @@ describe("el contexto", () => {
     expect(bloque).not.toContain("Te pidió una cotización");
     expect(bloque).not.toContain("Te pide firmar");
     expect(bloque).not.toContain("Te pidió facturas");
+    expect(bloque).not.toContain("Te pide el pedido de enero");
+    expect(bloque).toContain("[PENDIENTES] - Te pide la garantía · correo de Cliente Uno");
+    expect(bloque).toContain("[PENDIENTES] Pagar la luz (sin fecha)");
+    // Honesto: la marca de contestado es tan fresca como la última vez que se abrió Pendientes.
+    expect(bloque).toContain("pidieron algo");
+    expect(bloque).not.toContain("sin respuesta");
     expect(bloque).not.toContain("No hay pendientes abiertos");
   });
 

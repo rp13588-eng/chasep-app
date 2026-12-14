@@ -215,7 +215,7 @@ export function vistaPendientes({ soloLectura = false } = {}) {
     }
     const hoy = diaHoy();
     const c = cuentasFila(datos);
-    subtitulo.textContent = textoFila(c.abiertos, c.hoy);
+    subtitulo.textContent = textoFila(c.abiertos, c.hoy, c.vencidos);
     const hechos = h("details", { class: "pendientes-hechos", open: hechosAbierto, ontoggle: (e) => { hechosAbierto = e.currentTarget.open; } },
       h("summary", {}, `Hechos (${datos.hechos.length})`),
       datos.hechos.length

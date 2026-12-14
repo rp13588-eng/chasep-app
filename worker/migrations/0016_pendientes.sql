@@ -18,3 +18,6 @@ CREATE INDEX pendientes_abiertos ON pendientes (hecho, descartado);
 ALTER TABLE correo_importancia ADD COLUMN pide INTEGER;
 ALTER TABLE correo_importancia ADD COLUMN que_pide TEXT;
 ALTER TABLE correo_importancia ADD COLUMN aviso INTEGER;
+-- Cuándo GET /pendientes vio que ya no pide nada: contestado (Gmail, SENT después; iCloud, \Answered) o archivado.
+-- Pregúntale y el resumen de las 6:00 leen solo D1 y no lo vuelven a listar.
+ALTER TABLE correo_importancia ADD COLUMN resuelto TEXT;

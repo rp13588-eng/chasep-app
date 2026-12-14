@@ -26,18 +26,24 @@ export function etiquetaOrigen(p) {
   return "";
 }
 
-/** Lo que dice la fila del inicio: "3 abiertos · 1 vence hoy" o "Nada pendiente". */
-export function textoFila(abiertos, hoy) {
+/** Lo que dice la fila del inicio: "3 abiertos · 1 vence hoy · 2 vencidos" o "Nada pendiente". */
+export function textoFila(abiertos, hoy, vencidos = 0) {
   if (!abiertos) return "Nada pendiente";
-  const a = `${abiertos} ${abiertos === 1 ? "abierto" : "abiertos"}`;
-  return hoy ? `${a} · ${hoy} ${hoy === 1 ? "vence" : "vencen"} hoy` : a;
+  const partes = [`${abiertos} ${abiertos === 1 ? "abierto" : "abiertos"}`];
+  if (hoy) partes.push(`${hoy} ${hoy === 1 ? "vence" : "vencen"} hoy`);
+  if (vencidos) partes.push(`${vencidos} ${vencidos === 1 ? "vencido" : "vencidos"}`);
+  return partes.join(" · ");
 }
 
-/** De `GET /pendientes`: cuántos abiertos y cuántos vencen hoy. Null sin respuesta. */
+/** De `GET /pendientes`: cuántos abiertos, cuántos vencen hoy y cuántos ya vencieron. Null sin respuesta. */
 export function cuentasFila(r) {
   if (!r) return null;
   const lista = Array.isArray(r.abiertos) ? r.abiertos : [];
-  return { abiertos: lista.length, hoy: lista.filter((p) => p.vence === "hoy").length };
+  return {
+    abiertos: lista.length,
+    hoy: lista.filter((p) => p.vence === "hoy").length,
+    vencidos: lista.filter((p) => p.vence === "vencido").length,
+  };
 }
 
 /** "mar 15" si está a menos de una semana; si no, "15 dic". */

@@ -173,7 +173,7 @@ export function vistaInicio() {
     const ahora = new Date();
     titulo.textContent = `${saludo(ahora)}, ${NOMBRE}`;
     fecha.textContent = fechaLarga(ahora);
-    filaPendientes.textContent = pendientes ? textoFila(pendientes.abiertos, pendientes.hoy) : resumen || error ? "Ver y anotar lo que te toca" : "Cargando…";
+    filaPendientes.textContent = pendientes ? textoFila(pendientes.abiertos, pendientes.hoy, pendientes.vencidos) : resumen || error ? "Ver y anotar lo que te toca" : "Cargando…";
     if (!resumen) {
       hoy.replaceChildren();
       temas.replaceChildren(error

@@ -2,7 +2,9 @@
 // días en los que Importantes dijo `pide` (Gmail sin Notificaciones, y todo iCloud) y las estrellas de Gmail. Salen al
 // contestarlos (Gmail: un mensaje suyo, SENT, después; iCloud: \Answered), al archivarlos (Gmail), con "Ya no" (fila
 // `descartado` en `pendientes`) o a los 14 días. Si Gmail o iCloud no responden, su parte sale sin filtrar.
-import { ErrorGmail, MAX_HILOS, SinGmail, estadoHilos, listar, type Mensaje } from "./gmail";
+// Lo que una consulta ve contestado o archivado queda en `correo_importancia.resuelto` (solo D1, sin más llamadas): así
+// Pregúntale y el resumen de las 6:00, que solo leen D1 (deCorreoSoloD1), tampoco lo listan.
+import { ErrorGmail, MAX_HILOS, SinGmail, estadoHilos, listar, type EstadoHilo, type Mensaje } from "./gmail";
 import { ErrorIcloud, SinIcloud, esIdIcloud, respondidos } from "./icloud";
 import { MAX_TEXTO } from "./pendientes-datos";
 import type { Pendiente } from "./pendientes";
@@ -63,6 +65,7 @@ async function deGmail(env: Cloudflare.Env, filas: FilaPide[], descartados: Set<
       const e = estado.get(c.hilo);
       return e !== undefined && e.en_recibidos && !e.enviados.some((ms) => ms > Date.parse(c.fecha));
     });
+    await resolverGmail(env, candidatos.filter((c) => !lista.includes(c)).map((c) => ({ hilo: c.hilo, e: estado.get(c.hilo) })));
     return { lista, ok: true };
   } catch (e) {
     if (e instanceof SinGmail || e instanceof ErrorGmail) return { lista: candidatos, ok: false };
@@ -70,20 +73,86 @@ async function deGmail(env: Cloudflare.Env, filas: FilaPide[], descartados: Set<
   }
 }
 
-/** iCloud: los de D1 sin los que Mail marcó como respondidos. */
-async function deIcloud(env: Cloudflare.Env, filas: FilaPide[]): Promise<{ lista: Candidato[]; ok: boolean }> {
-  const candidatos = filas.map((f): Candidato => ({
+const ahoraIso = () => new Date().toISOString();
+
+/** Si anotarlo falla, la lista sale igual: la próxima consulta lo vuelve a intentar. */
+async function anotar(env: Cloudflare.Env, lote: D1PreparedStatement[]) {
+  if (!lote.length) return;
+  await env.DB.batch(lote).catch((e) => console.error("pendientes resuelto", e));
+}
+
+/**
+ * Gmail: las filas de cada conversación revisada que ya no piden nada. Archivada (fuera de Recibidos o borrada): todas.
+ * Contestada: las recibidas antes de su último mensaje (SENT).
+ */
+async function resolverGmail(env: Cloudflare.Env, hilos: { hilo: string; e: EstadoHilo | undefined }[]) {
+  const ahora = ahoraIso();
+  const lote: D1PreparedStatement[] = [];
+  for (const { hilo, e } of hilos) {
+    if (!e) continue;
+    if (!e.en_recibidos) {
+      lote.push(env.DB.prepare("UPDATE correo_importancia SET resuelto = ? WHERE hilo = ? AND resuelto IS NULL").bind(ahora, hilo));
+    } else if (e.enviados.length) {
+      const ultimo = new Date(Math.max(...e.enviados)).toISOString();
+      lote.push(env.DB.prepare("UPDATE correo_importancia SET resuelto = ? WHERE hilo = ? AND recibido < ? AND resuelto IS NULL").bind(ahora, hilo, ultimo));
+    }
+  }
+  await anotar(env, lote);
+}
+
+/** iCloud: los de D1 sin los que Mail marcó como respondidos (que quedan resueltos). */
+const deIcloudD1 = (filas: FilaPide[]) =>
+  filas.map((f): Candidato => ({
     mensaje: f.mensaje, hilo: f.mensaje, texto: texto(f.que_pide || f.asunto, f.de_nombre), fecha: f.recibido, cuenta: "icloud",
   }));
+
+async function deIcloud(env: Cloudflare.Env, filas: FilaPide[]): Promise<{ lista: Candidato[]; ok: boolean }> {
+  const candidatos = deIcloudD1(filas);
   if (!candidatos.length) return { lista: [], ok: true };
   try {
     const hechos = await respondidos(env, candidatos.map((c) => c.mensaje));
+    if (hechos.size) {
+      await anotar(env, [
+        env.DB.prepare("UPDATE correo_importancia SET resuelto = ? WHERE mensaje IN (SELECT value FROM json_each(?)) AND resuelto IS NULL")
+          .bind(ahoraIso(), JSON.stringify([...hechos])),
+      ]);
+    }
     return { lista: candidatos.filter((c) => !hechos.has(c.mensaje)), ok: true };
   } catch (e) {
     if (e instanceof SinIcloud || e instanceof ErrorIcloud) return { lista: candidatos, ok: false };
     throw e;
   }
 }
+
+/** Lo de D1: los "Ya no" (también de hace más de 14 días cubren correos que ya quedaron fuera) y las filas que piden algo sin resolver. */
+async function leerD1(env: Cloudflare.Env, ahoraMs: number): Promise<{ filas: FilaPide[]; descartados: Set<string> }> {
+  const desde = new Date(ahoraMs - DIAS_CORREO * 86_400_000).toISOString();
+  const [d, f] = await env.DB.batch([
+    env.DB.prepare("SELECT origen_id FROM pendientes WHERE origen = 'correo' AND creado >= ?").bind(desde),
+    env.DB.prepare(
+      "SELECT mensaje, hilo, de_nombre, asunto, recibido, que_pide FROM correo_importancia WHERE pide = 1 AND resuelto IS NULL AND recibido >= ? ORDER BY recibido DESC",
+    ).bind(desde),
+  ]);
+  return {
+    descartados: new Set((d.results as { origen_id: string }[]).map((x) => x.origen_id)),
+    filas: f.results as FilaPide[],
+  };
+}
+
+const aPendientes = (candidatos: Candidato[]): Pendiente[] =>
+  candidatos.sort(masNuevo).map((c): Pendiente => ({
+    id: `correo:${c.mensaje}`,
+    texto: c.texto,
+    fecha_limite: null,
+    origen: "correo",
+    cuenta: c.cuenta,
+    ruta: `#/correo/${encodeURIComponent(c.mensaje)}`,
+    hecho: null,
+    vence: null,
+  }));
+
+const gmailDe = (filas: FilaPide[]) => filas.filter((f) => !esIdIcloud(f.mensaje));
+const icloudDe = (filas: FilaPide[], descartados: Set<string>) => filas.filter((f) => esIdIcloud(f.mensaje) && !descartados.has(f.mensaje));
 
 /**
  * Los pendientes de correo, del más nuevo al más viejo. `sin_conexion`: Gmail o iCloud no respondieron (su parte va sin
@@ -94,31 +163,20 @@ export async function deCorreo(
   ahoraMs: number,
   presupuesto = PRESUPUESTO_GMAIL,
 ): Promise<{ lista: Pendiente[]; estado: "ok" | "sin_conexion" }> {
-  const desde = new Date(ahoraMs - DIAS_CORREO * 86_400_000).toISOString();
-  // Un "Ya no" de hace más de 14 días cubre correos que ya quedaron fuera de la ventana.
-  const descartados = new Set(
-    (await env.DB.prepare("SELECT origen_id FROM pendientes WHERE origen = 'correo' AND creado >= ?").bind(desde).all<{ origen_id: string }>()).results
-      .map((f) => f.origen_id),
-  );
-  const filas = (
-    await env.DB
-      .prepare("SELECT mensaje, hilo, de_nombre, asunto, recibido, que_pide FROM correo_importancia WHERE pide = 1 AND recibido >= ? ORDER BY recibido DESC")
-      .bind(desde)
-      .all<FilaPide>()
-  ).results;
+  const { filas, descartados } = await leerD1(env, ahoraMs);
   const [g, i] = await Promise.all([
-    deGmail(env, filas.filter((f) => !esIdIcloud(f.mensaje)), descartados, presupuesto),
-    deIcloud(env, filas.filter((f) => esIdIcloud(f.mensaje) && !descartados.has(f.mensaje))),
+    deGmail(env, gmailDe(filas), descartados, presupuesto),
+    deIcloud(env, icloudDe(filas, descartados)),
   ]);
-  const lista = [...g.lista, ...i.lista].sort(masNuevo).map((c): Pendiente => ({
-    id: `correo:${c.mensaje}`,
-    texto: c.texto,
-    fecha_limite: null,
-    origen: "correo",
-    cuenta: c.cuenta,
-    ruta: `#/correo/${encodeURIComponent(c.mensaje)}`,
-    hecho: null,
-    vence: null,
-  }));
-  return { lista, estado: g.ok && i.ok ? "ok" : "sin_conexion" };
+  return { lista: aPendientes([...g.lista, ...i.lista]), estado: g.ok && i.ok ? "ok" : "sin_conexion" };
+}
+
+/**
+ * Solo D1, sin llamar a Gmail ni a iCloud (el resumen de las 6:00 en el cron, y GET /pendientes si Google o iCloud
+ * tardan): los que piden algo sin resolver ni "Ya no", sin estrellas. Lo contestado desde la última consulta completa
+ * todavía sale.
+ */
+export async function deCorreoSoloD1(env: Cloudflare.Env, ahoraMs: number): Promise<Pendiente[]> {
+  const { filas, descartados } = await leerD1(env, ahoraMs);
+  return aPendientes([...elegirGmail(gmailDe(filas), [], descartados), ...deIcloudD1(icloudDe(filas, descartados))]);
 }
