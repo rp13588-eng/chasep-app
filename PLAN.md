@@ -589,6 +589,15 @@ Sección nueva con los indicadores de HyCite Servicios Financieros (financiamien
 - [ ] Revisar en el iPhone con datos reales.
 - Faltan en Gmail: dic 2025, ene, jul, ago, oct y nov 2026 de CHASEP y jul–nov 2026 de MEJAB (salen como "no ha llegado"). El Excel de junio 2026 de CHASEP trae distribuidores de otro territorio: se usan las cifras de la imagen.
 
+## Fila (14-dic-2026; cada una con maqueta primero y sin publicar hasta su OK)
+1. [x] "Entrar al portal" también saca el corte (rama `portal-corte`, commit 9825686; falta publicar y que Workflow aplique `docs/fase-3/portal-corte.md`).
+2. [ ] Líderes: una tarjeta por subterritorio (budget, compras del portal, financiero) y "Preparar mensaje". Los nombres de `hist_sub` y `hist_budget` no coinciden (HL AVANTRA / AVANTRA, HL IMPACT / H IMPACT, HL VENTURE / VENTURES, CYCLICO / CICLYCO, JONPHILIP / JOHN PHILIP): va con una tabla que los junta. Los líderes de cada uno, fuera del repo.
+3. [ ] Correo: al tocar Enviar en una respuesta sale sin pedir confirmación y la app regresa sola a la bandeja; el respondido ya no queda en ella.
+4. [ ] Inicio: las tarjetas de tema en dos columnas parejas, sin huecos.
+5. [ ] Recordatorios de iCloud: tarjeta nueva; los vencidos salen en Pendientes del día y se palomean ahí; lo que agregue sale en "Por venir" (próximos 3 días).
+6. [ ] Avisos que configura él ("avísame si <sub> va abajo de 70 % del budget"): ver, cambiar y quitar.
+7. [ ] Pregúntale a Claude: comparar fechas de cualquier concepto, mes y equipo.
+
 ## Terminado cuando
 
 Del encargo:
