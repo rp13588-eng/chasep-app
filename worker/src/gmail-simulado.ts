@@ -199,7 +199,8 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
 
 /**
  * Agenda de mentira (resumen de las 6:00): tres eventos del día que pide `timeMin` (hora de CDMX) y uno cancelado que
- * no debe salir. Con AGENDA_SIMULADA = "no_activada" contesta como Google cuando falta activar Calendar en Google Cloud.
+ * no debe salir; si pide varios días (Pendientes), uno solo el segundo día. Con AGENDA_SIMULADA = "no_activada" contesta
+ * como Google cuando falta activar Calendar en Google Cloud.
  */
 let AGENDA_SIMULADA: "ok" | "no_activada" | "sin_permiso" = "ok";
 export function fijarAgendaSimulada(modo: typeof AGENDA_SIMULADA): void {
@@ -212,6 +213,11 @@ function eventosSimulados(u: URL): Response {
   if (AGENDA_SIMULADA === "sin_permiso")
     return json({ error: { code: 403, message: "Request had insufficient authentication scopes.", errors: [{ reason: "insufficientPermissions" }] } }, 403);
   const dia = (u.searchParams.get("timeMin") ?? "2026-12-14T00:00:00-06:00").slice(0, 10);
+  // Varios días (fechas cercanas de Pendientes): un solo evento, el segundo día del rango.
+  if ((u.searchParams.get("timeMax") ?? "").slice(0, 10) > dia) {
+    const segundo = new Date(Date.parse(`${dia}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    return json({ items: [{ status: "confirmed", summary: "Revisión de inventario", start: { dateTime: `${segundo}T10:00:00-06:00` }, end: { dateTime: `${segundo}T11:00:00-06:00` } }] });
+  }
   return json({
     items: [
       { status: "confirmed", summary: "Pago de la renta", start: { date: dia }, end: { date: dia } },

@@ -54,6 +54,7 @@ beforeEach(async () => {
     env.DB.prepare("DELETE FROM correo_cuenta"),
     env.DB.prepare("DELETE FROM faltas"),
     env.DB.prepare("DELETE FROM llegadas"),
+    env.DB.prepare("DELETE FROM pendientes"),
   ]);
   auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
   reiniciarClaudeSimulado();
@@ -70,8 +71,8 @@ describe("piezas", () => {
     const ok = textoAgenda("Hoy", "2026-12-13", {
       estado: "ok",
       eventos: [
-        { titulo: "Pago de la renta", inicio: null, fin: null, todo_el_dia: true, lugar: null },
-        { titulo: "Junta", inicio: "2026-12-13T09:00:00-06:00", fin: "2026-12-13T10:30:00-06:00", todo_el_dia: false, lugar: "Oficina" },
+        { titulo: "Pago de la renta", dia: "2026-12-13", inicio: null, fin: null, todo_el_dia: true, lugar: null },
+        { titulo: "Junta", dia: "2026-12-13", inicio: "2026-12-13T09:00:00-06:00", fin: "2026-12-13T10:30:00-06:00", todo_el_dia: false, lugar: "Oficina" },
       ],
     });
     expect(ok).toBe("Hoy (2026-12-13): todo el día Pago de la renta; 9:00–10:30 Junta (Oficina).");
@@ -108,6 +109,22 @@ describe("el contexto", () => {
     expect(ctx.fuentes.R1).toEqual({ titulo: expect.any(String), ruta: "#/tarjeta/budget-D-nueva" });
     expect(ctx.fuentes.C1.ruta).toBe("#/correo/m1");
     expect(ctx.fuentes.R2).toBeUndefined();
+  });
+
+  it("sabe qué tengo pendiente", async () => {
+    const ahora = Date.parse("2026-12-15T18:00:00Z");
+    const alta = (texto: string, fecha: string | null, hecho: string | null = null) =>
+      env.DB.prepare("INSERT INTO pendientes (texto, fecha_limite, origen, creado, hecho) VALUES (?, ?, 'mano', ?, ?)").bind(texto, fecha, hace(1), hecho).run();
+    await alta("Mandar la lista de precios a la oficina", "2026-12-16");
+    await alta("Comprar tóner", null);
+    await alta("Ya lo hice", null, hace(0));
+    const ctx = await armarContexto(E, ahora);
+    const bloque = ctx.texto.slice(ctx.texto.indexOf("PENDIENTES:"));
+    expect(ctx.texto.indexOf("PENDIENTES:")).toBeGreaterThan(ctx.texto.indexOf("AGENDA:"));
+    expect(bloque).toContain("[PENDIENTES] Mandar la lista de precios a la oficina (para el 2026-12-16)");
+    expect(bloque).toContain("[PENDIENTES] Comprar tóner (sin fecha)");
+    expect(ctx.texto).not.toContain("Ya lo hice");
+    expect(ctx.fuentes.PENDIENTES).toEqual({ titulo: "Pendientes", ruta: "#/pendientes" });
   });
 
   it("sin Google conectado lo dice en vez de tronar", async () => {

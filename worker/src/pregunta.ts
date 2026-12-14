@@ -16,6 +16,7 @@ import { exigirSesion } from "./auth";
 import { leerConfig } from "./config";
 import { sinRespaldo } from "./explicacion";
 import { claudeListo, cliente, MODELO } from "./importantes";
+import { abiertos } from "./pendientes";
 import { minutoCdmx } from "./silencio";
 
 const MS_DIA = 86_400_000;
@@ -24,6 +25,7 @@ const MAX_REPORTES = 30;
 const MAX_PIE = 1200;
 const MAX_CORREOS = 15;
 const MAX_POR_REENVIAR = 10;
+const MAX_PENDIENTES = 50;
 export const MIN_PREGUNTA = 3;
 export const MAX_PREGUNTA = 300;
 const MAX_RESPUESTA = 800;
@@ -79,7 +81,7 @@ export function textoAgenda(rotulo: string, dia: string, a: Agenda): string {
 
 type FilaReporte = { id: string; tipo: string; titulo: string; fecha: string; kpi: string | null; pie: string; estado: string; explicacion: string | null };
 
-/** Lo que Claude puede leer, con una etiqueta por fuente ([R1], [C1], [ESTADO], [AGENDA]) para que diga de dónde sacó cada dato. */
+/** Lo que Claude puede leer, con una etiqueta por fuente ([R1], [C1], [ESTADO], [AGENDA], [PENDIENTES]) para que diga de dónde sacó cada dato. */
 export async function armarContexto(env: Cloudflare.Env, ahoraMs: number): Promise<Contexto> {
   const config = await leerConfig(env.DB);
   const nombre = (tipo: string) => config.tipos.find((t) => t.id === tipo)?.nombre ?? tipo;
@@ -141,7 +143,7 @@ export async function armarContexto(env: Cloudflare.Env, ahoraMs: number): Promi
     partes.push("");
   });
 
-  // Pendientes: lo que no llegó en las últimas 24 h y lo que está por reenviar.
+  // Estado de los reportes: lo que no llegó en las últimas 24 h y lo que está por reenviar.
   const faltas = (
     await env.DB.prepare(
       `SELECT f.tipo, f.esperada FROM faltas f
@@ -157,7 +159,7 @@ export async function armarContexto(env: Cloudflare.Env, ahoraMs: number): Promi
     }>()
   ).results;
   fuentes.ESTADO = { titulo: "Estado de los reportes", ruta: "#/estado" };
-  partes.push("PENDIENTES:");
+  partes.push("ESTADO DE LOS REPORTES:");
   for (const f of faltas) {
     const m = minutoCdmx(Date.parse(f.esperada));
     partes.push(`[ESTADO] No llegó ${nombre(f.tipo)} (se esperaba el ${diaCdmx(Date.parse(f.esperada))} a las ${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}).`);
@@ -196,7 +198,15 @@ export async function armarContexto(env: Cloudflare.Env, ahoraMs: number): Promi
   const manana = diaCdmx(ahoraMs + MS_DIA);
   const [aHoy, aManana] = await Promise.all([agendaDelDia(env, hoy), agendaDelDia(env, manana)]);
   fuentes.AGENDA = { titulo: "Agenda", ruta: null };
-  partes.push("AGENDA:", `[AGENDA] ${textoAgenda("Hoy", hoy, aHoy)}`, `[AGENDA] ${textoAgenda("Mañana", manana, aManana)}`);
+  partes.push("AGENDA:", `[AGENDA] ${textoAgenda("Hoy", hoy, aHoy)}`, `[AGENDA] ${textoAgenda("Mañana", manana, aManana)}`, "");
+
+  // Pendientes abiertos (a mano y de WhatsApp; los de correo piden consultar Gmail y no caben con Claude y la agenda).
+  const lista = await abiertos(env, ahoraMs);
+  fuentes.PENDIENTES = { titulo: "Pendientes", ruta: "#/pendientes" };
+  partes.push("PENDIENTES:");
+  if (!lista.length) partes.push("[PENDIENTES] No hay pendientes abiertos.");
+  for (const p of lista.slice(0, MAX_PENDIENTES)) partes.push(`[PENDIENTES] ${p.texto} (${p.fecha_limite ? `para el ${p.fecha_limite}` : "sin fecha"})`);
+  if (lista.length > MAX_PENDIENTES) partes.push(`[PENDIENTES] Y ${lista.length - MAX_PENDIENTES} más.`);
 
   partes.push("", await indiceHistorico(env));
   return { texto: partes.join("\n"), fuentes, archivos };

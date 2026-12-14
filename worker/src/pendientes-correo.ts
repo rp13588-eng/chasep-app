@@ -20,6 +20,8 @@ const texto = (que: string, de: string) => `${que} · ${de}`.slice(0, MAX_TEXTO)
  * margen): 45 en total, de los que salen la lista de estrellas y un metadato por cada una; lo demás, conversaciones.
  */
 export const PRESUPUESTO_GMAIL = 45 - 3;
+/** Lo que cuestan las estrellas: la lista y un metadato por cada una (`listar` trae hasta 20). */
+const COSTO_ESTRELLAS = 1 + 20;
 
 /**
  * Los candidatos de Gmail: uno por conversación, el más nuevo. Un "Ya no" cubre su conversación hasta ese correo: lo
@@ -44,14 +46,18 @@ function elegirGmail(filas: FilaPide[], estrellas: Mensaje[], descartados: Set<s
   return [...porHilo.values()].sort(masNuevo);
 }
 
-/** Gmail: los de D1 más las estrellas; sin lo contestado ni lo archivado. `filas` trae también las descartadas. */
-async function deGmail(env: Cloudflare.Env, filas: FilaPide[], descartados: Set<string>): Promise<{ lista: Candidato[]; ok: boolean }> {
+/**
+ * Gmail: los de D1 más las estrellas; sin lo contestado ni lo archivado. `filas` trae también las descartadas. Con un
+ * `presupuesto` que no alcanza para las estrellas (el resumen de las 6:00, en el cron) no las consulta.
+ */
+async function deGmail(env: Cloudflare.Env, filas: FilaPide[], descartados: Set<string>, presupuesto: number): Promise<{ lista: Candidato[]; ok: boolean }> {
   let candidatos = elegirGmail(filas, [], descartados);
   try {
-    const { mensajes } = await listar(env, `is:starred newer_than:${DIAS_CORREO}d`, null);
+    const conEstrellas = presupuesto > COSTO_ESTRELLAS;
+    const estrellas = conEstrellas ? (await listar(env, `is:starred newer_than:${DIAS_CORREO}d`, null)).mensajes : [];
     // Las conversaciones más nuevas que caben en el presupuesto: sin su estado no se sabe si ya contestó, así que las demás no salen.
-    const caben = Math.min(MAX_HILOS, PRESUPUESTO_GMAIL - 1 - mensajes.length);
-    candidatos = elegirGmail(filas, mensajes, descartados).slice(0, caben);
+    const caben = Math.max(0, Math.min(MAX_HILOS, presupuesto - (conEstrellas ? 1 + estrellas.length : 0)));
+    candidatos = elegirGmail(filas, estrellas, descartados).slice(0, caben);
     const estado = await estadoHilos(env, candidatos.map((c) => c.hilo));
     const lista = candidatos.filter((c) => {
       const e = estado.get(c.hilo);
@@ -79,8 +85,15 @@ async function deIcloud(env: Cloudflare.Env, filas: FilaPide[]): Promise<{ lista
   }
 }
 
-/** Los pendientes de correo, del más nuevo al más viejo. `sin_conexion`: Gmail o iCloud no respondieron (su parte va sin filtrar). */
-export async function deCorreo(env: Cloudflare.Env, ahoraMs: number): Promise<{ lista: Pendiente[]; estado: "ok" | "sin_conexion" }> {
+/**
+ * Los pendientes de correo, del más nuevo al más viejo. `sin_conexion`: Gmail o iCloud no respondieron (su parte va sin
+ * filtrar). `presupuesto`: llamadas a Gmail que puede gastar (sin contar el token).
+ */
+export async function deCorreo(
+  env: Cloudflare.Env,
+  ahoraMs: number,
+  presupuesto = PRESUPUESTO_GMAIL,
+): Promise<{ lista: Pendiente[]; estado: "ok" | "sin_conexion" }> {
   const desde = new Date(ahoraMs - DIAS_CORREO * 86_400_000).toISOString();
   // Un "Ya no" de hace más de 14 días cubre correos que ya quedaron fuera de la ventana.
   const descartados = new Set(
@@ -94,7 +107,7 @@ export async function deCorreo(env: Cloudflare.Env, ahoraMs: number): Promise<{ 
       .all<FilaPide>()
   ).results;
   const [g, i] = await Promise.all([
-    deGmail(env, filas.filter((f) => !esIdIcloud(f.mensaje)), descartados),
+    deGmail(env, filas.filter((f) => !esIdIcloud(f.mensaje)), descartados, presupuesto),
     deIcloud(env, filas.filter((f) => esIdIcloud(f.mensaje) && !descartados.has(f.mensaje))),
   ]);
   const lista = [...g.lista, ...i.lista].sort(masNuevo).map((c): Pendiente => ({
