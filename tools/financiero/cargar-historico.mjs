@@ -56,7 +56,9 @@ const territorio = indice.territorio ?? [];
 console.log(`Total: ${informes.length} informes, ${riesgo.length} filas de riesgo, ${territorio.length} filas a mano.`);
 if (seco) process.exit(0);
 
-const token = execFileSync("security", ["find-generic-password", "-s", "chasep-reportes", "-a", "ingest", "-w"], { encoding: "utf8" }).trim();
+// INGEST_TOKEN solo para el Worker local (wrangler dev); en producción, el del Llavero.
+const token = process.env.INGEST_TOKEN
+  || execFileSync("security", ["find-generic-password", "-s", "chasep-reportes", "-a", "ingest", "-w"], { encoding: "utf8" }).trim();
 // En tandas: el pivote pesa; cada tanda es una llamada al Worker.
 const tandas = [];
 let tanda = [];

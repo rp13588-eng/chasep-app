@@ -17,6 +17,7 @@ import { vistaHistorial } from "./historial.js";
 import { vistaCorreo } from "./correo.js";
 import { vistaEstado } from "./estado.js";
 import { vistaAjustes } from "./ajustes.js";
+import { vistaFinanciero } from "./financiero.js";
 import { pestanaDeRuta } from "./inicio-logica.js";
 import { reintentarMarcas, vigilarMarcasPendientes } from "./reenviar.js";
 
@@ -43,6 +44,7 @@ const TITULOS = {
   historial: "Historial",
   estado: "Estado",
   ajustes: "Ajustes",
+  financiero: "Parámetros financieros",
   bloqueo: "Desbloquear",
   alta: "Alta de este equipo",
 };
@@ -91,6 +93,7 @@ function crearVista(ruta) {
   if (ruta.nombre === "pendientes") return vistaPendientes({ soloLectura });
   if (ruta.nombre === "historial") return vistaHistorial();
   if (ruta.nombre === "estado") return vistaEstado({ soloLectura });
+  if (ruta.nombre === "financiero") return vistaFinanciero();
   return vistaAjustes({ soloLectura });
 }
 

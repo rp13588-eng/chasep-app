@@ -206,12 +206,21 @@ export function vistaInicio() {
         h("span", { class: "inicio-fila-textos" }, h("b", {}, s.registro.texto)), h("span", { class: "inicio-lado" }, `${s.registro.lado} ›`)) : null);
   }
 
+  // Parámetros financieros (14-dic-2026): los indicadores de HyCite Servicios Financieros, en su propia pantalla.
+  function accesoFinanciero() {
+    return h("a", { class: "inicio-fila inicio-financiero", href: "#/financiero" },
+      h("span", { class: "inicio-fila-icono-fin", "aria-hidden": "true" }, "%"),
+      h("span", { class: "inicio-fila-textos" }, h("b", {}, "Parámetros financieros"), h("small", {}, "Financiamiento, reserva, morosidad y cesiones")),
+      h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›"));
+  }
+
   function temaReportes(t, ahora) {
     const bloques = t.id === "ventas" ? bloquesVentas(ventas) : [];
     const propio = t.id === "tmr" ? cuerpoTmr(ahora) : t.id === "bootcamp" ? cuerpoBootcamp() : null;
     return h("section", { class: "inicio-tema", "aria-label": t.nombre },
       h("div", { class: "inicio-tema-cabeza" }, h("h2", {}, t.nombre), GRUPO[t.id] ? h("a", { href: rutaReporte(GRUPO[t.id]) }, "Ver todo") : null),
       ...(bloques.length ? bloques.map(bloqueVentas) : propio ? [propio] : [bloqueKpi(kpiDeTema(t.id, cardsKpi))]),
+      t.id === "finanzas" ? accesoFinanciero() : null,
       t.filas.length
         ? h("div", { class: "inicio-filas" }, t.filas.map((f) => filaReporte(f, ahora)))
         : h("p", { class: "inicio-vacio" }, "Nada en la bandeja por ahora."));

@@ -57,6 +57,8 @@ const ARCHIVOS_SHELL = [
   "js/encabezado.js",
   "js/encabezado-logica.js",
   "js/secciones-logica.js",
+  "js/financiero.js",
+  "js/financiero-logica.js",
   "vendor/simplewebauthn-browser/helpers/base64URLStringToBuffer.js",
   "vendor/simplewebauthn-browser/helpers/browserSupportsPasskeys.js",
   "vendor/simplewebauthn-browser/helpers/browserSupportsWebAuthn.js",
