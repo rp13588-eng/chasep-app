@@ -6,16 +6,19 @@ import { pedir, SinConexion } from "./api.js";
 import { textoFecha, textoErrorCarga, controlPintado } from "./logica.js";
 import { rutaCorreo } from "./correo-logica.js";
 import { abrirSeccionCorreo } from "./correo.js";
-import { rutaReporte, mensajePanel, esqueleto } from "./lista.js";
+import { rutaReporte, rutaTarjeta, mensajePanel, esqueleto } from "./lista.js";
 import { TEMAS, temasInicio, kpiDeTema, saludo, fechaLarga, cuentasHoy } from "./inicio-logica.js";
 import { textoFila, cuentasFila } from "./pendientes-logica.js";
 import { cajaPregunta } from "./pregunta.js";
 import { h, cifras } from "./ui.js";
 import { bloquesVentas, textoActualizado } from "./ventas-logica.js";
+import { filasTotales, tablaRanking, barra } from "./encabezado.js";
+import { TIPOS_TMR, TIPOS_BOOTCAMP, seccionTmr, seccionBootcamp } from "./secciones-logica.js";
 
 const RECARGA_MS = 60000;
 const TIPOS_KPI = [...new Set(TEMAS.flatMap((t) => t.kpi))];
-const ORDEN = ["ventas", "correo", "equipo", "finanzas", "otros"];
+const ORDEN = ["ventas", "tmr", "bootcamp", "correo", "equipo", "finanzas", "otros"];
+const GRUPO = { tmr: "TMR", bootcamp: "Bootcamp" };
 const NOMBRE = "Alejandro";
 // Pendientes revisa el correo en Gmail (varias llamadas): en el inicio basta cada 5 min, no en cada recarga de 60 s.
 const PENDIENTES_MS = 5 * 60000;
@@ -26,6 +29,7 @@ export function vistaInicio() {
   let cardsKpi = [];
   let correo = null; // { conectado, importantes: [...] | null, trabajo: { n, mas } | null }
   let ventas = null; // GET /inicio/ventas (null si falló: la tarjeta muestra el KPI de hoy)
+  let cardsEquipo = null; // las últimas de TMR y Bootcamp, para sus secciones
   let actualizado = null; // hora de la última carga buena
   let pendientes = null; // { abiertos, hoy } de GET /pendientes
   let pendientesEn = 0;
@@ -74,13 +78,14 @@ export function vistaInicio() {
   async function cargar() {
     const t = ++turno;
     try {
-      const [res, config, kpis, co, pend, ven] = await Promise.all([
+      const [res, config, kpis, co, pend, ven, eq] = await Promise.all([
         pedir("/bandeja/resumen"),
         tipos ? null : pedir("/config").catch(() => null),
         pedir(`/cards?vista=historial&tipo=${TIPOS_KPI.join(",")}&limite=30`).catch(() => null),
         cargarCorreo().catch(() => null),
         Date.now() - pendientesEn > PENDIENTES_MS ? pedir("/pendientes").catch(() => null) : null,
         pedir("/inicio/ventas").catch(() => null),
+        pedir(`/cards?vista=historial&tipo=${[...TIPOS_TMR, ...TIPOS_BOOTCAMP].join(",")}&limite=30`).catch(() => null),
       ]);
       if (t !== turno) return;
       resumen = Array.isArray(res.tipos) ? res.tipos : [];
@@ -88,6 +93,7 @@ export function vistaInicio() {
       if (kpis) cardsKpi = kpis.cards;
       if (co) correo = co;
       if (ven) ventas = ven;
+      if (eq) cardsEquipo = eq.cards;
       actualizado = new Date();
       if (pend) {
         pendientes = cuentasFila(pend);
@@ -100,7 +106,7 @@ export function vistaInicio() {
       error = err;
     }
     if (actualizado) actualizadoEl.textContent = textoActualizado(actualizado);
-    if (pintado.alTerminar(JSON.stringify([resumen, tipos, cardsKpi, correo, pendientes, ventas, error?.name, reintentos]))) pintar();
+    if (pintado.alTerminar(JSON.stringify([resumen, tipos, cardsKpi, correo, pendientes, ventas, cardsEquipo, error?.name, reintentos]))) pintar();
   }
 
   function numero(href, valor, texto, { destacado = false, alTocar = null } = {}) {
@@ -147,6 +153,9 @@ export function vistaInicio() {
           i ? h("div", { class: "inicio-barra", "aria-hidden": "true" }, i) : null,
           h("span", { class: "ventas-de" }, c.detalle));
       }));
+    } else if (b.totales) {
+      cuerpo = h("div", { class: "ventas-mexico" }, h("div", { class: "enc-total" }, filasTotales(b.totales)),
+        b.ranking.length ? tablaRanking(b.ranking, { encabezado: false }) : null);
     } else {
       cuerpo = h("div", { class: "ventas-tabla" },
         h("span", {}), h("span", { class: "ventas-etiqueta" }, b.etiquetaMes), h("span", { class: "ventas-etiqueta" }, b.etiquetaAnio),
@@ -169,11 +178,40 @@ export function vistaInicio() {
       h("span", { class: "inicio-fila-textos" }, h("b", {}, f.nombre), h("small", {}, sub)), lado);
   }
 
+  // TMR: próxima sesión, lo que ya salió para ella y el resumen de la última.
+  function cuerpoTmr(ahora) {
+    const s = seccionTmr(cardsEquipo, ahora);
+    if (!s) return null;
+    return h("div", { class: "seccion-cuerpo" },
+      s.cab ? h("div", { class: "seccion-cab" }, h("small", {}, s.cab.titulo), h("div", { class: "enc-fila" },
+        h("span", { class: "enc-nombre" }, s.cab.texto), s.cab.lado ? h("span", { class: "seccion-lado" }, s.cab.lado) : null)) : null,
+      s.items.length ? h("p", { class: "seccion-nota" }, "Lo de esta sesión") : null,
+      s.items.length ? h("div", { class: "seccion-chips" }, s.items.map((i) => h("a", { class: `seccion-chip${i.ok ? " ok" : ""}`, href: rutaTarjeta(i.id) },
+        i.ok ? h("span", { "aria-label": "Ya reenviado" }, "✓ ") : null, i.texto))) : null,
+      s.resumen ? h("a", { class: "inicio-fila", href: rutaTarjeta(s.resumen.id) },
+        h("span", { class: "inicio-fila-textos" }, h("b", {}, s.resumen.texto)), h("span", { class: "inicio-lado" }, `${s.resumen.lado} ›`)) : null);
+  }
+
+  // Bootcamp: registrados, calificados y la meta de compras por compañía del último corte.
+  function cuerpoBootcamp() {
+    const s = seccionBootcamp(cardsEquipo);
+    if (!s) return null;
+    return h("div", { class: "seccion-cuerpo" },
+      s.corte ? h("a", { class: "seccion-cab", href: rutaTarjeta(s.corte.id) }, h("small", {}, s.corte.lado),
+        s.filas.map((f) => h("div", { class: "enc-fila" }, h("span", { class: "enc-nombre" }, f.nombre), h("span", { class: "enc-num" }, f.valor))),
+        s.texto ? h("p", { class: "seccion-nota" }, s.texto) : null) : null,
+      s.meta ? h("p", { class: "seccion-nota" }, s.meta.titulo) : null,
+      s.meta ? s.meta.filas.map((f) => h("div", { class: "enc-fila" }, h("span", { class: "enc-nombre" }, f.nombre), h("span", { class: "enc-num" }, f.texto), barra(f.ancho))) : null,
+      s.registro ? h("a", { class: "inicio-fila", href: rutaTarjeta(s.registro.id) },
+        h("span", { class: "inicio-fila-textos" }, h("b", {}, s.registro.texto)), h("span", { class: "inicio-lado" }, `${s.registro.lado} ›`)) : null);
+  }
+
   function temaReportes(t, ahora) {
     const bloques = t.id === "ventas" ? bloquesVentas(ventas) : [];
+    const propio = t.id === "tmr" ? cuerpoTmr(ahora) : t.id === "bootcamp" ? cuerpoBootcamp() : null;
     return h("section", { class: "inicio-tema", "aria-label": t.nombre },
-      h("div", { class: "inicio-tema-cabeza" }, h("h2", {}, t.nombre)),
-      ...(bloques.length ? bloques.map(bloqueVentas) : [bloqueKpi(kpiDeTema(t.id, cardsKpi))]),
+      h("div", { class: "inicio-tema-cabeza" }, h("h2", {}, t.nombre), GRUPO[t.id] ? h("a", { href: rutaReporte(GRUPO[t.id]) }, "Ver todo") : null),
+      ...(bloques.length ? bloques.map(bloqueVentas) : propio ? [propio] : [bloqueKpi(kpiDeTema(t.id, cardsKpi))]),
       t.filas.length
         ? h("div", { class: "inicio-filas" }, t.filas.map((f) => filaReporte(f, ahora)))
         : h("p", { class: "inicio-vacio" }, "Nada en la bandeja por ahora."));

@@ -9,11 +9,10 @@ import { nombreTipo, grupoDeTipo, partirKpi } from "./logica.js";
 export const TEMAS = [
   { id: "ventas", nombre: "Ventas", tipos: ["budget", "icebreakers", "radiografia", "hycite", "portal"], kpi: ["budget"] },
   { id: "finanzas", nombre: "Finanzas", tipos: ["compras", "chasep_interno", "quincena"], kpi: ["compras", "chasep_interno"] },
-  {
-    id: "equipo", nombre: "Equipo",
-    tipos: ["tmr_flyer", "tmr_recordatorio", "tmr_resumen", "tmr_ponentes", "bootcamp_corte", "bootcamp_registrados", "zoom", "invitaciones"],
-    kpi: ["bootcamp_corte"],
-  },
+  // TMR e I-TEAM Bootcamp con sección propia, debajo de Ventas (14-dic-2026).
+  { id: "tmr", nombre: "The Mentor's Room", tipos: ["tmr_flyer", "tmr_recordatorio", "tmr_resumen", "tmr_ponentes"], kpi: [] },
+  { id: "bootcamp", nombre: "I-TEAM Bootcamp", tipos: ["bootcamp_corte", "bootcamp_registrados"], kpi: [] },
+  { id: "equipo", nombre: "Equipo", tipos: ["zoom", "invitaciones"], kpi: [] },
 ];
 export const TEMA_OTROS = { id: "otros", nombre: "Otros", tipos: [], kpi: [] };
 
@@ -24,7 +23,7 @@ export function temaDeTipo(tipo) {
 /**
  * Junta el resumen por tipo (`GET /bandeja/resumen`) en los temas. Cada fila es un tipo con tarjetas en la bandeja y
  * abre su reporte (`grupo` de la config). Dentro del tema, primero lo que espera reenvío y luego lo más reciente.
- * Un tema sin tarjetas no sale, salvo los tres fijos (Ventas, Finanzas, Equipo), que salen vacíos.
+ * Un tema sin tarjetas no sale, salvo los fijos (Ventas, TMR, Bootcamp, Finanzas, Equipo), que salen vacíos.
  */
 export function temasInicio(resumenTipos, tipos) {
   const porTema = new Map([...TEMAS, TEMA_OTROS].map((t) => [t.id, { id: t.id, nombre: t.nombre, filas: [], por_reenviar: 0 }]));

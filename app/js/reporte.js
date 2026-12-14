@@ -8,6 +8,8 @@ import { obtener } from "./sesion.js";
 import { idsDeReporte, dashboardDeReporte, nombreTipo, limiteRecarga, textoErrorCarga, controlPintado, diaCDMX } from "./logica.js";
 import { h, icono } from "./ui.js";
 import { listaPorDia, botonCargarMas, mensajePanel, esqueleto, botonReporte, rutaReporte } from "./lista.js";
+import { TIPOS_CON_ENCABEZADO, vistaEncabezado } from "./encabezado-logica.js";
+import { panelEncabezado } from "./encabezado.js";
 
 const RECARGA_MS = 60000;
 const REGRESAR = ["M15 6l-6 6 6 6"];
@@ -17,6 +19,7 @@ const DASHBOARD = ["M4 19V5", "M4 19h16", "M8 15v-4", "M12 15V8", "M16 15v-6"];
 export function vistaReporte({ grupo, soloLectura = false }) {
   let tipos = null;
   let resumen = null; // GET /bandeja/resumen, solo en un grupo de varios tipos
+  let encabezado = null; // GET /reporte/encabezado/:tipo (budget, icebreakers y hycite); null si no hay o falló
   let cards = [];
   let siguiente = null;
   let cargando = true;
@@ -62,10 +65,13 @@ export function vistaReporte({ grupo, soloLectura = false }) {
         siguiente = null;
       } else {
         const base = `/cards?vista=bandeja&tipo=${encodeURIComponent(ids.join(","))}`;
-        const r = await pedir(mas
-          ? `${base}&limite=30&cursor=${encodeURIComponent(siguiente)}`
-          : `${base}&limite=${limiteRecarga(cards.length)}`);
+        const conEncabezado = !mas && tipo && TIPOS_CON_ENCABEZADO.includes(tipo);
+        const [r, enc] = await Promise.all([
+          pedir(mas ? `${base}&limite=30&cursor=${encodeURIComponent(siguiente)}` : `${base}&limite=${limiteRecarga(cards.length)}`),
+          conEncabezado ? pedir(`/reporte/encabezado/${encodeURIComponent(tipo)}`).catch(() => null) : null,
+        ]);
         if (t !== turno) return;
+        if (conEncabezado && enc) encabezado = vistaEncabezado(enc);
         cards = mas ? cards.concat(r.cards) : r.cards;
         siguiente = r.siguiente;
       }
@@ -77,7 +83,7 @@ export function vistaReporte({ grupo, soloLectura = false }) {
     }
     cargando = false;
     cargandoMas = false;
-    if (pintado.alTerminar(JSON.stringify([diaCDMX(new Date()), cards, siguiente, tipos, resumen, error?.name, reintentos]))) pintar();
+    if (pintado.alTerminar(JSON.stringify([diaCDMX(new Date()), cards, siguiente, tipos, resumen, encabezado, error?.name, reintentos]))) pintar();
   }
 
   function reintentar() {
@@ -115,12 +121,14 @@ export function vistaReporte({ grupo, soloLectura = false }) {
       return [mensajePanel(textoErrorCarga("este reporte", error instanceof SinConexion, reintentos), { alReintentar: reintentar })];
     }
     if (esGrupo || (!cards.length && cargando)) return [esqueleto()];
+    const arriba = encabezado ? panelEncabezado(encabezado) : null;
     if (!cards.length && error) {
-      return [mensajePanel(textoErrorCarga("este reporte", error instanceof SinConexion, reintentos), { alReintentar: reintentar })];
+      return [arriba, mensajePanel(textoErrorCarga("este reporte", error instanceof SinConexion, reintentos), { alReintentar: reintentar })].filter(Boolean);
     }
-    if (!cards.length) return [mensajePanel("No hay tarjetas de este reporte en la bandeja.")];
+    if (!cards.length) return [arriba, mensajePanel("No hay tarjetas de este reporte en la bandeja.")].filter(Boolean);
     const partes = [];
-    // El dashboard va siempre hasta arriba del reporte.
+    if (arriba) partes.push(arriba);
+    // El dashboard va hasta arriba, debajo del encabezado (Budget, Icebreakers y HyCite).
     const dashboard = botonDashboard();
     if (dashboard) partes.push(dashboard);
     if (error) partes.push(h("p", { class: "nota" }, error instanceof SinConexion ? "Sin conexión: se ve lo último que se cargó." : "No se pudo actualizar el reporte."));

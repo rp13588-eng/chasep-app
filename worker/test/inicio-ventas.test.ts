@@ -135,3 +135,15 @@ describe("GET /inicio/ventas", () => {
     expect((await pedir("/inicio/ventas")).status).toBe(401);
   });
 });
+
+describe("GET /inicio/ventas · HyCite de todo México", () => {
+  it("trae el total de México y los destacados: los tres primeros más CHASEP y MEJAB, marcados", async () => {
+    const T = ["a", "b", "c", "d"].map((id, i) => ({ id, n: `T${id}`, a: mes(1), b: mes(1000 - i * 10) }));
+    await env.ARCHIVOS.put("historico/crecimiento.json", crecimiento({ T }));
+    const h = (await ventas()).hycite;
+    expect(h.total.mes.actual).toBe(60 + 8 + 1000 + 990 + 980 + 970);
+    expect(h.destacados.map((x: any) => [x.id, x.lugar, x.propio])).toEqual([
+      ["a", 1, false], ["b", 2, false], ["c", 3, false], ["13588", 5, true], ["29365", 6, true],
+    ]);
+  });
+});

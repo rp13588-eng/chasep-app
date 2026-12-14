@@ -32,7 +32,8 @@ test("temasInicio: filas por tipo con su grupo, primero lo por reenviar; Otros s
     fila("compras", 0, 0, null),
     fila("tmr_flyer", 2, 1, "2026-12-08T15:00:00Z"),
   ], TIPOS);
-  assert.deepEqual(r.map((t) => t.id), ["ventas", "finanzas", "equipo"]);
+  assert.deepEqual(r.map((t) => t.id), ["ventas", "finanzas", "tmr", "bootcamp", "equipo"]);
+  assert.equal(r[2].filas[0].tipo, "tmr_flyer", "TMR tiene su propio tema (14-dic-2026)");
   const ventas = r[0];
   assert.deepEqual(ventas.filas.map((f) => f.tipo), ["portal", "budget"]);
   assert.equal(ventas.filas[0].grupo, "Reportes HyCite");

@@ -1,6 +1,7 @@
 // Bloque Ventas del Inicio (14-dic-2026): lógica sin DOM, probada en tests/app/ventas-logica.test.mjs.
 // Convierte la respuesta de GET /inicio/ventas en bloques listos para pintar (budget, portal CHASEP, HyCite).
 import { ZONA } from "./config.js";
+import { filaTerritorio, totalesHycite } from "./encabezado-logica.js";
 
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MENOS = "−";
@@ -87,13 +88,24 @@ export function bloquesVentas(v) {
     const y = v.hycite;
     const mes = mesCorto(y.mes);
     const dia = fechaCorta(y.fecha);
-    out.push({
-      id: "hycite", titulo: "HyCite", tipo: "hycite",
-      fecha: dia ? `correo del ${dia}` : "",
-      etiquetaMes: `Mes (${mes})`, etiquetaAnio: `Año (ene–${mes})`,
-      filas: filas(y.mes_cifras, y.anio),
-      nota: null,
-    });
+    if (y.total) {
+      // Todo México (14-dic-2026): solo del correo "Mexico Purchase Growth"; CHASEP y MEJAB, resaltados con su lugar.
+      out.push({
+        id: "hycite", titulo: "HyCite · México", tipo: "hycite",
+        fecha: dia ? `correo del ${dia}` : "",
+        totales: totalesHycite(y.total, y.mes, y.anio_num),
+        ranking: (y.destacados ?? []).map(filaTerritorio),
+        nota: "Lugar por el año, entre los directores de territorio",
+      });
+    } else {
+      out.push({
+        id: "hycite", titulo: "HyCite", tipo: "hycite",
+        fecha: dia ? `correo del ${dia}` : "",
+        etiquetaMes: `Mes (${mes})`, etiquetaAnio: `Año (ene–${mes})`,
+        filas: filas(y.mes_cifras, y.anio),
+        nota: null,
+      });
+    }
   }
   return out;
 }

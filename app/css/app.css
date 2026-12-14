@@ -986,3 +986,53 @@ a.pendiente-textos b { color: var(--navy); }
 .esqueleto-barra:nth-of-type(n+4) { width: 75%; }
 @keyframes esqueleto-latido { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) { .esqueleto-barra { animation: none; } }
+
+/* Encabezados de reporte (Budget, Icebreakers, HyCite) y bloque HyCite · México del Inicio (14-dic-2026). */
+.encabezado-reporte { display: grid; gap: 12px; margin-bottom: 14px; }
+.enc-sub { margin: 0; font-size: 13px; color: var(--plata); }
+.enc-total, .enc-panel { border-radius: 18px; padding: 12px 14px; }
+.enc-total { background: var(--superficie-navy); color: #fff; }
+.enc-panel { background: var(--panel); border: 1px solid var(--linea); }
+.enc-tit { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 0 4px; font-family: var(--fuente-titulo); font-weight: 700; font-size: 15px; color: var(--navy); }
+.enc-tit small { font-family: var(--fuente-texto); font-weight: 600; font-size: 11px; color: var(--plata); }
+.enc-total .enc-tit { color: #fff; }
+.enc-total .enc-tit small, .enc-total .enc-det { color: var(--sobre-navy-suave); }
+.enc-fila { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--linea); }
+.enc-tit + .enc-fila, .enc-total > .enc-fila:first-child { border-top: 0; }
+.enc-total .enc-fila { border-top-color: rgba(255, 255, 255, 0.14); }
+.enc-nombre { font-weight: 700; font-size: 14px; color: var(--navy); min-width: 0; overflow-wrap: anywhere; }
+.enc-total .enc-nombre { color: #fff; }
+.enc-num { font-weight: 700; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.enc-det { grid-column: 1 / -1; font-size: 12px; color: var(--plata); font-variant-numeric: tabular-nums; }
+.enc-pct { font-style: normal; font-size: 12px; font-weight: 700; }
+.enc-barra { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--azul-etiqueta); overflow: hidden; }
+.enc-barra i { display: block; height: 100%; border-radius: 3px; background: var(--azul); }
+.enc-total .enc-barra { background: rgba(255, 255, 255, 0.15); }
+.enc-total .enc-barra i { background: var(--sobre-navy-acento); }
+.encabezado-reporte .sube, .enc-tabla .sube, .enc-pct.sube { color: var(--verde); }
+.encabezado-reporte .baja, .enc-tabla .baja, .enc-pct.baja { color: var(--rojo); }
+.encabezado-reporte .medio { color: var(--ambar); }
+/* Sobre azul marino (oscuro en los dos temas): verde y rojo claros. */
+.enc-total .enc-pct.sube { color: #6FE3AE; }
+.enc-total .enc-pct.baja { color: #FF9C9C; }
+.enc-tabla { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.enc-tabla th { font-size: 11px; font-weight: 600; color: var(--plata); text-align: right; padding: 4px 0 6px; }
+.enc-tabla td { padding: 7px 0 7px 6px; border-top: 1px solid var(--linea); text-align: right; font-weight: 600; color: var(--texto); white-space: nowrap; }
+.enc-tabla th:first-child, .enc-tabla td:first-child { text-align: left; padding-left: 0; }
+.enc-tabla td:first-child { font-weight: 700; color: var(--navy); white-space: normal; overflow-wrap: anywhere; }
+.enc-ranking tr.propio td { background: var(--azul-etiqueta); }
+.enc-ranking tr.propio td:first-child { color: var(--azul-etiqueta-texto); }
+.enc-lugar { color: var(--plata); font-weight: 600; }
+.enc-nota { margin: 8px 0 0; font-size: 12px; color: var(--plata); }
+.ventas-mexico { display: grid; gap: 8px; }
+.ventas-mexico .enc-total { padding: 8px 12px; }
+/* Secciones TMR e I-TEAM Bootcamp del Inicio (14-dic-2026). */
+.seccion-cuerpo { display: grid; gap: 6px; margin-bottom: 6px; }
+.seccion-cab { display: block; color: inherit; text-decoration: none; }
+.seccion-cab small { font-size: 12px; font-weight: 600; color: var(--plata); }
+.seccion-cab .enc-fila:first-of-type { border-top: 0; }
+.seccion-lado { font-size: 13px; font-weight: 600; color: var(--plata); white-space: nowrap; }
+.seccion-nota { margin: 4px 0 0; font-size: 12px; color: var(--plata); }
+.seccion-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.seccion-chip { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--azul-etiqueta); color: var(--azul-etiqueta-texto); text-decoration: none; }
+.seccion-chip.ok { background: var(--azul-tinte); color: var(--verde); }

@@ -2,6 +2,7 @@
 // (crecimiento.json). Cada bloque se arma por separado: si uno falla o no tiene datos sale null y los demás siguen.
 import { Hono } from "hono";
 import { exigirSesion } from "./auth";
+import { calcularHycite, CHASEP, MEJAB } from "./encabezados";
 
 export type Cifra = { actual: number; anterior: number; pct: number | null };
 export type Par = { chasep: Cifra; mejab: Cifra; global: Cifra };
@@ -9,7 +10,12 @@ type Avance = { compras: number; meta: number; avance: number | null };
 export type Ventas = {
   budget: { corte: string; fecha: string; directo: Avance; global: Avance } | null;
   portal: { al: string; mes: string; mes_cifras: Par; anio: Par } | null;
-  hycite: { fecha: string; mes: number; anio_num: number; mes_cifras: Par; anio: Par } | null;
+  hycite: {
+    fecha: string; mes: number; anio_num: number; mes_cifras: Par; anio: Par;
+    /** Todo México (14-dic-2026) y los tres primeros lugares más CHASEP y MEJAB, por el año. */
+    total: { mes: Cifra; anio: Cifra } | null;
+    destacados: { id: string; nombre: string; lugar: number | null; mes: Cifra; anio: Cifra; propio: boolean }[];
+  } | null;
 };
 
 const redondear = (n: number) => Math.round(n * 10) / 10;
@@ -74,7 +80,15 @@ async function hycite(env: Cloudflare.Env): Promise<Ventas["hycite"]> {
     mejab: otro ? cifra(f(otro, "b"), f(otro, "a")) : cifra(0, 0),
     global: cifra(f(ch, "b") + (otro ? f(otro, "b") : 0), f(ch, "a") + (otro ? f(otro, "a") : 0)),
   });
-  return { fecha: String(anio.cutDate ?? ""), mes: cur, anio_num: Number(j.current), mes_cifras: cif(mesDe), anio: cif(hasta) };
+  const mx = calcularHycite(j);
+  const propio = (id: string) => id === CHASEP || id === MEJAB;
+  const destacados = (mx?.territorios ?? [])
+    .filter((x) => (x.lugar !== null && x.lugar <= 3) || propio(x.id))
+    .map((x) => ({ ...x, propio: propio(x.id) }));
+  return {
+    fecha: String(anio.cutDate ?? ""), mes: cur, anio_num: Number(j.current), mes_cifras: cif(mesDe), anio: cif(hasta),
+    total: mx?.total ?? null, destacados,
+  };
 }
 
 const seguro = async <T>(f: () => Promise<T | null>): Promise<T | null> => f().catch(() => null);
