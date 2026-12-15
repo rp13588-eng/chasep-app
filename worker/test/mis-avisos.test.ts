@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { app } from "../src/index";
 import { cumple, equiposDe, leerValor } from "../src/mis-avisos-datos";
+import { sesionDePrueba } from "./ayudas";
 
 const budget = (corte: string, fecha: string, sub: string, compras: number, meta: number) =>
   env.DB.prepare("INSERT INTO hist_budget (corte, fecha, sub, compras, meta) VALUES (?, ?, ?, ?, ?)").bind(corte, fecha, sub, compras, meta);
@@ -64,5 +66,51 @@ describe("valores", () => {
     expect(e).toContainEqual({ por: "red", equipo: "CHASEP GLOBAL" });
     expect(e).toContainEqual({ por: "subterritorio", equipo: "ALFA" });
     expect(e).toContainEqual({ por: "compania", equipo: "GAMA" });
+  });
+});
+
+describe("rutas", () => {
+  let auth: Record<string, string>;
+  const pedir = (ruta: string, init?: RequestInit) => Promise.resolve(app.request(`https://worker.prueba${ruta}`, init ?? {}, env));
+  const json = (metodo: string, cuerpo: unknown) => ({ method: metodo, headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+  const nuevo = { concepto: "budget", por: "subterritorio", equipo: "alfa", condicion: "abajo", cifra: 70 };
+  beforeEach(async () => {
+    auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
+    await budget("X", "2026-12-10", "ALFA", 64, 100).run();
+  });
+
+  it("sin sesión, 401", async () => {
+    expect((await pedir("/mis-avisos")).status).toBe(401);
+  });
+  it("crea con el nombre canónico y lo lista con su valor actual", async () => {
+    const r = await pedir("/mis-avisos", json("POST", nuevo));
+    expect(r.status).toBe(201);
+    expect(((await r.json()) as any).aviso).toMatchObject({ equipo: "ALFA", activo: true, cifra: 70 });
+    const l = (await (await pedir("/mis-avisos", { headers: auth })).json()) as any;
+    expect(l.avisos).toHaveLength(1);
+    expect(l.avisos[0].actual).toMatchObject({ valor: 64, etiqueta: "corte X10" });
+  });
+  it("equipo que no existe: 404; datos malos: 400", async () => {
+    expect((await pedir("/mis-avisos", json("POST", { ...nuevo, equipo: "ZETA" }))).status).toBe(404);
+    expect((await pedir("/mis-avisos", json("POST", { ...nuevo, cifra: "setenta" }))).status).toBe(400);
+    expect((await pedir("/mis-avisos", json("POST", { ...nuevo, concepto: "ventas" }))).status).toBe(400);
+  });
+  it("máximo 30", async () => {
+    for (let i = 0; i < 30; i++) expect((await pedir("/mis-avisos", json("POST", { ...nuevo, cifra: i }))).status).toBe(201);
+    expect((await pedir("/mis-avisos", json("POST", nuevo))).status).toBe(409);
+  });
+  it("cambiar la cifra deja avisar otra vez; pausar no; quitar", async () => {
+    const { aviso } = (await (await pedir("/mis-avisos", json("POST", nuevo))).json()) as any;
+    await env.DB.prepare("UPDATE mis_avisos SET ultimo_dato = '2026-12-10 X' WHERE id = ?").bind(aviso.id).run();
+    expect(((await (await pedir(`/mis-avisos/${aviso.id}`, json("PATCH", { activo: false }))).json()) as any).aviso).toMatchObject({ activo: false, ultimo_dato: "2026-12-10 X" });
+    expect(((await (await pedir(`/mis-avisos/${aviso.id}`, json("PATCH", { cifra: 60 }))).json()) as any).aviso).toMatchObject({ cifra: 60, ultimo_dato: null });
+    expect((await pedir(`/mis-avisos/${aviso.id}`, json("PATCH", { equipo: "ZETA" }))).status).toBe(404);
+    expect((await pedir(`/mis-avisos/${aviso.id}`, { method: "DELETE", headers: auth })).status).toBe(200);
+    expect((await pedir(`/mis-avisos/${aviso.id}`, json("PATCH", { cifra: 1 }))).status).toBe(404);
+    expect(((await (await pedir("/mis-avisos", { headers: auth })).json()) as any).avisos).toHaveLength(0);
+  });
+  it("equipos para el formulario", async () => {
+    expect(((await (await pedir("/mis-avisos/equipos?concepto=budget", { headers: auth })).json()) as any).equipos).toEqual([{ por: "subterritorio", equipo: "ALFA" }]);
+    expect((await pedir("/mis-avisos/equipos?concepto=otro", { headers: auth })).status).toBe(400);
   });
 });
