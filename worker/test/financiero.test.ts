@@ -286,6 +286,16 @@ describe("lectura desde Gmail (simulado)", () => {
     expect(await env.DB.prepare("SELECT estado FROM fin_correos WHERE id = 'f4'").first("estado")).toBe("ok");
   });
 
+  it("sin correos en los 45 días (Gmail responde vacío): procesar no truena y el cron tampoco", async () => {
+    await conectarGmail();
+    correo("v1", "Informe de Financiamiento Septiembre 2026 - 13588-CHASEP ENTERPRISE", 24 * 60, { nombre: "13588.xlsx", datos: "x" });
+    const r = await procesar({ max: 1 });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ leidos: [], faltan: 0 });
+    await revisarFinanciero(E, Date.UTC(2026, 11, 14, 15, 30));
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM fin_correos").first("n")).toBe(0);
+  });
+
   it("sin Gmail conectado: procesar responde 409 y el cron no hace nada", async () => {
     expect((await procesar({})).status).toBe(409);
     await revisarFinanciero(E, Date.UTC(2026, 11, 14, 15, 30));

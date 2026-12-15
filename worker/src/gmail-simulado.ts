@@ -159,6 +159,8 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
     const desde = Number(u.searchParams.get("pageToken") ?? 0);
     const max = Number(u.searchParams.get("maxResults") ?? 20);
     const pagina = todos.slice(desde, desde + max);
+    // Como Google (15-dic-2026): con `fields` y sin resultados responde 200 con el cuerpo vacío, no con "{}".
+    if (!pagina.length && u.searchParams.has("fields")) return new Response("", { status: 200 });
     return json({
       messages: pagina.map((f) => ({ id: f.id, threadId: `h-${f.id}` })),
       ...(desde + max < todos.length ? { nextPageToken: String(desde + max) } : {}),
