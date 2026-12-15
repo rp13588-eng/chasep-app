@@ -5,6 +5,7 @@ interface __BaseEnv_Env {
 	ARCHIVOS: R2Bucket;
 	DB: D1Database;
 	APP_ORIGIN: "https://chasep-app.pages.dev";
+	OFICINA_ORIGIN: "https://chasep-oficina.pages.dev";
 	RP_ID: "chasep-app.pages.dev";
 	RP_NAME: "CHASEP Reportes";
 }

@@ -24,14 +24,14 @@ const ENTRADA_NO_VERIFICADA = "entrada no verificada";
 
 const mensaje = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const aISO = (ms: number) => new Date(ms).toISOString();
+export const aISO = (ms: number) => new Date(ms).toISOString();
 
 /** Código sin guion y en mayúsculas; su SHA-256 es lo único que se guarda. */
 async function hashCodigo(codigo: string): Promise<string> {
   return sha256Hex(codigo.replace(/[\s-]/g, "").toUpperCase());
 }
 
-function generarCodigo(): string {
+export function generarCodigo(): string {
   // Muestreo con rechazo: 248 = 31 × 8, así cada letra del alfabeto es equiprobable.
   let s = "";
   while (s.length < 8) {

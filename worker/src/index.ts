@@ -22,13 +22,14 @@ import { revisarImportantes, revisarImportantesIcloud } from "./importantes";
 import { revisarExplicaciones } from "./explicacion";
 import { tarjetas } from "./tarjetas";
 import { vanessa } from "./vanessa";
+import { oficina, origenPermitido } from "./oficina";
 
 const app = new Hono<{ Bindings: Cloudflare.Env }>();
 
 app.use(
   "*",
   cors({
-    origin: (_origin, c) => c.env.APP_ORIGIN,
+    origin: (_origin, c) => origenPermitido(new URL(c.req.url).pathname, c.env),
     allowHeaders: ["Authorization", "Content-Type"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     maxAge: 86400,
@@ -55,6 +56,7 @@ app.route("/", inicioVentas);
 app.route("/", encabezados);
 app.route("/", financiero);
 app.route("/", lideres);
+app.route("/", oficina);
 
 /** Lo que hace cada disparo del cron. Una falla al revisar las faltas, al recordar el portal, al clasificar el correo o al explicar un reporte no detiene el resumen. */
 export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise<void> {
