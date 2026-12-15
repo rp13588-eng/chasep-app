@@ -46,10 +46,14 @@ export function fechasDeId(id: string, diasLimite: number, diasAviso: number): F
   return fechasQuincena(+m[1], +m[2], +m[3] as 1 | 2, diasLimite, diasAviso);
 }
 
-/** El sueldo mensual vigente al empezar la quincena: un cambio a media quincena cuenta desde la siguiente. */
+/**
+ * El sueldo mensual vigente al empezar la quincena: un cambio a media quincena cuenta desde la siguiente. Quien entra a media
+ * quincena aún no tiene sueldo al empezarla: usa el primero que empiece dentro de ella.
+ */
 export function sueldoVigente(sueldos: { desde: string; mensual: number }[], q: Fechas): number {
   let vigente: { desde: string; mensual: number } | null = null;
   for (const s of sueldos) if (s.desde <= q.inicio && (!vigente || s.desde > vigente.desde)) vigente = s;
+  if (!vigente) for (const s of sueldos) if (s.desde <= q.fin && (!vigente || s.desde < vigente.desde)) vigente = s;
   return vigente?.mensual ?? 0;
 }
 

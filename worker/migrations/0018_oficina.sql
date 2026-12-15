@@ -123,3 +123,6 @@ CREATE TABLE oficina_hechos (clave TEXT PRIMARY KEY, hecho TEXT NOT NULL);
 
 -- Recordatorio en los Recordatorios de iCloud de Alejandro: el Worker deja la orden y el watcher de la Mac mini la crea (osascript).
 CREATE TABLE oficina_recordatorios (uid TEXT PRIMARY KEY, titulo TEXT NOT NULL, nota TEXT NOT NULL, vence TEXT NOT NULL, creado TEXT NOT NULL, hecho TEXT);
+
+-- Avisos a Alejandro que caen en su silencio (22:00–6:00): salen en el primer disparo del cron después.
+CREATE TABLE oficina_avisos_cola (clave TEXT PRIMARY KEY, titulo TEXT NOT NULL, cuerpo TEXT NOT NULL, creado TEXT NOT NULL);

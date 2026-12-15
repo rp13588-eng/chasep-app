@@ -55,6 +55,8 @@ describe("nómina", () => {
     expect(sueldoVigente(s, q2dic)).toBe(1000000);
     expect(sueldoVigente(s, fechasQuincena(2027, 1, 1, 3, 5))).toBe(1200000);
     expect(sueldoVigente([], q2dic)).toBe(0);
+    expect(sueldoVigente([{ desde: "2026-12-22", mensual: 1000000 }], q2dic)).toBe(1000000);
+    expect(sueldoVigente([{ desde: "2027-01-05", mensual: 1000000 }], q2dic)).toBe(0);
   });
 });
 
