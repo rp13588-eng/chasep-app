@@ -1,6 +1,7 @@
 // Inicio (13-dic-2026, diseño tipo Apple): lógica sin DOM, probada en tests/app/inicio-logica.test.mjs.
 import { ZONA } from "./config.js";
 import { nombreTipo, grupoDeTipo, partirKpi } from "./logica.js";
+import { rutaOficina } from "./oficina-logica.js";
 
 /**
  * Las tarjetas del inicio por tema. Cada tipo de reporte va en un tema; lo que no esté aquí va en "Otros".
@@ -110,4 +111,35 @@ export function pestanaDeRuta(nombre) {
   if (nombre === "resumen" || nombre === "financiero" || nombre === "oficina") return "inicio";
   if (nombre === "estado") return "ajustes";
   return nombre;
+}
+
+/**
+ * Accesos rápidos del Inicio (14-dic-2026): Acciones Plaud, Mis bonos y una por sucursal de CHASEP Oficina, siempre a
+ * la vista aunque no haya tarjetas. `resumenTipos` es `GET /bandeja/resumen`; `oficinas`, un resumen por sucursal.
+ */
+export function accesosInicio(resumenTipos, oficinas) {
+  const fila = (tipo) => (resumenTipos ?? []).find((f) => f?.tipo === tipo);
+  const nota = (tipo, vacio, palabra) => {
+    const f = fila(tipo);
+    if (!f || !(f.n > 0)) return { nota: vacio, aviso: false };
+    if (f.nuevos > 0) return { nota: `${f.nuevos} ${f.nuevos === 1 ? palabra[0] : palabra[1]}`, aviso: true };
+    return { nota: `${f.n} en la bandeja`, aviso: false };
+  };
+  const accesos = [
+    { clave: "plaud", titulo: "Plaud", icono: "🎙️", href: "#/reporte/plaud", ...nota("plaud", "Sin grabaciones aún", ["nueva", "nuevas"]) },
+    { clave: "bonos", titulo: "Mis bonos", icono: "🔒", href: "#/reporte/bonos", ...nota("bonos", "Llega con el corte", ["nuevo", "nuevos"]) },
+  ];
+  for (const r of oficinas ?? []) {
+    const o = r?.oficina;
+    if (!o) continue;
+    const quitar = r.quitar_pendientes ?? 0;
+    const porRevisar = r.quincena?.estado === "enviada";
+    accesos.push({
+      clave: `oficina-${o.id}`, titulo: o.nombre || "Oficina", icono: "🏢", href: rutaOficina(o.id),
+      nota: porRevisar ? "Quincena por revisar" : quitar ? (quitar === 1 ? "1 cargo por quitar" : `${quitar} cargos por quitar`)
+        : o.ensayo ? "En ensayo" : "Al día",
+      aviso: porRevisar || quitar > 0,
+    });
+  }
+  return accesos;
 }
