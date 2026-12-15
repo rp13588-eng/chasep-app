@@ -79,7 +79,7 @@ describe("conectar Gmail", () => {
     expect((await pedirCon(REAL, "/correo/mensajes")).status).toBe(401);
     auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
     const e = await pedirCon(env, "/correo/estado");
-    expect(await e.json()).toEqual({ configurado: false, conectado: false, correo: null, conectado_en: null, agenda: false });
+    expect(await e.json()).toEqual({ configurado: false, conectado: false, correo: null, conectado_en: null, agenda: false, hojas: false });
     expect((await pedirCon(env, "/correo/conectar", { method: "POST" })).status).toBe(503);
   });
 
@@ -115,7 +115,10 @@ describe("conectar Gmail", () => {
     expect(otraVez.status).toBe(400);
     expect(await otraVez.text()).toContain("ya venció o ya se usó");
     const e = (await (await pedirCon(REAL, "/correo/estado")).json()) as { conectado: boolean; correo: string };
-    expect(e).toMatchObject({ conectado: true, correo: "alejandro@ejemplo.com" });
+    expect(e).toMatchObject({ conectado: true, correo: "alejandro@ejemplo.com", agenda: true, hojas: true });
+    // Una conexión de antes (sin el permiso de hojas): el estado lo dice para que la app ofrezca "Conectar de nuevo".
+    await env.DB.prepare("UPDATE correo_cuenta SET permisos = ?").bind("https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly").run();
+    expect(await (await pedirCon(REAL, "/correo/estado")).json()).toMatchObject({ agenda: true, hojas: false });
   });
 
   it("si no dio el permiso, o el código es malo, no se guarda nada", async () => {

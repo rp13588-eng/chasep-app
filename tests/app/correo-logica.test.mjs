@@ -127,3 +127,13 @@ test("textoEnviando: a quién sale mientras corre el Deshacer", () => {
   assert.equal(textoEnviando(["a@x.ejemplo", "b@x.ejemplo"], ["c@x.ejemplo"]), "Enviando a a@x.ejemplo, b@x.ejemplo y 1 en copia…");
   assert.equal(textoEnviando([]), "Enviando…");
 });
+
+test("permisos de Google: qué falta y qué hacer (agenda, hojas o los dos)", async () => {
+  const { textoPermisosGoogle } = await import("../../app/js/correo-logica.js");
+  assert.equal(textoPermisosGoogle({ agenda: true, hojas: true }), null);
+  assert.match(textoPermisosGoogle({ agenda: true, hojas: false }), /hojas.*CHASEP Oficina.*Google Sheets API.*Conectar de nuevo/s);
+  assert.match(textoPermisosGoogle({ agenda: false, hojas: true }), /agenda.*Google Calendar.*Conectar de nuevo/s);
+  const ambos = textoPermisosGoogle({ agenda: false, hojas: false });
+  assert.match(ambos, /agenda/);
+  assert.match(ambos, /hojas/);
+});

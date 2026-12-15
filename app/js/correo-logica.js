@@ -161,3 +161,14 @@ export function accionDeslizar(dx, noLeido) {
 
 /** Lo que dice el fondo mientras se desliza. */
 export const textoDeslizar = (noLeido) => (noLeido === false ? "No leído" : "Leído");
+
+/** Lo que le falta a la conexión de Google (`GET /correo/estado`) y cómo darlo; null si no falta nada. */
+export function textoPermisosGoogle({ agenda, hojas } = {}) {
+  const falta = [];
+  if (!agenda) falta.push({ que: "tu agenda (para el resumen de las 6:00)", api: "Google Calendar" });
+  if (!hojas) falta.push({ que: "tus hojas de cálculo (para el archivo de distribuidores de CHASEP Oficina)", api: "Google Sheets API" });
+  if (!falta.length) return null;
+  const que = falta.map((f) => f.que).join(" y ");
+  const apis = falta.map((f) => f.api).join(" y ");
+  return `Falta que la app vea ${que}. Primero activa ${apis} en Google Cloud; luego toca «Conectar de nuevo» y acepta todo.`;
+}
