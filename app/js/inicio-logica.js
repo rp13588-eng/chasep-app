@@ -110,6 +110,7 @@ export function pestanaDeRuta(nombre) {
   if (ENLISTA.has(nombre)) return "bandeja";
   if (nombre === "resumen" || nombre === "financiero" || nombre === "oficina") return "inicio";
   if (nombre === "estado") return "ajustes";
+  if (nombre === "plaud" || nombre === "bonos") return "inicio";
   return nombre;
 }
 
@@ -126,8 +127,8 @@ export function accesosInicio(resumenTipos, oficinas) {
     return { nota: `${f.n} en la bandeja`, aviso: false };
   };
   const accesos = [
-    { clave: "plaud", titulo: "Plaud", icono: "🎙️", href: "#/reporte/plaud", ...nota("plaud", "Sin grabaciones aún", ["nueva", "nuevas"]) },
-    { clave: "bonos", titulo: "Mis bonos", icono: "🔒", href: "#/reporte/bonos", ...nota("bonos", "Llega con el corte", ["nuevo", "nuevos"]) },
+    { clave: "plaud", titulo: "Plaud", icono: "🎙️", href: "#/plaud", ...nota("plaud", "Sin grabaciones aún", ["nueva", "nuevas"]) },
+    { clave: "bonos", titulo: "Mis bonos", icono: "🔒", href: "#/bonos", ...nota("bonos", "Llega con el corte", ["nuevo", "nuevos"]) },
   ];
   for (const r of oficinas ?? []) {
     const o = r?.oficina;

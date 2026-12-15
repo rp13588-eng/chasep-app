@@ -1216,10 +1216,28 @@ a.pendiente-textos b { color: var(--navy); }
 .inicio-accesos:empty { display: none; }
 .inicio-acceso { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; text-decoration: none; color: inherit;
   background: var(--panel, color-mix(in srgb, var(--plata) 10%, transparent)); border: 1px solid color-mix(in srgb, var(--plata) 22%, transparent); }
-.inicio-acceso.aviso { border-color: color-mix(in srgb, var(--azul) 60%, transparent); }
+.inicio-acceso.con-aviso { border-color: color-mix(in srgb, var(--azul) 60%, transparent); }
 .inicio-acceso-icono { font-size: 20px; flex: none; }
 .inicio-acceso-textos { display: flex; flex-direction: column; min-width: 0; }
 .inicio-acceso-textos b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inicio-acceso-textos small { font-size: 12px; color: var(--plata); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inicio-acceso.aviso .inicio-acceso-textos small { color: var(--azul); font-weight: 600; }
+.inicio-acceso.con-aviso .inicio-acceso-textos small { color: var(--azul); font-weight: 600; }
 @media (min-width: 700px) { .inicio-accesos { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* Plaud (#/plaud) y Mis bonos (#/bonos), 14-dic-2026. */
+.minutas-lista { padding: 6px 0; overflow: hidden; display: flex; flex-direction: column; }
+.minuta { display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--linea); }
+.minuta:first-child { border-top: 0; }
+.minuta-abrir { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: inherit; }
+.minuta-abrir b { font-size: 15px; line-height: 1.3; }
+.minuta-abrir small { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--plata); }
+.minuta.con-aviso .minuta-acciones { color: var(--azul); font-weight: 600; }
+.minuta-pdf { flex: none; height: 36px; padding: 0 12px; font-size: 13px; display: inline-flex; align-items: center; text-decoration: none; border: 1px solid var(--linea); }
+.minutas .inicio-tema h2.pendientes-seccion { padding: 10px 20px 2px; font-size: 13px; font-family: var(--fuente-texto); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--plata); margin: 0 0 4px; }
+.bonos-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.bonos-acciones .boton { height: 40px; display: inline-flex; align-items: center; text-decoration: none; font-size: 14px; }
+.bonos-acciones .boton-claro { background: var(--panel); border: 1px solid var(--linea); }
+.bonos-marco { display: block; width: 100%; height: calc(100dvh - 300px); min-height: 420px; border: 1px solid var(--linea); border-radius: 20px; background: #FFFFFF; }
+.bonos-pie { white-space: pre-wrap; font: inherit; font-size: 14px; background: var(--panel); border-radius: 20px; padding: 16px 20px; margin: 0; }
+.bonos-anteriores { margin-top: 16px; padding: 6px 0; display: flex; flex-direction: column; }
+.bonos-anteriores .minuta-abrir { padding: 10px 20px; border-top: 1px solid var(--linea); }

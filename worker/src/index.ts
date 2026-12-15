@@ -13,6 +13,7 @@ import { historico } from "./historico";
 import { inicioVentas } from "./inicio-ventas";
 import { financiero, revisarFinanciero } from "./financiero";
 import { lideres } from "./lideres";
+import { minutas } from "./minutas";
 import { encabezados } from "./encabezados";
 import { pendientes } from "./pendientes";
 import { pregunta } from "./pregunta";
@@ -58,6 +59,7 @@ app.route("/", inicioVentas);
 app.route("/", encabezados);
 app.route("/", financiero);
 app.route("/", lideres);
+app.route("/", minutas);
 app.route("/", oficina);
 app.route("/", recordatorios);
 
