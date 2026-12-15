@@ -114,6 +114,7 @@ CREATE TABLE oficina_pagos (
   forma TEXT NOT NULL CHECK (forma IN ('transferencia', 'efectivo', 'deposito')),
   referencia TEXT,
   nota TEXT,
+  ensayo INTEGER NOT NULL DEFAULT 0,
   creado TEXT NOT NULL
 );
 

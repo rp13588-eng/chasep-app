@@ -124,9 +124,10 @@ distribuidores.post("/oficina/pagos", exigirOficina, async (c) => {
   const nota = textoOpcional(b.nota);
   if (!m || !fechaValida(fecha) || !FORMAS.includes(b.forma as string) || referencia === undefined || nota === undefined) return c.json({ error: "datos" }, 400);
   if (!(await distribuidorExiste(c.env.DB, b.distribuidor_id))) return c.json({ error: "distribuidor" }, 400);
+  const { ensayo } = await leerAjustes(c.env.DB);
   const f = await c.env.DB
-    .prepare("INSERT INTO oficina_pagos (distribuidor_id, fecha, monto, forma, referencia, nota, creado) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id")
-    .bind(b.distribuidor_id, fecha, m, b.forma, referencia, nota, new Date().toISOString())
+    .prepare("INSERT INTO oficina_pagos (distribuidor_id, fecha, monto, forma, referencia, nota, ensayo, creado) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
+    .bind(b.distribuidor_id, fecha, m, b.forma, referencia, nota, ensayo, new Date().toISOString())
     .first<{ id: number }>();
   return c.json({ id: f!.id }, 201);
 });
