@@ -252,6 +252,17 @@ class TestMeta(PruebaWatcher):
         with self.assertRaises(MetaInvalido):
             leer_meta(self.escribir_meta(self.tmp / "largo.meta.json", meta_budget(titulo="📊" * 101), None))
 
+    def test_acciones(self):
+        def leer(nombre, **cambios):
+            return leer_meta(self.escribir_meta(self.tmp / ("%s.meta.json" % nombre), meta_budget(**cambios), None))
+        self.assertIsNone(leer("sin").acciones_json)
+        acc = [{"texto": "Lista VIP", "estado": "listo", "origen": "prevista"}]
+        self.assertEqual(json.loads(leer("con", acciones=acc).acciones_json), acc)
+        self.assertEqual(leer("vacia", acciones=[]).acciones_json, "[]")
+        for malas in ("texto", [1], [{}] * 31):
+            with self.assertRaises(MetaInvalido):
+                leer("mal", acciones=malas)
+
     def test_link_boton(self):
         def leer(nombre, **cambios):
             return leer_meta(self.escribir_meta(self.tmp / ("%s.meta.json" % nombre), meta_budget(**cambios), None))

@@ -4,7 +4,7 @@ import { exigirSesion } from "./auth";
 import { textoBusqueda } from "./busqueda";
 import { recalcularEstado } from "./estado";
 import { resumenAviso } from "./pie";
-import type { Cambiada, DetalleCard, Destino, ResumenCard } from "./tipos";
+import type { AccionPlaud, Cambiada, DetalleCard, Destino, ResumenCard } from "./tipos";
 import { aBase64Url, ahoraISO, deBase64Url, nfc, plegar } from "./util";
 import { esObjeto } from "./validar-ingest";
 import { renovarToken } from "./vanessa";
@@ -42,6 +42,7 @@ type FilaResumen = {
 };
 
 type FilaDetalle = FilaResumen & {
+  acciones: string | null;
   pie: string;
   pie_editado: number;
   texto_extra: string | null;
@@ -115,7 +116,7 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
     db
       .prepare(
         `SELECT c.id, c.tipo, c.titulo, c.fecha, c.creado, c.kpi, c.estado, c.en_bandeja, c.visto_en,
-                c.miniatura_token, c.pie, c.pie_editado, c.texto_extra, c.link, c.link_boton, c.confirmacion,
+                c.miniatura_token, c.pie, c.pie_editado, c.texto_extra, c.link, c.link_boton, c.confirmacion, c.acciones,
                 c.generado, c.actualizado, c.version_archivos, c.cambio_tras_reenvio,
                 c.confirmado_en, c.confirmacion_resultado, c.confirmacion_comentario,
                 (SELECT token FROM confirmaciones k WHERE k.card_id = c.id AND k.version_archivos = c.version_archivos)
@@ -154,6 +155,7 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
     texto_extra: f.texto_extra,
     link: dashboard.link,
     link_boton: dashboard.link ? f.link_boton : null,
+    acciones: f.acciones ? (JSON.parse(f.acciones) as AccionPlaud[]) : null,
     confirmacion: f.confirmacion === 1,
     generado: f.generado,
     actualizado: f.actualizado,

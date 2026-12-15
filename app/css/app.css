@@ -1187,3 +1187,26 @@ a.pendiente-textos b { color: var(--navy); }
 .oficina-sucursales { margin-bottom: 4px; }
 .oficina-sucursales-cab { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-bottom: 4px; }
 .oficina-sucursales-cab > .boton-chico { align-self: flex-start; }
+
+/* Acciones Plaud: "Lo que te pidieron" en el detalle (app/js/plaud.js). */
+.detalle-acciones[hidden] { display: none; }
+.acciones-plaud { display: flex; flex-direction: column; gap: 10px; }
+.accion { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--plata) 28%, transparent); }
+.accion.lista { border-color: color-mix(in srgb, var(--azul) 45%, transparent); }
+.accion-arriba { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.accion-texto { margin: 0; font-weight: 700; font-size: 15px; }
+.accion-detalle { margin: 0; font-size: 13px; color: var(--plata); }
+.accion-falta { margin: 0; font-size: 13px; color: var(--ambar); }
+.chip-accion { flex: none; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.chip-accion.lista { color: var(--azul); background: color-mix(in srgb, var(--azul) 14%, transparent); }
+.chip-accion.falta { color: var(--ambar); background: color-mix(in srgb, var(--ambar) 14%, transparent); }
+.accion-archivo { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.accion-archivo-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.accion-borrador { margin: 0; padding: 10px 12px; border-radius: 10px; font: inherit; font-size: 13px; white-space: pre-wrap;
+  background: color-mix(in srgb, var(--plata) 10%, transparent); }
+.accion-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.acciones-plaud-grupo { display: flex; flex-direction: column; gap: 16px; }
+.acciones-plaud.previstas { border: 1px solid color-mix(in srgb, var(--azul) 50%, transparent); }
+.accion-intro { margin: 0; font-size: 13px; color: var(--plata); }
+.accion.prevista { border-color: color-mix(in srgb, var(--azul) 35%, transparent); }
+.accion-lanzar { padding: 8px 22px; }

@@ -22,6 +22,26 @@ export type EntradaIngest = {
   estado_inicial?: "por_reenviar" | "reenviada"; // solo al crear
   en_bandeja?: boolean; // solo al crear; por defecto true
   reemplaza?: string[]; // ids de tarjetas automáticas que este envío sustituye
+  acciones?: AccionPlaud[] | null; // Acciones Plaud: lo que le pidieron a Alejandro en una grabación
+};
+
+/**
+ * Una acción de una grabación de Plaud (migración 0020): lo que le pidieron a Alejandro o quedó a su cargo.
+ * `estado` "listo": su entregable ya está preparado para revisar (`entregables`, nombres de archivos de la misma
+ * tarjeta, y/o `borrador`, texto listo para copiar). "falta": no se pudo preparar solo; `falta` dice qué hace falta.
+ */
+export type AccionPlaud = {
+  texto: string; // 1..200
+  pidio?: string | null; // quién lo pidió, ≤ 80
+  para?: string | null; // AAAA-MM-DD o un texto corto ("esta semana"), ≤ 40
+  estado: "listo" | "falta";
+  entregables?: string[]; // nombres de `archivos` de la misma tarjeta, ≤ 10
+  borrador?: string | null; // ≤ 4000
+  falta?: string | null; // ≤ 200
+  /** "pedido" (lo pidieron en la grabación; si no viene) o "prevista": nadie lo pidió, pero Claude ve que lo va a
+   * necesitar y lo deja listo para lanzar. */
+  origen?: "pedido" | "prevista";
+  por_que?: string | null; // por qué Claude lo previó, ≤ 200
 };
 // 201 { id, creada: true } · 200 { id, creada: false } · 409 { error, faltan: string[] }
 
@@ -65,6 +85,8 @@ export type DetalleCard = ResumenCard & {
   link: string | null;
   /** Texto del botón del link; null = "Abrir dashboard". */
   link_boton: string | null;
+  /** Acciones Plaud: lo que le pidieron en la grabación y su entregable; null en las demás tarjetas. */
+  acciones: AccionPlaud[] | null;
   confirmacion: boolean;
   generado: string;
   actualizado: string;

@@ -1,4 +1,4 @@
-import type { ArchivoIngest } from "./tipos";
+import type { AccionPlaud, ArchivoIngest } from "./tipos";
 import { nfc } from "./util";
 
 const MAX_ARCHIVOS = 60;
@@ -30,6 +30,7 @@ export type Entrada = {
   reenviada: boolean;
   en_bandeja: boolean;
   reemplaza: string[];
+  acciones: AccionPlaud[] | null;
 };
 
 const esTexto = (x: unknown): x is string => typeof x === "string";
@@ -45,6 +46,23 @@ function esArchivo(a: unknown): a is ArchivoIngest {
   const { nombre, sha256, mime, bytes } = a;
   return esTexto(nombre) && nombre.length > 0 && esSha(sha256) && esTexto(mime) && mime.length > 0 &&
     Number.isSafeInteger(bytes) && (bytes as number) >= 0;
+}
+
+const MAX_ACCIONES = 30;
+const textoHasta = (x: unknown, max: number) => esTexto(x) && x.trim().length > 0 && x.length <= max;
+const opcionalHasta = (x: unknown, max: number) => falta(x) || textoHasta(x, max);
+
+/** Una acción de Plaud bien formada; sus `entregables` tienen que ser archivos de la misma tarjeta. */
+function esAccion(x: unknown, archivos: Set<string>): boolean {
+  if (!esObjeto(x)) return false;
+  const { texto, pidio, para, estado, entregables, borrador } = x;
+  if (!textoHasta(texto, 200) || !opcionalHasta(pidio, 80) || !opcionalHasta(para, 40)) return false;
+  if (estado !== "listo" && estado !== "falta") return false;
+  if (!opcionalHasta(borrador, 4000) || !opcionalHasta(x.falta, 200) || !opcionalHasta(x.por_que, 200)) return false;
+  if (!falta(x.origen) && x.origen !== "pedido" && x.origen !== "prevista") return false;
+  if (falta(entregables)) return true;
+  return Array.isArray(entregables) && entregables.length <= 10 &&
+    entregables.every((n) => esTexto(n) && archivos.has(nfc(n)));
 }
 
 /** Revisa el cuerpo contra `EntradaIngest`. Devuelve el primer campo que no cuadra, o null. */
@@ -76,5 +94,10 @@ export function validar(e: Record<string, unknown>): Fallo | null {
   if (!falta(inicial) && inicial !== "por_reenviar" && inicial !== "reenviada") return mal("estado_inicial");
   const r = e.reemplaza;
   if (!falta(r) && !(Array.isArray(r) && r.every(esId))) return mal("reemplaza");
+  const acc = e.acciones;
+  const nombres = new Set(a.map((x) => nfc(x.nombre)));
+  if (!falta(acc) && !(Array.isArray(acc) && acc.length <= MAX_ACCIONES && acc.every((x) => esAccion(x, nombres)))) {
+    return mal("acciones");
+  }
   return null;
 }

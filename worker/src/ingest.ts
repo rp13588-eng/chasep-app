@@ -9,7 +9,7 @@ import { recalcularEstado } from "./estado";
 import { guardarDeWhatsapp } from "./pendientes-datos";
 import { renderizarPie } from "./pie";
 import { CIERRAN_PORTAL, TIPO_PORTAL, cerrarPortal } from "./portal";
-import type { EntradaIngest, Tipo } from "./tipos";
+import type { AccionPlaud, EntradaIngest, Tipo } from "./tipos";
 import { asegurarToken } from "./vanessa";
 import { ahoraISO, igualesSeguro, nfc, tokenAleatorio } from "./util";
 import { esObjeto, SHA_VALIDO, validar } from "./validar-ingest";
@@ -90,6 +90,16 @@ type Previa = {
   destinos: string[];
 };
 
+/** Una acción de Plaud en NFC y sin espacios de sobra; lo opcional que no viene queda en null. */
+function accionNormal(a: AccionPlaud): AccionPlaud {
+  const t = (x: string | null | undefined) => (x?.trim() ? nfc(x.trim()) : null);
+  return {
+    texto: nfc(a.texto.trim()), pidio: t(a.pidio), para: t(a.para), estado: a.estado,
+    entregables: (a.entregables ?? []).map(nfc), borrador: a.borrador?.trim() ? nfc(a.borrador) : null, falta: t(a.falta),
+    origen: a.origen ?? "pedido", por_que: t(a.por_que),
+  };
+}
+
 function normalizar(e: EntradaIngest): Entrada {
   return {
     id: e.id,
@@ -109,6 +119,7 @@ function normalizar(e: EntradaIngest): Entrada {
     confirmacion: e.confirmacion ?? false,
     variables: e.variables ?? {},
     importado: e.importado ?? false,
+    acciones: e.acciones ? e.acciones.map(accionNormal) : null,
     reenviada: e.estado_inicial === "reenviada",
     en_bandeja: e.en_bandeja ?? true,
     reemplaza: e.reemplaza ?? [],
@@ -275,6 +286,8 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
         .bind(e.id, JSON.stringify(destinos), marca, marca ? "importacion" : null),
     );
   }
+  // Acciones Plaud: vienen enteras en cada envío; sin el campo, las de antes se quedan.
+  if (e.acciones) lote.push(db.prepare("UPDATE cards SET acciones = ?2 WHERE id = ?1").bind(e.id, JSON.stringify(e.acciones)));
   lote.push(recalcularEstado(db, e.id));
   // Llegó un reporte que solo sale con la sesión del portal: la tarjeta "Entrar al portal" pendiente queda hecha.
   if (!e.importado && CIERRAN_PORTAL.includes(tipo.id)) lote.push(...cerrarPortal(db, ahora));

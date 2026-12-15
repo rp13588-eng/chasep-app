@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
-import { conToken, ingestar, pedir, subirArchivo } from "./ayudas";
+import { conToken, ingestar, pedir, sesionDePrueba, subirArchivo } from "./ayudas";
 import type { ArchivoIngest, EntradaIngest } from "../src/tipos";
 
 type FilaCard = {
@@ -261,6 +261,47 @@ describe("POST /ingest", () => {
     expect(await contar("card_destinos", "bonos-1")).toBe(0);
     await ingestar({ id: "bonos-1", tipo: "bonos", destinos: ["CHASEP interno"], titulo: "otra versión" });
     expect(await contar("card_destinos", "bonos-1")).toBe(0);
+  });
+
+  describe("Acciones Plaud", () => {
+    const accion = { texto: "Lista de ingreso por apellido", pidio: "Persona Uno", para: "2026-12-18", estado: "listo", entregables: ["Lista_ingreso.pdf"] };
+
+    it("guarda las acciones, sin destinos, y el detalle las trae", async () => {
+      const pdf = await archivo("Lista_ingreso.pdf", "lista");
+      const faltante = { texto: "Confirmar el salón", estado: "falta", falta: "No hay datos del salón en los reportes" };
+      const r = await ingestar({ id: "plaud-1", tipo: "plaud", archivos: [pdf], acciones: [accion, faltante] as never });
+      expect(r.status).toBe(201);
+      expect(await card("plaud-1")).toMatchObject({ tipo: "plaud", estado: "aviso" });
+      expect(await contar("card_destinos", "plaud-1")).toBe(0);
+      const token = await sesionDePrueba();
+      const d = await (await pedir("/cards/plaud-1", { headers: { Authorization: `Bearer ${token}` } })).json<{ acciones: unknown[] }>();
+      expect(d.acciones).toEqual([
+        { ...accion, borrador: null, falta: null, origen: "pedido", por_que: null },
+        { texto: "Confirmar el salón", pidio: null, para: null, estado: "falta", entregables: [], borrador: null, falta: "No hay datos del salón en los reportes", origen: "pedido", por_que: null },
+      ]);
+    });
+
+    it("una acción prevista guarda su origen y por qué", async () => {
+      const prevista = { texto: "Recordatorio a los VIP el jueves", estado: "listo", origen: "prevista", por_que: "El brindis es el viernes", borrador: "Te esperamos mañana" };
+      expect((await ingestar({ id: "plaud-3", tipo: "plaud", acciones: [prevista] as never })).status).toBe(201);
+      const guardada = JSON.parse((await card("plaud-3") as unknown as { acciones: string }).acciones)[0];
+      expect(guardada).toMatchObject({ origen: "prevista", por_que: "El brindis es el viernes" });
+    });
+
+    it("rechaza una acción mal formada o que apunta a un archivo que no viene", async () => {
+      for (const malas of [[{ ...accion, estado: "quizá" }], [{ ...accion, texto: "" }], [accion], [{ ...accion, entregables: [], origen: "otra" }]]) {
+        const r = await ingestar({ id: "plaud-mal", tipo: "plaud", acciones: malas as never });
+        expect(r.status).toBe(400);
+        expect(await r.json()).toMatchObject({ campo: "acciones" });
+      }
+    });
+
+    it("sin el campo, una actualización conserva las acciones de antes", async () => {
+      const pdf = await archivo("Lista_ingreso.pdf", "lista");
+      await ingestar({ id: "plaud-2", tipo: "plaud", archivos: [pdf], acciones: [accion] as never });
+      await ingestar({ id: "plaud-2", tipo: "plaud", archivos: [pdf], titulo: "otra" });
+      expect(JSON.parse((await card("plaud-2") as unknown as { acciones: string }).acciones)).toHaveLength(1);
+    });
   });
 
   it("tipo sin destinos ni solo lectura guarda el destino 'Elegir al reenviar'", async () => {
