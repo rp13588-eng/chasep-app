@@ -599,15 +599,27 @@ describe("eventos: se rearman cuando deja de llegar algo", () => {
     expect(pedido(1)).toContain("Hoy: no se cumple · Motivo anterior: Escribió Banco");
   });
 
-  it("evento sin nada en LO NUEVO se guarda como estado; un no también lo deja en 0", async () => {
-    await yaRevisado({ novedad: true });
-    contestar({ id: 1, cumple: true, motivo: "ALFA va abajo", evento: true });
-    expect(await revisarAvisosLibres(E, MEDIODIA)).toBe(1);
-    expect(await fila()).toMatchObject({ cumple: 1, evento: 0 });
-    await tarjeta("x", MEDIODIA + MIN10 - 1000);
-    contestar({ id: 1, cumple: false, motivo: "Nada", evento: true });
+  it("la revisión del día, sin nada nuevo, no repite un evento viejo", async () => {
+    await corrida(0, true, "Escribió Banco");
     await callada(1);
-    expect(await fila()).toMatchObject({ cumple: 0, evento: 0 });
+    contestar({ id: 1, cumple: true, motivo: "Banco te escribió", evento: true });
+    expect(await revisarAvisosLibres(E, cdmx("2026-12-16", "08:00"))).toBe(0);
+    expect(peticionesClaude()).toHaveLength(2);
+    expect(loNuevo(1)).toBe("(revisión del día)");
+    expect(pushes).toBe(1);
+    expect(await fila()).toMatchObject({ cumple: 0, callado: 0, evento: 0, motivo: "Escribió Banco", ultimo_aviso: iso(MEDIODIA) });
+    // La revisión sí cuenta como hecha, y un estado en la misma situación sí suena.
+    expect((await leerEstado())!.ultimo_dia).toBe("2026-12-16");
+    await yaRevisado({ novedad: true });
+    contestar({ id: 1, cumple: true, motivo: "ALFA va abajo", evento: false });
+    expect(await callada(2)).toBe(1);
+  });
+
+  it("un no con evento true se guarda con evento 0", async () => {
+    await tarjeta("x", MEDIODIA - 1000);
+    contestar({ id: 1, cumple: false, motivo: "Nada", evento: true });
+    await callada(0);
+    expect(await fila()).toMatchObject({ cumple: 0, evento: 0, motivo: "Nada" });
   });
 
   it("un cambio de Oficina también cuenta como algo que llegó", async () => {

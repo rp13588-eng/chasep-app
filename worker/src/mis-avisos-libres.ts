@@ -268,7 +268,8 @@ type Veredicto = { id: number; cumple: 0 | 1; evento: 0 | 1; motivo: string; tex
 
 /**
  * Los veredictos que cuentan: de un aviso de la lista, uno por aviso y sin cifras que no estén en los datos.
- * `hayNuevo`: si esta corrida traía algo en LO NUEVO; sin eso, nada puede ser un evento.
+ * `hayNuevo`: si esta corrida traía algo en LO NUEVO. Sin eso, un evento que "se cumple" es uno viejo que ya sonó y se
+ * rearmó (sigue en el contexto): se ignora, para que la revisión del día no lo repita.
  */
 function validos(respuestas: z.infer<typeof VeredictoAvisos>["avisos"], avisos: FilaAviso[], contexto: string, hayNuevo: boolean): Veredicto[] {
   const porId = new Map(avisos.map((a) => [a.id, a]));
@@ -276,6 +277,7 @@ function validos(respuestas: z.infer<typeof VeredictoAvisos>["avisos"], avisos: 
     const a = porId.get(r.id);
     if (!a) return [];
     porId.delete(r.id);
+    if (r.cumple && r.evento && !hayNuevo) return [];
     const motivo = recortar(r.motivo, MAX_MOTIVO);
     // Su propio texto respalda (el motivo puede citar el umbral que él pidió), y su motivo anterior también: a veces
     // solo ahí está la cifra de antes ("bajó de 72% a 65%").
@@ -284,7 +286,7 @@ function validos(respuestas: z.infer<typeof VeredictoAvisos>["avisos"], avisos: 
       console.error("avisos libres: cifra sin respaldo", a.id, faltan.join(", "));
       return [];
     }
-    return [{ id: a.id, cumple: r.cumple ? 1 : 0, evento: r.cumple && r.evento && hayNuevo ? 1 : 0, motivo: motivo || recortar(a.entendido ?? "", MAX_MOTIVO), texto: a.texto, entendido: a.entendido, callado: a.callado }];
+    return [{ id: a.id, cumple: r.cumple ? 1 : 0, evento: r.cumple && r.evento ? 1 : 0, motivo: motivo || recortar(a.entendido ?? "", MAX_MOTIVO), texto: a.texto, entendido: a.entendido, callado: a.callado }];
   });
 }
 
