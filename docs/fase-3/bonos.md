@@ -9,7 +9,7 @@ Ese nunca quiero que se comparta con los equipos en ningún reporte". FDT = fond
 
 - **Tareas:** "CHASEP interno" (`trig_015894voRXKt5YPDJqeK9o2T`, corte semanal) y "Reporte HyCite" (parte A,
   cierre de mes `chasep_interno-cierre-<AAAA-MM>`, ver [`hycite.md`](hycite.md)).
-- **En la app:** tipo `bonos` ("Mis bonos y fondo NL", migración 0018). De solo lectura: sin destinos aunque el
+- **En la app:** tipo `bonos` ("Mis bonos y fondo NL", migración 0019). De solo lectura: sin destinos aunque el
   meta traiga alguno, sin Reenviar, sin "Guardar en Fotos" y fuera de Pregúntale (`worker/src/privado.ts`).
 - **Se pega en Workflow** después del bloque de [`chasep-interno.md`](chasep-interno.md) y, para el cierre,
   después del de [`hycite.md`](hycite.md).
