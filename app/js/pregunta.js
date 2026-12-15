@@ -8,7 +8,7 @@ import { API } from "./config.js";
 import { vistaComparativo } from "./comparativo.js";
 import { preguntaLista, textoErrorPregunta, EJEMPLOS, MAX_PREGUNTA, LIMITE_PREGUNTA_MS } from "./pregunta-logica.js";
 import { h, cifras, aviso } from "./ui.js";
-import { textoRegla } from "./mis-avisos-logica.js";
+import { textoAviso, mensajeLimite } from "./mis-avisos-logica.js";
 
 export function cajaPregunta() {
   let turno = 0;
@@ -43,18 +43,18 @@ export function cajaPregunta() {
     return [h("p", { class: `pregunta-respuesta${d.sin_datos ? " sin-datos" : ""}` }, cifras(d.respuesta)), d.comparativo ? vistaComparativo(d.comparativo) : null, d.aviso ? avisoArmado(d.aviso) : null, entregas(d.entregas ?? []), fuentes];
   }
 
-  /** Mis avisos: Claude solo lo arma; se crea al tocar el botón (POST /mis-avisos). */
+  /** Mis avisos: Claude solo lo arma (regla o libre); se crea tal cual al tocar el botón (POST /mis-avisos). */
   function avisoArmado(a) {
     const boton = h("button", { type: "button", class: "boton" }, "Crear este aviso");
-    const caja = h("div", { class: "pregunta-aviso" }, h("p", {}, "🔔 ", h("b", {}, textoRegla(a))), boton);
+    const caja = h("div", { class: "pregunta-aviso" }, h("p", {}, "🔔 ", h("b", {}, textoAviso(a))), boton);
     boton.addEventListener("click", async () => {
       boton.disabled = true;
       try {
         await pedir("/mis-avisos", { metodo: "POST", cuerpo: a });
-        caja.replaceChildren(h("p", {}, "🔔 Aviso creado: ", h("b", {}, textoRegla(a)), " · ", h("a", { href: "#/mis-avisos" }, "Ver mis avisos")));
+        caja.replaceChildren(h("p", {}, "🔔 Aviso creado: ", h("b", {}, textoAviso(a)), " · ", h("a", { href: "#/mis-avisos" }, "Ver mis avisos")));
       } catch (err) {
         boton.disabled = false;
-        aviso(err?.cuerpo?.error === "limite" ? "Llegaste a 30 avisos: quita uno primero." : err instanceof SinConexion ? "Sin conexión: no se creó." : "No se pudo crear el aviso.");
+        aviso(err?.cuerpo?.error === "limite" ? mensajeLimite : err instanceof SinConexion ? "Sin conexión: no se creó." : "No se pudo crear el aviso.");
       }
     });
     return caja;

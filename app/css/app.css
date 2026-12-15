@@ -1247,16 +1247,40 @@ a.pendiente-textos b { color: var(--navy); }
 .pendientes-ayuda.alerta { color: var(--rojo); font-weight: 600; }
 
 /* Mis avisos (15-dic-2026): #/mis-avisos y el aviso armado de Pregúntale. */
-.mis-avisos-lista { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; }
+.mis-avisos-contenido { display: flex; flex-direction: column; gap: 12px; }
+.mis-avisos-caja { display: flex; flex-direction: column; gap: 12px; scroll-margin-top: calc(env(safe-area-inset-top) + 12px); }
+.mis-avisos-pedir { display: flex; flex-direction: column; gap: 10px; }
+.mis-avisos-pregunta { font-family: var(--fuente-titulo); font-weight: 600; font-size: 18px; color: var(--navy); }
+.mis-avisos-campo { width: 100%; resize: none; padding: 10px 14px; border: 1px solid var(--linea); border-radius: 14px;
+  background: var(--campo); color: var(--texto); font: inherit; font-size: 16px; line-height: 1.35; }
+.mis-avisos-campo::placeholder { color: var(--plata); }
+.mis-avisos-campo:focus { outline: 2px solid var(--azul); outline-offset: 1px; }
+.mis-avisos-campo:disabled { background: var(--fondo); color: var(--plata); }
+.mis-avisos-cambiando { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--azul-etiqueta); }
+.mis-avisos-cambiando[hidden], .mis-avisos-propuesta:empty { display: none; }
+.mis-avisos-cambiando p { margin: 0; min-width: 0; font-size: 13px; line-height: 1.4; color: var(--azul-etiqueta-texto); overflow-wrap: anywhere; }
+.mis-avisos-cambiando .boton-chico { height: 44px; background: var(--panel); }
+.mis-avisos-propuesta { display: flex; flex-direction: column; gap: 12px; }
+.mis-avisos-entendido { margin: 0; font-size: 15px; line-height: 1.45; color: var(--texto); overflow-wrap: anywhere; }
+.mis-avisos-entendido b { color: var(--navy); }
+.mis-avisos-exacto { border-top: 1px solid var(--linea); margin-bottom: -8px; }
+.mis-avisos-exacto summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; list-style: none; font-size: 14px; font-weight: 600; color: var(--plata); cursor: pointer; }
+.mis-avisos-exacto summary::-webkit-details-marker { display: none; }
+.mis-avisos-exacto summary::after { content: "›"; font-size: 18px; }
+.mis-avisos-exacto[open] summary::after { transform: rotate(90deg); }
+.mis-avisos-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .mis-avisos-fila { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--plata-claro); }
-.mis-avisos-fila:last-child { border-bottom: 0; }
+.mis-avisos-fila:first-child { padding-top: 0; }
+.mis-avisos-fila:last-child { padding-bottom: 0; border-bottom: 0; }
 .mis-avisos-fila.pausado .mis-avisos-textos { opacity: 0.55; }
 .mis-avisos-textos { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mis-avisos-textos b { color: var(--navy); overflow-wrap: anywhere; }
-.mis-avisos-textos small { color: var(--plata); font-variant-numeric: tabular-nums; }
-.mis-avisos-botones { grid-column: 1 / -1; display: flex; gap: 8px; }
-.mis-avisos-form { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; }
-.mis-avisos-regla { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mis-avisos-textos small { color: var(--plata); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mis-avisos-botones { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.mis-avisos-botones .boton-chico { height: 44px; }
+.mis-avisos-fila .interruptor::before { content: ""; position: absolute; inset: -7px 0; } /* 30 px de alto: se toca en 44 */
+.mis-avisos-form { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 8px; }
+.mis-avisos-regla { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .mis-avisos-form select, .mis-avisos-form input { width: 100%; }
 .pregunta-aviso { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--plata-claro); border-radius: 12px; }
-.pregunta-aviso p { margin: 0; }
+.pregunta-aviso p { margin: 0; min-width: 0; overflow-wrap: anywhere; }

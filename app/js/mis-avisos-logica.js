@@ -7,6 +7,10 @@ export const CONCEPTOS = [
   { id: "financiamiento", nombre: "Financiamiento", corto: "financiamiento" },
 ];
 export const MAX_CIFRA = 1000;
+/** Lo que acepta POST /mis-avisos/entender. */
+export const MIN_TEXTO = 3;
+export const MAX_TEXTO = 200;
+export const mensajeLimite = "Llegaste a 50 avisos: quita uno primero.";
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
 export const pct = (n) => `${Math.round(n * 10) / 10} %`;
@@ -16,6 +20,43 @@ const corto = (id) => CONCEPTOS.find((c) => c.id === id)?.corto ?? id;
 /** "ALFA · budget abajo de 70 %" */
 export function textoRegla(a) {
   return `${a.equipo} · ${corto(a.concepto)} ${a.condicion === "arriba" ? "arriba" : "abajo"} de ${pct(a.cifra)}`;
+}
+
+/** Cómo se lee un aviso: la regla con su cifra, o lo que Claude entendió de uno libre. */
+export const textoAviso = (a) => (a.clase === "libre" ? a.entendido : textoRegla(a));
+
+/** Un libre hoy: "Sin novedad" o "Se cumple: <motivo>". */
+export function estadoLibre(a) {
+  if (!a.cumple) return "Sin novedad";
+  return a.motivo ? `Se cumple: ${a.motivo}` : "Se cumple";
+}
+
+/** "Último aviso 14 dic", más lo que decía ese push si el estado de hoy ya no lo dice; null si nunca ha avisado. */
+export function ultimoLibre(a) {
+  if (!a.ultimo_aviso) return null;
+  const yaSeLee = a.cumple && a.motivo === a.motivo_aviso;
+  return `Último aviso ${diaCorto(a.ultimo_aviso)}${a.motivo_aviso && !yaSeLee ? `: ${a.motivo_aviso}` : ""}`;
+}
+
+/** Lo escrito en "¿De qué te aviso?", listo para mandar (espacios juntados), o null si es muy corto o muy largo. */
+export function textoListo(texto) {
+  const t = String(texto ?? "").replace(/\s+/g, " ").trim();
+  return t.length >= MIN_TEXTO && t.length <= MAX_TEXTO ? t : null;
+}
+
+/** Por qué no se están vigilando los libres (`vigilancia` de GET /mis-avisos), o null si todo va bien. */
+export function notaVigilancia(v) {
+  if (v?.claude === false) return "Los avisos libres necesitan a Claude";
+  return v?.pausado ? "Pausados hasta mañana: se llegó al tope del día" : null;
+}
+
+export const textoErrorEntender = (err) => (err?.estado === 503 ? "Claude no está disponible" : "No se pudo entender; intenta otra vez");
+
+/** `sinConexion`: la red falló o se agotó la espera. */
+export function textoErrorGuardar(err, sinConexion) {
+  if (sinConexion) return "Sin conexión: no se guardó.";
+  if (err?.cuerpo?.error === "limite") return mensajeLimite;
+  return err?.cuerpo?.error === "equipo" ? "No encuentro ese equipo en los datos." : "No se pudo guardar.";
 }
 
 /** Fecha corta en CDMX: "10 dic". */

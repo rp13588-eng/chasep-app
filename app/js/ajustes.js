@@ -526,11 +526,11 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       errorCampo("silencio"));
   }
 
-  /** Mis avisos (15-dic-2026): las reglas de "avísame si…" viven en #/mis-avisos. */
+  /** Mis avisos (15-dic-2026): lo de "avísame si…" vive en #/mis-avisos. */
   function filaMisAvisos() {
     return h("section", { class: "panel", "aria-label": "Mis avisos" },
       h("a", { class: "inicio-fila", href: "#/mis-avisos" },
-        h("span", { class: "inicio-fila-textos" }, h("b", {}, "Mis avisos"), h("small", {}, "Te aviso cuando un equipo pase la cifra que pongas")),
+        h("span", { class: "inicio-fila-textos" }, h("b", {}, "Mis avisos"), h("small", {}, "Te aviso de lo que me pidas")),
         h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›")));
   }
 
