@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // CHASEP Oficina · carga el histórico de los dos Sheets (nómina y gastos) al Worker, una vez, antes del 1-ene-2027.
 //
-//   node tools/oficina/cargar-sheets.mjs [<historico.json>] [--seco] [--url https://…]
+//   node tools/oficina/cargar-sheets.mjs [<historico.json>] [--seco] [--url https://…] [--sucursal <id>]
+//
+// --sucursal: a qué sucursal va (su id de Ajustes › Oficina; sin él, la 1, Boulevares). Un JSON con "sucursal_nombre"
+// (el de Zentrika) no se manda sin --sucursal, para no cargarlo en Boulevares por error.
 //
 // <historico.json> (por omisión ~/chasep-app/estado/oficina-historico.json) vive FUERA del repo: trae nombres y sueldos reales.
 // Lo arma una sesión a mano, leyendo los Sheets con el conector de Google Sheets. Montos en centavos. Forma:
@@ -23,10 +26,17 @@ const args = process.argv.slice(2);
 const seco = args.includes("--seco");
 const iUrl = args.indexOf("--url");
 const url = iUrl >= 0 ? args[iUrl + 1] : "https://chasep-reportes.chasep13588.workers.dev";
-const ruta = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--url") ?? join(homedir(), "chasep-app", "estado", "oficina-historico.json");
+const iSuc = args.indexOf("--sucursal");
+const sucursal = iSuc >= 0 ? Number(args[iSuc + 1]) : null;
+if (iSuc >= 0 && !(Number.isInteger(sucursal) && sucursal > 0)) { console.error("--sucursal pide el id de la sucursal (un número)."); process.exit(1); }
+const ruta = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--url" && args[i - 1] !== "--sucursal") ?? join(homedir(), "chasep-app", "estado", "oficina-historico.json");
 
 const historico = JSON.parse(readFileSync(ruta, "utf8"));
-console.log(`Histórico: ${resumenHistorico(historico)}`);
+console.log(`Histórico: ${resumenHistorico(historico)}${historico.sucursal_nombre ? ` · ${historico.sucursal_nombre}` : ""}${sucursal ? ` → sucursal ${sucursal}` : ""}`);
+if (historico.sucursal_nombre && !sucursal) {
+  console.error(`Este histórico es de ${historico.sucursal_nombre}: dime a qué sucursal va con --sucursal <id>. No mandé nada.`);
+  process.exit(1);
+}
 
 const avisos = revisarHistorico(historico);
 if (avisos.length) {
@@ -40,7 +50,8 @@ if (seco) {
   process.exit(0);
 }
 
-const { nombres_por_hoja: _hojas, ...cuerpo } = historico;
+const { nombres_por_hoja: _hojas, sucursal_nombre: _nombre, ...resto } = historico;
+const cuerpo = sucursal ? { ...resto, sucursal } : resto;
 const token = execFileSync("security", ["find-generic-password", "-s", "chasep-reportes", "-a", "ingest", "-w"], { encoding: "utf8" }).trim();
 const r = await fetch(`${url}/ingest/oficina/cargar`, {
   method: "POST",
