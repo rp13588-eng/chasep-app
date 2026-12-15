@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { forzarRespuestaClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
 import { app } from "../src/index";
+import { validarPropuesta } from "../src/mis-avisos-entender";
 import { sesionDePrueba } from "./ayudas";
 
 const E = { ...env, CLAUDE_SIMULADO: "1" } as Cloudflare.Env;
@@ -43,6 +44,22 @@ describe("POST /mis-avisos/entender", () => {
     const p = peticionesClaude()[0] as any;
     expect(p.system.startsWith("Entiendes avisos")).toBe(true);
     expect(p.messages[0].content).toContain("<aviso>\navísame si ALFA baja de lugar\n</aviso>");
+  });
+  it("el sistema no lista los reportes privados y dice que Mis bonos no se vigila", async () => {
+    await entender("avísame si ALFA baja de lugar");
+    const sistema = (peticionesClaude()[0] as any).system as string;
+    const lista = /los reportes \(([^)]*)\)/.exec(sistema)![1];
+    expect(lista).not.toContain("Mis bonos");
+    expect(sistema).toContain("Mis bonos");
+    expect(sistema).toMatch(/Mis bonos[^.]*no se puede vigilar[^.]*"no"/);
+  });
+  it("regla con equipo vacío: razón clara", async () => {
+    const base = { clase: "regla", concepto: "budget", por: "subterritorio", equipo: "  ", condicion: "abajo", cifra: 70, texto: "", entendido: "", razon: "" } as const;
+    expect(await validarPropuesta(E, base, "x")).toEqual({ clase: "no", razon: "No entendí de qué equipo hablas." });
+  });
+  it("validarPropuesta no acepta cifra 5000 en una regla", async () => {
+    const base = { clase: "regla", concepto: "budget", por: "subterritorio", equipo: "ALFA", condicion: "abajo", cifra: 5000, texto: "", entendido: "", razon: "" } as const;
+    expect(await validarPropuesta(E, base, "x")).toEqual({ clase: "no", razon: "No entendí la cifra." });
   });
   it("400 con texto de 2", async () => {
     expect((await entender("ab")).status).toBe(400);

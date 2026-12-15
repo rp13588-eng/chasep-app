@@ -8,6 +8,7 @@ import { exigirSesion } from "./auth";
 import { leerConfig } from "./config";
 import { indiceHistorico } from "./historico";
 import { claudeListo, cliente, MODELO } from "./importantes";
+import { esPrivado } from "./privado";
 import { canonico, DEFINICION_CIFRAS } from "./mis-avisos-datos";
 
 const MAX_TEXTO = 200;
@@ -38,6 +39,7 @@ export async function validarPropuesta(env: Cloudflare.Env, p: z.infer<typeof Pr
   if (p.clase === "regla") {
     const por = p.concepto === "budget" || p.concepto === "ritmo" ? "subterritorio" : p.por;
     if (!Number.isFinite(p.cifra) || Math.abs(p.cifra) > 1000) return { clase: "no", razon: "No entendí la cifra." };
+    if (!p.equipo.trim()) return { clase: "no", razon: "No entendí de qué equipo hablas." };
     const equipo = await canonico(env, p.concepto, por, p.equipo);
     if (!equipo) return { clase: "no", razon: limpio(`No encontré a ${p.equipo.trim().toUpperCase()}.`, MAX_ENTENDIDO) };
     return { clase: "regla", concepto: p.concepto, por, equipo, condicion: p.condicion, cifra: p.cifra };
@@ -52,13 +54,13 @@ export async function validarPropuesta(env: Cloudflare.Env, p: z.infer<typeof Pr
 
 async function sistema(env: Cloudflare.Env): Promise<string> {
   const { tipos } = await leerConfig(env.DB);
-  const reportes = tipos.map((t) => t.nombre).join(", ");
+  const reportes = tipos.filter((t) => !esPrivado(t.id)).map((t) => t.nombre).join(", ");
   return `Entiendes avisos que Alejandro, director de un territorio de distribución de Royal Prestige (empresa Hycite) en México, quiere recibir en el iPhone desde su app de reportes. Decides si su petición es una regla exacta, un aviso libre o no se puede.
 
 Clases:
 - "regla": solo cuando pide vigilar una de estas cifras de un equipo (red, subterritorio o compañía) contra un número: ${DEFINICION_CIFRAS}. Llena concepto, por (en budget y ritmo siempre subterritorio), equipo (el nombre tal como sale en HISTÓRICO), condicion (abajo o arriba) y cifra (el número del %, sin el signo).
 - "libre": cualquier otra cosa que se pueda saber con lo que hay en la app: los reportes (${reportes}), los correos importantes, el estado de los reportes, la agenda, los pendientes u Oficina. Un aviso libre lo revisa Claude cada vez que llega algo nuevo y una vez al día. En "texto" pon la petición en una línea (máximo 200 caracteres) y en "entendido" una sola línea, dirigida a él, de máximo 160 caracteres, que diga qué vas a vigilar (por ejemplo "Te aviso si ALFA baja de lugar en el ranking").
-- "no": si lo que pide no se puede saber con esos datos (el clima, noticias, cosas fuera de la app). En "razon" di en una línea corta por qué.
+- "no": si lo que pide no se puede saber con esos datos (el clima, noticias, cosas fuera de la app). Mis bonos y el fondo NL son privados: no se puede vigilar, es clase "no". En "razon" di en una línea corta por qué.
 En los campos que no corresponden a la clase elegida pon valores neutros: concepto "budget", por "subterritorio", condicion "abajo", cifra 0 y los textos vacíos.
 
 ${await indiceHistorico(env)}
