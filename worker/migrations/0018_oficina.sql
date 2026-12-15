@@ -100,6 +100,7 @@ CREATE TABLE oficina_cargos (
   motivo TEXT,
   mes_origen TEXT NOT NULL DEFAULT '',
   estado TEXT NOT NULL DEFAULT 'activo' CHECK (estado IN ('activo', 'quitar_pendiente', 'quitado')),
+  motivo_quitar TEXT,
   ensayo INTEGER NOT NULL DEFAULT 0,
   creado TEXT NOT NULL
 );

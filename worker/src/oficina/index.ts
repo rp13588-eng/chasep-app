@@ -3,14 +3,16 @@ import { Hono } from "hono";
 import { acceso, accesoAdmin } from "./acceso";
 import { quincena } from "./quincena";
 import { catalogo } from "./catalogo";
+import { distribuidores, distribuidoresAdmin } from "./distribuidores";
 
 export const oficina = new Hono<{ Bindings: Cloudflare.Env }>();
-
 
 oficina.route("/", acceso);
 oficina.route("/", accesoAdmin);
 oficina.route("/", quincena);
 oficina.route("/", catalogo);
+oficina.route("/", distribuidores);
+oficina.route("/", distribuidoresAdmin);
 
 /** El origen al que CORS deja llamar: la app de oficina solo a /oficina/* (menos /oficina/admin/*); lo demás, la app de Alejandro. */
 export function origenPermitido(ruta: string, env: Cloudflare.Env): string {
