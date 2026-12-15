@@ -1,4 +1,5 @@
 // Inicio (13-dic-2026, diseño tipo Apple): lógica sin DOM, probada en tests/app/inicio-logica.test.mjs.
+import { notaAcceso } from "./mis-avisos-logica.js";
 import { ZONA } from "./config.js";
 import { nombreTipo, grupoDeTipo, partirKpi } from "./logica.js";
 import { rutaOficina } from "./oficina-logica.js";
@@ -113,6 +114,7 @@ export function pestanaDeRuta(nombre) {
   if (nombre === "estado") return "ajustes";
   if (nombre === "plaud" || nombre === "bonos") return "inicio";
   if (nombre === "recordatorios") return "pendientes";
+  if (nombre === "mis-avisos") return "ajustes";
   return nombre;
 }
 
@@ -120,7 +122,7 @@ export function pestanaDeRuta(nombre) {
  * Accesos rápidos del Inicio (14-dic-2026): Acciones Plaud, Mis bonos y una por sucursal de CHASEP Oficina, siempre a
  * la vista aunque no haya tarjetas. `resumenTipos` es `GET /bandeja/resumen`; `oficinas`, un resumen por sucursal.
  */
-export function accesosInicio(resumenTipos, oficinas, pendientes = null) {
+export function accesosInicio(resumenTipos, oficinas, pendientes = null, misAvisos = null) {
   const fila = (tipo) => (resumenTipos ?? []).find((f) => f?.tipo === tipo);
   const nota = (tipo, vacio, palabra) => {
     const f = fila(tipo);
@@ -146,5 +148,7 @@ export function accesosInicio(resumenTipos, oficinas, pendientes = null) {
   }
   // Recordatorios de iCloud (14-dic-2026): `pendientes` es cuentasFila de GET /pendientes (null mientras no llega).
   accesos.push({ clave: "recordatorios", titulo: "Recordatorios", icono: "⏰", href: "#/recordatorios", ...notaRecordatorios(pendientes) });
+  // Mis avisos (15-dic-2026): `misAvisos` es la lista de GET /mis-avisos (null si no llegó: no se pinta).
+  if (Array.isArray(misAvisos)) accesos.push({ clave: "mis-avisos", titulo: "Mis avisos", icono: "🔔", href: "#/mis-avisos", ...notaAcceso(misAvisos) });
   return accesos;
 }

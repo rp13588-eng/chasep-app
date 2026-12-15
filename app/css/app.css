@@ -1245,3 +1245,18 @@ a.pendiente-textos b { color: var(--navy); }
 .inicio-tema h2.pendientes-seccion { padding: 10px 20px 2px; font-size: 13px; font-family: var(--fuente-texto); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--plata); margin: 0 0 4px; }
 .pendientes-seccion a { color: inherit; text-decoration: none; }
 .pendientes-ayuda.alerta { color: var(--rojo); font-weight: 600; }
+
+/* Mis avisos (15-dic-2026): #/mis-avisos y el aviso armado de Pregúntale. */
+.mis-avisos-lista { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; }
+.mis-avisos-fila { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--plata-claro); }
+.mis-avisos-fila:last-child { border-bottom: 0; }
+.mis-avisos-fila.pausado .mis-avisos-textos { opacity: 0.55; }
+.mis-avisos-textos { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mis-avisos-textos b { color: var(--navy); overflow-wrap: anywhere; }
+.mis-avisos-textos small { color: var(--plata); font-variant-numeric: tabular-nums; }
+.mis-avisos-botones { grid-column: 1 / -1; display: flex; gap: 8px; }
+.mis-avisos-form { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; }
+.mis-avisos-regla { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mis-avisos-form select, .mis-avisos-form input { width: 100%; }
+.pregunta-aviso { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--plata-claro); border-radius: 12px; }
+.pregunta-aviso p { margin: 0; }

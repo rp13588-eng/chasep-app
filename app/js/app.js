@@ -22,6 +22,7 @@ import { vistaLideres } from "./lideres.js";
 import { vistaPlaud, vistaBonos } from "./minutas.js";
 import { vistaRecordatorios } from "./recordatorios.js";
 import { vistaOficina } from "./oficina.js";
+import { vistaMisAvisos } from "./mis-avisos.js";
 import { pestanaDeRuta } from "./inicio-logica.js";
 import { reintentarMarcas, vigilarMarcasPendientes } from "./reenviar.js";
 
@@ -53,6 +54,7 @@ const TITULOS = {
   lideres: "Líderes",
   plaud: "Plaud",
   bonos: "Mis bonos",
+  "mis-avisos": "Mis avisos",
   oficina: "CHASEP Oficina",
   bloqueo: "Desbloquear",
   alta: "Alta de este equipo",
@@ -107,6 +109,7 @@ function crearVista(ruta) {
   if (ruta.nombre === "lideres") return vistaLideres({ soloLectura });
   if (ruta.nombre === "plaud") return vistaPlaud();
   if (ruta.nombre === "bonos") return vistaBonos();
+  if (ruta.nombre === "mis-avisos") return vistaMisAvisos({ soloLectura });
   if (ruta.nombre === "oficina") return vistaOficina({ soloLectura, sucursal: ruta.id });
   return vistaAjustes({ soloLectura });
 }

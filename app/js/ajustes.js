@@ -526,6 +526,14 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       errorCampo("silencio"));
   }
 
+  /** Mis avisos (15-dic-2026): las reglas de "avísame si…" viven en #/mis-avisos. */
+  function filaMisAvisos() {
+    return h("section", { class: "panel", "aria-label": "Mis avisos" },
+      h("a", { class: "inicio-fila", href: "#/mis-avisos" },
+        h("span", { class: "inicio-fila-textos" }, h("b", {}, "Mis avisos"), h("small", {}, "Te aviso cuando un equipo pase la cifra que pongas")),
+        h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›")));
+  }
+
   /** Estado ya no tiene pestaña: se abre desde aquí (la pestaña Ajustes queda marcada en `#/estado`). */
   function filaEstado() {
     return h("section", { class: "panel", "aria-label": "Estado de los reportes" },
@@ -571,6 +579,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       // El texto cambia con cada Reintentar (también en solo lectura): así se nota que volvió a intentar.
       return contenido.replaceChildren(
         filaEstado(),
+        filaMisAvisos(),
         panelPortal(),
         mensajePanel(textoErrorCarga("los ajustes", error instanceof SinConexion, reintentos), { alReintentar: reintentar }),
         panelApariencia(),
@@ -580,6 +589,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
     contenido.replaceChildren(...[
       soloLectura ? h("p", { class: "nota" }, "Sin conexión · solo lectura. Los ajustes se ven, pero no se pueden cambiar.") : null,
       filaEstado(),
+      filaMisAvisos(),
       panelPortal(),
       h("h2", { class: "seccion-titulo seccion-fuera" }, "Tipos de envío"),
       borrador.tipos.map(panelTipo),

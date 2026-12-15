@@ -1,5 +1,5 @@
 // Rutas por hash: #/inicio (por defecto, 13-dic-2026), #/resumen (el de las 6:00), #/pendientes, #/recordatorios (los de iCloud), #/bandeja, #/tarjeta/<id>, #/reporte/<grupo>, #/correo, #/correo/<id del correo>, #/historial, #/estado, #/ajustes, #/financiero (Parámetros financieros), #/lideres, #/plaud y #/bonos (accesos rápidos del Inicio), #/oficina y #/oficina/<sucursal> (CHASEP Oficina), #/bloqueo y #/alta.
-const SIMPLES = new Set(["inicio", "resumen", "pendientes", "recordatorios", "bandeja", "correo", "historial", "estado", "ajustes", "financiero", "lideres", "plaud", "bonos", "oficina", "bloqueo", "alta"]);
+const SIMPLES = new Set(["inicio", "resumen", "pendientes", "recordatorios", "bandeja", "correo", "historial", "estado", "ajustes", "financiero", "lideres", "plaud", "bonos", "mis-avisos", "oficina", "bloqueo", "alta"]);
 
 /** "#/tarjeta/abc" -> { nombre: "tarjeta", id: "abc" }. Lo desconocido cae en el inicio. */
 export function analizar(hash) {

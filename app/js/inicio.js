@@ -44,6 +44,7 @@ export function vistaInicio() {
   let cardsEquipo = null; // las últimas de TMR y Bootcamp, para sus secciones
   let actualizado = null; // hora de la última carga buena
   let pendientes = null; // { abiertos, hoy } de GET /pendientes
+  let misAvisos = null; // lista de GET /mis-avisos (null si no llegó: sin acceso 🔔)
   let oficina = null; // CHASEP Oficina: un resumen por sucursal (cargarOficinas)
   let pendientesEn = 0;
   let error = null;
@@ -95,7 +96,7 @@ export function vistaInicio() {
   async function cargar() {
     const t = ++turno;
     try {
-      const [res, config, kpis, co, pend, ven, eq, ofi] = await Promise.all([
+      const [res, config, kpis, co, pend, ven, eq, ofi, mav] = await Promise.all([
         pedir("/bandeja/resumen"),
         tipos ? null : pedir("/config").catch(() => null),
         pedir(`/cards?vista=historial&tipo=${TIPOS_KPI.join(",")}&limite=30`).catch(() => null),
@@ -104,12 +105,14 @@ export function vistaInicio() {
         pedir("/inicio/ventas").catch(() => null),
         pedir(`/cards?vista=historial&tipo=${[...TIPOS_TMR, ...TIPOS_BOOTCAMP].join(",")}&limite=30`).catch(() => null),
         cargarOficinas().catch(() => null),
+        pedir("/mis-avisos").catch(() => null),
       ]);
       if (t !== turno) return;
       resumen = Array.isArray(res.tipos) ? res.tipos : [];
       if (config?.tipos) tipos = config.tipos;
       if (kpis) cardsKpi = kpis.cards;
       if (co) correo = co;
+      if (mav) misAvisos = mav.avisos;
       if (ven) ventas = ven;
       if (eq) cardsEquipo = eq.cards;
       if (ofi) oficina = ofi;
@@ -296,7 +299,7 @@ export function vistaInicio() {
       return;
     }
     hoy.replaceChildren(...dibujarHoy());
-    accesosEl.replaceChildren(...accesosInicio(resumen, oficina, pendientes).map((a) => h("a", { class: `inicio-acceso${a.aviso ? " con-aviso" : ""}`, href: a.href },
+    accesosEl.replaceChildren(...accesosInicio(resumen, oficina, pendientes, misAvisos).map((a) => h("a", { class: `inicio-acceso${a.aviso ? " con-aviso" : ""}`, href: a.href },
       h("span", { class: "inicio-acceso-icono", "aria-hidden": "true" }, a.icono),
       h("span", { class: "inicio-acceso-textos" }, h("b", {}, a.titulo), h("small", {}, a.nota)))));
     const tarjetas = (oficina ?? []).map(tarjetaInicio).filter(Boolean);

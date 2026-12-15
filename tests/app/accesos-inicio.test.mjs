@@ -21,3 +21,15 @@ test("accesos: Plaud y Mis bonos siempre, y una por sucursal", () => {
     ["Recordatorios", "#/recordatorios", "Tus recordatorios", false],
   ]);
 });
+
+test("Mis avisos en los accesos: sale al final solo si llegó la lista", async () => {
+  const { accesosInicio } = await import("../../app/js/inicio-logica.js");
+  assert.equal(accesosInicio([], [], null).some((a) => a.clave === "mis-avisos"), false);
+  const a = accesosInicio([], [], null, [{ activo: true, ultimo_aviso: null }]).at(-1);
+  assert.deepEqual({ clave: a.clave, href: a.href, nota: a.nota, aviso: a.aviso }, { clave: "mis-avisos", href: "#/mis-avisos", nota: "1 activo", aviso: false });
+});
+
+test("pestaña: mis-avisos marca Ajustes", async () => {
+  const { pestanaDeRuta } = await import("../../app/js/inicio-logica.js");
+  assert.equal(pestanaDeRuta("mis-avisos"), "ajustes");
+});
