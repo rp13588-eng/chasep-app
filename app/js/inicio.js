@@ -14,6 +14,7 @@ import { h, cifras } from "./ui.js";
 import { bloquesVentas, textoActualizado } from "./ventas-logica.js";
 import { filasTotales, tablaRanking, barra } from "./encabezado.js";
 import { TIPOS_TMR, TIPOS_BOOTCAMP, seccionTmr, seccionBootcamp } from "./secciones-logica.js";
+import { tarjetaInicio, filaFinanzas } from "./oficina.js";
 
 const RECARGA_MS = 60000;
 const TIPOS_KPI = [...new Set(TEMAS.flatMap((t) => t.kpi))];
@@ -32,6 +33,7 @@ export function vistaInicio() {
   let cardsEquipo = null; // las últimas de TMR y Bootcamp, para sus secciones
   let actualizado = null; // hora de la última carga buena
   let pendientes = null; // { abiertos, hoy } de GET /pendientes
+  let oficina = null; // GET /oficina/admin/resumen (CHASEP Oficina)
   let pendientesEn = 0;
   let error = null;
   let reintentos = 0;
@@ -43,12 +45,14 @@ export function vistaInicio() {
   const actualizadoEl = h("p", { class: "inicio-actualizado" });
   const hoy = h("section", { class: "inicio-hoy", "aria-label": "Lo de hoy" });
   const temas = h("div", { class: "inicio-temas" });
+  const oficinaEl = h("div", { class: "inicio-oficina", hidden: true });
   const filaPendientes = h("small", {}, "Cargando…");
   const vista = h("section", { class: "vista inicio" },
     h("header", { class: "inicio-saludo" },
       h("div", {}, titulo, fecha, actualizadoEl),
       h("div", { class: "inicio-emblema", "aria-hidden": "true" }, h("img", { src: "icons/emblema.png", alt: "", width: 24, height: 26 }))),
     hoy,
+    oficinaEl,
     h("a", { class: "inicio-resumen", href: "#/resumen" },
       h("span", { class: "inicio-resumen-sol", "aria-hidden": "true" }, "☀"),
       h("span", { class: "inicio-fila-textos" }, h("b", {}, "Resumen de las 6:00"), h("small", {}, "Ventas, correo, agenda y lo urgente")),
@@ -78,7 +82,7 @@ export function vistaInicio() {
   async function cargar() {
     const t = ++turno;
     try {
-      const [res, config, kpis, co, pend, ven, eq] = await Promise.all([
+      const [res, config, kpis, co, pend, ven, eq, ofi] = await Promise.all([
         pedir("/bandeja/resumen"),
         tipos ? null : pedir("/config").catch(() => null),
         pedir(`/cards?vista=historial&tipo=${TIPOS_KPI.join(",")}&limite=30`).catch(() => null),
@@ -86,6 +90,7 @@ export function vistaInicio() {
         Date.now() - pendientesEn > PENDIENTES_MS ? pedir("/pendientes").catch(() => null) : null,
         pedir("/inicio/ventas").catch(() => null),
         pedir(`/cards?vista=historial&tipo=${[...TIPOS_TMR, ...TIPOS_BOOTCAMP].join(",")}&limite=30`).catch(() => null),
+        pedir("/oficina/admin/resumen").catch(() => null),
       ]);
       if (t !== turno) return;
       resumen = Array.isArray(res.tipos) ? res.tipos : [];
@@ -94,6 +99,7 @@ export function vistaInicio() {
       if (co) correo = co;
       if (ven) ventas = ven;
       if (eq) cardsEquipo = eq.cards;
+      if (ofi) oficina = ofi;
       actualizado = new Date();
       if (pend) {
         pendientes = cuentasFila(pend);
@@ -106,7 +112,7 @@ export function vistaInicio() {
       error = err;
     }
     if (actualizado) actualizadoEl.textContent = textoActualizado(actualizado);
-    if (pintado.alTerminar(JSON.stringify([resumen, tipos, cardsKpi, correo, pendientes, ventas, cardsEquipo, error?.name, reintentos]))) pintar();
+    if (pintado.alTerminar(JSON.stringify([resumen, tipos, cardsKpi, correo, pendientes, ventas, cardsEquipo, oficina, error?.name, reintentos]))) pintar();
   }
 
   function numero(href, valor, texto, { destacado = false, alTocar = null } = {}) {
@@ -230,6 +236,7 @@ export function vistaInicio() {
       ...(bloques.length ? bloques.map(bloqueVentas) : propio ? [propio] : [bloqueKpi(kpiDeTema(t.id, cardsKpi))]),
       t.id === "finanzas" ? accesoFinanciero() : null,
       t.id === "equipo" ? accesoLideres() : null,
+      t.id === "finanzas" && oficina ? filaFinanzas(oficina) : null,
       t.filas.length
         ? h("div", { class: "inicio-filas" }, t.filas.map((f) => filaReporte(f, ahora)))
         : h("p", { class: "inicio-vacio" }, "Nada en la bandeja por ahora."));
@@ -275,6 +282,9 @@ export function vistaInicio() {
       return;
     }
     hoy.replaceChildren(...dibujarHoy());
+    const tarjeta = oficina ? tarjetaInicio(oficina) : null;
+    oficinaEl.replaceChildren(...(tarjeta ? [tarjeta] : []));
+    oficinaEl.hidden = !tarjeta;
     const porId = new Map(temasInicio(resumen, tipos).map((t) => [t.id, t]));
     temas.replaceChildren(...ORDEN.map((id) => (id === "correo" ? temaCorreo(ahora) : porId.has(id) ? temaReportes(porId.get(id), ahora) : null)).filter(Boolean));
   }

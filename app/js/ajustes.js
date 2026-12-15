@@ -1,4 +1,4 @@
-// Ajustes: entrar al portal, por tipo (nombre, destinos, pie y aviso), horario de silencio, reenvío, apariencia, horarios, correo, dispositivos y cerrar sesión.
+// Ajustes: entrar al portal, por tipo (nombre, destinos, pie y aviso), horario de silencio, reenvío, apariencia, horarios, correo, oficina, dispositivos y cerrar sesión.
 // Lee `GET /config` y guarda con `PUT /config`; el servidor valida y, si algo no cuadra, responde 400 con el `campo`.
 // Los horarios van aparte: se leen de `GET /estado` y se guardan con `PUT /horarios` (panelHorarios).
 // Los tipos no se agregan ni se quitan. Sin conexión (solo lectura) se ven los valores y nada se puede cambiar.
@@ -15,6 +15,7 @@ import { mensajePanel, esqueleto } from "./lista.js";
 import { panelDispositivos } from "./dispositivos.js";
 import { panelCorreo } from "./correo.js";
 import { panelOrganigrama } from "./organigrama.js";
+import { panelOficina } from "./oficina.js";
 import { imagenesJpeg, ponerImagenesJpeg } from "./reenviar.js";
 import { leerTema, guardarTema, aplicarTema, OPCIONES_TEMA } from "./tema.js";
 
@@ -340,6 +341,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
   const horarios = panelHorarios({ soloLectura });
   const correo = panelCorreo({ soloLectura });
   const organigrama = panelOrganigrama({ soloLectura });
+  const oficina = panelOficina({ soloLectura });
 
   async function cargar() {
     cargando = true;
@@ -588,6 +590,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       horarios,
       correo,
       organigrama,
+      oficina,
       dispositivos,
       sesion,
     ].flat().filter(Boolean)); // replaceChildren escribiría "null" por cada hueco

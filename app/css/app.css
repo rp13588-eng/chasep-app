@@ -1130,3 +1130,45 @@ a.pendiente-textos b { color: var(--navy); }
 .lider-mensaje { width: 100%; min-height: 180px; padding: 12px; border-radius: 14px; border: 1px solid var(--linea); background: var(--fondo);
   color: inherit; font: inherit; font-size: 15px; line-height: 1.45; resize: vertical; }
 .lideres-editar { display: flex; flex-direction: column; gap: 10px; }
+
+/* CHASEP Oficina (Tarea 10): tarjeta del Inicio, #/oficina y Ajustes › Oficina. */
+.inicio-oficina { margin: -8px 0 22px; }
+.inicio-oficina[hidden] { display: none; }
+.oficina-tarjeta { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px; border-radius: 24px; background: var(--superficie-navy); color: #FFFFFF; text-decoration: none;
+  box-shadow: 0 12px 32px rgba(var(--sombra-rgb), 0.18); }
+.oficina-tarjeta-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--sobre-navy-suave); }
+.oficina-ensayo-chip { padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: var(--sobre-navy-acento); letter-spacing: 0.04em; text-transform: none; font-weight: 700; }
+.oficina-tarjeta-titulo { font-family: var(--fuente-titulo); font-size: 17px; font-weight: 600; }
+.oficina-tarjeta-total { font-family: var(--fuente-titulo); font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.oficina-tarjeta-cambios { margin: 2px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.oficina-tarjeta .oficina-tarjeta-cambios { color: var(--sobre-navy-suave); }
+.oficina-tarjeta-extra { font-size: 13px; color: var(--sobre-navy-acento); }
+.oficina-tarjeta-ir { align-self: flex-end; font-size: 14px; font-weight: 700; color: var(--sobre-navy-acento); }
+.oficina-contenido { display: flex; flex-direction: column; gap: 12px; }
+.oficina-banda-ensayo { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--azul-etiqueta); color: var(--azul-etiqueta-texto); font-size: 13px; font-weight: 600; }
+.oficina-total { display: flex; flex-direction: column; gap: 4px; }
+.oficina-total small { font-size: 12px; font-weight: 700; color: var(--plata); }
+.oficina-total strong { font-family: var(--fuente-titulo); font-size: 34px; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums; }
+.oficina-total .oficina-tarjeta-cambios { color: var(--texto); }
+.oficina-grupo-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.oficina-grupo-cab strong { font-variant-numeric: tabular-nums; color: var(--navy); }
+.oficina-grupo.oficina-entradas .oficina-grupo-cab strong { color: var(--verde); }
+.oficina-filas { list-style: none; margin: 8px 0 0; padding: 0; }
+.oficina-filas li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--linea); }
+.oficina-fila-textos { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 15px; color: var(--texto); overflow-wrap: anywhere; }
+.oficina-fila-textos small { font-size: 12px; color: var(--plata); }
+.oficina-monto { flex-shrink: 0; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--navy); }
+.oficina-monto.vacio { font-weight: 600; font-size: 12px; color: var(--plata); }
+.oficina-cargo-botones { display: flex; gap: 6px; flex-shrink: 0; }
+.oficina-botones { display: flex; gap: 8px; }
+.oficina-botones .boton { flex: 1; }
+.oficina-acciones { position: sticky; bottom: calc(var(--alto-barra) + 12px + env(safe-area-inset-bottom)); }
+.oficina-ajuste { display: flex; flex-direction: column; gap: 10px; }
+.oficina-nota { min-height: 80px; resize: vertical; font: inherit; }
+.panel-oficina .oficina-ajustes { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.oficina-subtitulo { margin: 8px 0 0; font-size: 13px; font-weight: 700; color: var(--navy); }
+.oficina-codigo { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px; background: var(--azul-etiqueta); color: var(--azul-etiqueta-texto); }
+.oficina-codigo strong { font-family: var(--fuente-titulo); font-size: 26px; letter-spacing: 0.12em; }
+.oficina-codigo small { font-size: 12px; }
+.oficina-grupo > .texto-suave { margin-top: 8px; }
+.oficina-botones .boton-claro { background: var(--panel); border: 1px solid var(--linea); }

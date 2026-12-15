@@ -104,10 +104,10 @@ export const PESTANAS_RUTAS = ["inicio", "bandeja", "correo", "pendientes", "aju
 
 const ENLISTA = new Set(["bandeja", "tarjeta", "reporte"]);
 
-/** Qué pestaña queda marcada en una ruta: el resumen y los parámetros financieros cuelgan del Inicio y el estado de los reportes, de Ajustes. */
+/** Qué pestaña queda marcada en una ruta: el resumen, los parámetros financieros y la oficina cuelgan del Inicio y el estado de los reportes, de Ajustes. */
 export function pestanaDeRuta(nombre) {
   if (ENLISTA.has(nombre)) return "bandeja";
-  if (nombre === "resumen" || nombre === "financiero") return "inicio";
+  if (nombre === "resumen" || nombre === "financiero" || nombre === "oficina") return "inicio";
   if (nombre === "estado") return "ajustes";
   return nombre;
 }

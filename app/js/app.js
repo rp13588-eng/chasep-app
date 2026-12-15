@@ -19,6 +19,7 @@ import { vistaEstado } from "./estado.js";
 import { vistaAjustes } from "./ajustes.js";
 import { vistaFinanciero } from "./financiero.js";
 import { vistaLideres } from "./lideres.js";
+import { vistaOficina } from "./oficina.js";
 import { pestanaDeRuta } from "./inicio-logica.js";
 import { reintentarMarcas, vigilarMarcasPendientes } from "./reenviar.js";
 
@@ -47,6 +48,7 @@ const TITULOS = {
   ajustes: "Ajustes",
   financiero: "Parámetros financieros",
   lideres: "Líderes",
+  oficina: "CHASEP Oficina",
   bloqueo: "Desbloquear",
   alta: "Alta de este equipo",
 };
@@ -97,6 +99,7 @@ function crearVista(ruta) {
   if (ruta.nombre === "estado") return vistaEstado({ soloLectura });
   if (ruta.nombre === "financiero") return vistaFinanciero();
   if (ruta.nombre === "lideres") return vistaLideres({ soloLectura });
+  if (ruta.nombre === "oficina") return vistaOficina({ soloLectura });
   return vistaAjustes({ soloLectura });
 }
 
