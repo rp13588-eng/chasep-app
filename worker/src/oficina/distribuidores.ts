@@ -28,7 +28,8 @@ async function leerCargosYPagos(db: D1Database): Promise<{ cargos: (Cargo & { mo
 
 /** Genera la renta del mes de cada distribuidor activo en ese mes (una sola vez). */
 export async function asegurarRentas(db: D1Database, mes: string): Promise<void> {
-  const { ensayo } = await leerAjustes(db);
+  const { ensayo, rentas_desde } = await leerAjustes(db);
+  if (!ensayo && rentas_desde && mes < rentas_desde) return; // antes del primer mes real (lo de ensayo ya se borró)
   await db
     .prepare(
       `INSERT OR IGNORE INTO oficina_cargos (distribuidor_id, mes, tipo, monto, mes_origen, ensayo, creado)
@@ -41,7 +42,8 @@ export async function asegurarRentas(db: D1Database, mes: string): Promise<void>
 /** Pone los recargos que tocan el día 1 de `mes`. Devuelve solo los nuevos (con número y nombre, para el aviso). */
 export async function ponerRecargos(db: D1Database, mes: string): Promise<{ distribuidor_id: number; numero: string; nombre: string; monto: number; mes_origen: string }[]> {
   const aj = await leerAjustes(db);
-  const { cargos, pagos } = await leerCargosYPagos(db);
+  const { cargos: todos, pagos } = await leerCargosYPagos(db);
+  const cargos = aj.ensayo || !aj.rentas_desde ? todos : todos.filter((c) => c.mes >= aj.rentas_desde);
   const nuevos = recargosDelMes(mes, cargos, pagos, aj.recargo);
   const hechos: { distribuidor_id: number; numero: string; nombre: string; monto: number; mes_origen: string }[] = [];
   for (const r of nuevos) {

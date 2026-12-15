@@ -17,6 +17,7 @@ Reglas de siempre: dinero en **centavos enteros**, fechas `AAAA-MM-DD` en hora d
 - `POST /oficina/quincenas/:id/nomina { persona_id, tipo, dias?, monto?, nota? }`: bono, falta, descuento, apoyo o préstamo. Una falta sin monto descuenta sueldo diario × días. `DELETE /oficina/nomina/:id`.
 - `PUT /oficina/quincenas/:id/gastos/:concepto { monto | null, nota }`. Un variable que se aleja más del umbral (30 %) de su promedio de 3 meses pide nota.
 - `POST /oficina/quincenas/:id/caja { tipo: deposito|gasto, concepto, monto, fecha }`, `DELETE /oficina/caja/:id`.
+- Al enviar se guarda la foto de la quincena (`foto_json`): enviada y aprobada se muestran así aunque después cambie el catálogo.
 - `POST /oficina/quincenas/:id/enviar`: 409 `{ faltan }` si falta algo; si ya estaba enviada, 200 sin avisar otra vez. Avisa a Alejandro una vez (en su silencio va a la cola).
 - Catálogo: `GET /oficina/catalogo`; `POST`/`PATCH /oficina/personas[/:id]` (sueldo mensual con historial, `÷ 2` por quincena, prorrateo por días si entra o sale a media quincena), `/oficina/conceptos[/:id]` (bloque `fijo`, `variable`, `imss`, `impuestos` u `honorarios`; los fijos con monto y quincena), `/oficina/distribuidores[/:id]` (número, nombre, renta). Las bajas guardan fecha: nada se borra.
 - Distribuidores: `GET /oficina/distribuidores/mes/:mes`, `POST /oficina/pagos`, `POST /oficina/multas { distribuidor_id, monto, motivo }`, `POST /oficina/cargos/:id/quitar { motivo }` (queda `quitar_pendiente` hasta que Alejandro decide).
@@ -25,18 +26,18 @@ Reglas de siempre: dinero en **centavos enteros**, fechas `AAAA-MM-DD` en hora d
 - `GET /oficina/admin/resumen`: la enviada más reciente (o la última), con `cambios` contra la anterior (totales, altas, bajas, variaciones), `cobros` del mes, `pedidos` y `quitar_pendientes`. `GET /oficina/admin/quincenas/:id` igual para otra.
 - `POST /oficina/admin/quincenas/:id/aprobar` (solo desde `enviada`; si no, 409). `POST …/ajuste { linea?, nota }`: pasa a `ajustes` y le avisa a ella.
 - `GET /oficina/admin/quitar-pendientes`, `POST /oficina/admin/cargos/:id/quitar { aprobar }`.
-- `GET`/`PUT /oficina/admin/ajustes`: nombre (1–40), administradora, su correo (vacío o válido), `dias_limite` 1–4, `dias_aviso` 2–10 y mayor que el límite, recargo, umbral 5–200 %, caja chica 5–90 %, `correo_activo`, `icloud_activo`, `ensayo`. **Apagar el ensayo borra** lo capturado en ensayo (quincenas con su captura, cargos y pagos); el catálogo se queda.
+- `GET`/`PUT /oficina/admin/ajustes`: nombre (1–40), administradora, su correo (vacío o válido), `dias_limite` 1–4, `dias_aviso` 2–10 y mayor que el límite, recargo, umbral 5–200 %, caja chica 5–90 %, `correo_activo`, `icloud_activo`, `ensayo`. **Apagar el ensayo borra** lo capturado en ensayo (quincenas con su captura, cargos y pagos); el catálogo se queda. Y fija `rentas_desde` (el mes en curso): antes de él no nacen rentas ni recargos, aunque alguien abra un mes viejo.
 - `POST /oficina/admin/codigo`, `GET /oficina/admin/equipos` y los de desbloquear y cerrar (arriba).
 
 ## Con el token de ingesta (la Mac)
 - `GET /ingest/recordatorios` y `POST /ingest/recordatorios/:uid/hecho`: el watcher crea en Recordatorios de iCloud lo que deja el Worker (`recordatorios_orden`; osascript con el texto como argumento). Tabla genérica: sirve también para otros recordatorios.
-- `POST /ingest/oficina/cargar`: el histórico de los Sheets (`tools/oficina/cargar-sheets.mjs <historico.json>`; el JSON vive en `~/chasep-app/estado/oficina-historico.json`). Crea personas (por nombre), sueldos, conceptos (por nombre y bloque) y quincenas `aprobada` con `cargada = 1`, `totales_json` y gastos. Recargar no duplica. 409 si ya hay una quincena real capturada (no ensayo, no cargada) o si choca con una de ensayo (`choca`). El script no manda si hay nombres que no cuadran entre hojas, un 29 de febrero que no existe o un concepto que falta.
+- `POST /ingest/oficina/cargar`: el histórico de los Sheets (`tools/oficina/cargar-sheets.mjs <historico.json>`; el JSON vive en `~/chasep-app/estado/oficina-historico.json`). Crea personas (por nombre), sueldos, conceptos (por nombre y bloque) y quincenas `aprobada` con `cargada = 1`, `totales_json` y gastos. Recargar no duplica. 409 si ya hay una quincena real capturada (no ensayo, no cargada, y con captura o ya mandada; una vacía creada al abrir la app no cuenta) o si choca con una de ensayo (`choca`). El script no manda si hay nombres que no cuadran entre hojas, un 29 de febrero que no existe o un concepto que falta.
 
 ## Fechas de cada quincena
 Del 1 al 15 y del 16 al último. Se paga el 15 o el último (el viernes antes si cae en fin de semana). Límite: `dias_limite` (3) días antes del pago; aviso: `dias_aviso` (5) días antes.
 
 ## Cron (`*/10`, `revisarOficina`)
-Cada envío sale **una vez por clave** (`oficina_hechos`): se aparta, se manda y, si falla, se suelta para el siguiente disparo. En ensayo no sale nada salvo el cálculo de recargos.
+Cada envío sale **una vez por clave** (`oficina_hechos`): se aparta, se manda y, si falla, se suelta para el siguiente disparo. Un push que no llegó a ningún equipo cuenta como fallo. Cada disparo crea la renta del mes (y los días 1 a 3 la del anterior): las rentas no dependen de qué pantallas se abren. En ensayo no sale nada salvo el cálculo de recargos.
 - Días 1 a 3 (el 1 desde las 9:00): recargo fijo (`recargo`, $2,500) a cada renta del mes anterior sin pagar; push a Alejandro `recargo:<mes>`.
 - Quincena en borrador o ajustes:
   - del día de aviso (desde las 9:00) a la víspera del límite: push a ella (`aviso5`) y **correo a ella desde el Gmail de Alejandro** (`aviso5correo`, si `correo_activo` y hay correo). El correo no lleva montos.

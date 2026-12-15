@@ -14,7 +14,9 @@ CREATE TABLE oficina_ajustes (
   caja_pct INTEGER NOT NULL DEFAULT 25,
   correo_activo INTEGER NOT NULL DEFAULT 1,
   icloud_activo INTEGER NOT NULL DEFAULT 1,
-  ensayo INTEGER NOT NULL DEFAULT 1
+  ensayo INTEGER NOT NULL DEFAULT 1,
+  -- Primer mes real ("AAAA-MM"), puesto al apagar el ensayo: antes de él no nacen rentas ni recargos.
+  rentas_desde TEXT NOT NULL DEFAULT ''
 );
 INSERT INTO oficina_ajustes (id, nombre) VALUES (1, 'Boulevares');
 
@@ -62,7 +64,9 @@ CREATE TABLE oficina_quincenas (
   aprobada_en TEXT,
   ensayo INTEGER NOT NULL DEFAULT 0,
   cargada INTEGER NOT NULL DEFAULT 0,
-  totales_json TEXT
+  totales_json TEXT,
+  -- La quincena tal como se mandó (VistaQuincena): enviada y aprobada se muestran así, aunque cambie el catálogo.
+  foto_json TEXT
 );
 CREATE TABLE oficina_nomina (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

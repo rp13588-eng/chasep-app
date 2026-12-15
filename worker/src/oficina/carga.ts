@@ -94,7 +94,12 @@ carga.post("/ingest/oficina/cargar", exigirIngest, async (c) => {
   const h = leerHistorico(await cuerpo(c.req.raw));
   if (!h) return c.json({ error: "datos" }, 400);
   const db = c.env.DB;
-  const real = await db.prepare("SELECT id FROM oficina_quincenas WHERE ensayo = 0 AND cargada = 0 LIMIT 1").first<{ id: string }>();
+  const real = await db
+    .prepare(
+      `SELECT id FROM oficina_quincenas q WHERE ensayo = 0 AND cargada = 0 AND (estado <> 'borrador'
+         OR EXISTS (SELECT 1 FROM oficina_nomina WHERE quincena_id = q.id) OR EXISTS (SELECT 1 FROM oficina_gastos WHERE quincena_id = q.id)
+         OR EXISTS (SELECT 1 FROM oficina_caja WHERE quincena_id = q.id)) LIMIT 1`,
+    ).first<{ id: string }>();
   if (real) return c.json({ error: "ya hay quincenas capturadas en la app", quincena: real.id }, 409);
   if (h.quincenas.length) {
     const { results } = await db

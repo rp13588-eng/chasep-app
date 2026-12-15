@@ -59,6 +59,7 @@ describe("POST /ingest/oficina/cargar", () => {
 
   it("con una quincena real ya capturada (no ensayo, no cargada) responde 409 y no carga", async () => {
     await env.DB.prepare("INSERT INTO oficina_quincenas (id, inicio, fin, pago, limite, aviso, estado, ensayo, cargada) VALUES ('2027-01-1', '2027-01-01', '2027-01-15', '2027-01-15', '2027-01-12', '2027-01-10', 'borrador', 0, 0)").run();
+    await env.DB.prepare("INSERT INTO oficina_caja (quincena_id, tipo, concepto, monto, fecha) VALUES ('2027-01-1', 'gasto', 'Papel', 5000, '2027-01-03')").run();
     const r = await cargar(HISTORICO);
     expect(r.status).toBe(409);
     expect(await contar("oficina_personas")).toBe(0);

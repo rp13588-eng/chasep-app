@@ -72,6 +72,15 @@ export async function asegurarQuincena(db: D1Database, id: string, aj: Ajustes):
 
 export async function armarQuincena(db: D1Database, id: string, aj: Ajustes): Promise<VistaQuincena> {
   await asegurarQuincena(db, id, aj);
+  const guardada = await db
+    .prepare("SELECT estado, enviada_en, aprobada_en, foto_json FROM oficina_quincenas WHERE id = ?")
+    .bind(id)
+    .first<{ estado: Estado; enviada_en: string | null; aprobada_en: string | null; foto_json: string | null }>();
+  // Enviada o aprobada: tal como se mandó, aunque después cambie el catálogo (bajas, sueldos o fijos con fecha pasada).
+  if (guardada?.foto_json && (guardada.estado === "enviada" || guardada.estado === "aprobada")) {
+    const foto = JSON.parse(guardada.foto_json) as VistaQuincena;
+    return { ...foto, estado: guardada.estado, enviada_en: guardada.enviada_en, aprobada_en: guardada.aprobada_en, faltan: [] };
+  }
   const q = fechasDeId(id, aj.dias_limite, aj.dias_aviso);
   const mes = id.slice(0, 7);
   const n = id.slice(8);
@@ -284,8 +293,8 @@ quincena.post("/oficina/quincenas/:id/enviar", exigirOficina, async (c) => {
   const ahora = new Date().toISOString();
   // Solo una petición pasa de borrador/ajustes a enviada: la otra no cambia filas y no avisa.
   const r = await c.env.DB
-    .prepare("UPDATE oficina_quincenas SET estado = 'enviada', enviada_en = ?, totales_json = ? WHERE id = ? AND estado IN ('borrador', 'ajustes')")
-    .bind(ahora, JSON.stringify(v.totales), id)
+    .prepare("UPDATE oficina_quincenas SET estado = 'enviada', enviada_en = ?, totales_json = ?, foto_json = ? WHERE id = ? AND estado IN ('borrador', 'ajustes')")
+    .bind(ahora, JSON.stringify(v.totales), JSON.stringify(v), id)
     .run();
   if (r.meta.changes) {
     await c.env.DB.prepare("UPDATE oficina_ajustes_pedidos SET resuelto = ? WHERE quincena_id = ? AND resuelto IS NULL").bind(ahora, id).run();

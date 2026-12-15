@@ -4,6 +4,7 @@
  * se capturó en ensayo (quincenas con su captura, cargos y pagos); el catálogo se queda.
  */
 import { Hono } from "hono";
+import { diaCdmx } from "../agenda";
 import { exigirSesion } from "../auth";
 import type { AmbienteAdmin } from "./acceso";
 import { avisarElla, leerAjustes, type Ajustes } from "./avisar";
@@ -129,6 +130,7 @@ revision.put("/oficina/admin/ajustes", exigirSesion, async (c) => {
       db.prepare("DELETE FROM oficina_quincenas WHERE ensayo = 1"),
       db.prepare("DELETE FROM oficina_cargos WHERE ensayo = 1"),
       db.prepare("DELETE FROM oficina_pagos WHERE ensayo = 1"),
+      db.prepare("UPDATE oficina_ajustes SET rentas_desde = ? WHERE id = 1").bind(diaCdmx(Date.now()).slice(0, 7)),
     );
   }
   await db.batch(pasos);

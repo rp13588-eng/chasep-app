@@ -12,7 +12,8 @@ import { crearRecordatorio } from "../recordatorios";
 import { avisarAlex, avisarElla, leerAjustes, vaciarCola } from "./avisar";
 import { fechasDeId, quincenaDe } from "./calculo";
 import { enviarAviso, textoAviso } from "./correo-aviso";
-import { ponerRecargos } from "./distribuidores";
+import { asegurarRentas, ponerRecargos } from "./distribuidores";
+import { mesesAntes } from "./quincena";
 import { nombreQuincena, pesos } from "./quincena";
 
 const DESFASE_CDMX_MS = 6 * 3_600_000;
@@ -23,6 +24,12 @@ async function apartar(db: D1Database, clave: string): Promise<boolean> {
   return r.meta.changes > 0;
 }
 const soltar = (db: D1Database, clave: string) => db.prepare("DELETE FROM oficina_hechos WHERE clave = ?").bind(clave).run();
+
+/** Un push que no llegó a ningún equipo cuenta como fallo: la clave se suelta y el siguiente disparo lo intenta otra vez. */
+async function debeLlegar(envio: Promise<{ enviados: number; encolado?: boolean }>): Promise<void> {
+  const r = await envio;
+  if (!r.encolado && r.enviados === 0) throw new Error("el push no llegó a ningún equipo");
+}
 
 /** Aparta la clave y corre `hacer`; si falla, la suelta para el siguiente disparo. */
 async function unaVez(db: D1Database, clave: string, hacer: () => Promise<unknown>): Promise<void> {
@@ -50,8 +57,11 @@ export async function revisarOficina(env: Cloudflare.Env, programadoMs: number):
 
   // Recargos: se calculan también en ensayo (quedan marcados como ensayo), pero el aviso no sale.
   const diaMes = +hoy.slice(8, 10);
+  const mes = hoy.slice(0, 7);
+  // Las rentas nacen solas: la del mes en cada disparo (INSERT OR IGNORE) y la del anterior antes de sus recargos.
+  await asegurarRentas(db, mes);
   if (diaMes <= 3 && (diaMes > 1 || desde9)) {
-    const mes = hoy.slice(0, 7);
+    await asegurarRentas(db, mesesAntes(mes, 1)[0]);
     const nuevos = await ponerRecargos(db, mes);
     if (nuevos.length && !aj.ensayo) {
       const lista = nuevos.map((r) => `${r.numero} ${r.nombre}`).join(", ");
@@ -64,19 +74,19 @@ export async function revisarOficina(env: Cloudflare.Env, programadoMs: number):
   if (!aj.ensayo && pendiente) {
     const texto = textoAviso({ admin_nombre: aj.admin_nombre, quincena: id, pago: f.pago, limite: f.limite });
     if (hoy >= f.aviso && hoy < f.limite && (hoy > f.aviso || desde9)) {
-      await unaVez(db, `aviso5:${id}`, () => avisarElla(env, texto.asunto, texto.push));
+      await unaVez(db, `aviso5:${id}`, () => debeLlegar(avisarElla(env, texto.asunto, texto.push)));
       if (aj.correo_activo && aj.admin_correo) {
         await unaVez(db, `aviso5correo:${id}`, () => enviarAviso(env, { para: aj.admin_correo, asunto: texto.asunto, texto: texto.texto }));
       }
     }
     if (hoy === f.limite && desde9) {
-      await unaVez(db, `limite9:${id}`, () => avisarElla(env, "Hoy es el último día para mandar la quincena", texto.asunto));
-      if (hora >= 15) await unaVez(db, `limite15:${id}`, () => avisarElla(env, "La quincena sigue sin mandarse", `Hoy vence · ${texto.asunto}`));
+      await unaVez(db, `limite9:${id}`, () => debeLlegar(avisarElla(env, "Hoy es el último día para mandar la quincena", texto.asunto)));
+      if (hora >= 15) await unaVez(db, `limite15:${id}`, () => debeLlegar(avisarElla(env, "La quincena sigue sin mandarse", `Hoy vence · ${texto.asunto}`)));
     }
     if (hoy > f.limite && hoy <= f.pago) {
       const titulo = `⚠️ No llegó la quincena de ${aj.nombre}`;
       const cuerpo = `${nombreQuincena(id)}: venció el ${f.limite} y se paga el ${f.pago}.`;
-      await unaVez(db, `nollego:${id}`, () => avisarAlex(env, `nollego:${id}`, titulo, cuerpo, programadoMs));
+      await unaVez(db, `nollego:${id}`, () => debeLlegar(avisarAlex(env, `nollego:${id}`, titulo, cuerpo, programadoMs)));
       if (aj.icloud_activo) await unaVez(db, `icloud:${id}`, () => crearRecordatorio(env, { uid: `oficina-${id}`, titulo, nota: cuerpo, vence: f.pago }));
     }
   }

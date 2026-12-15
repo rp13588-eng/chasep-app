@@ -19,6 +19,7 @@ export type Ajustes = {
   correo_activo: number;
   icloud_activo: number;
   ensayo: number;
+  rentas_desde: string;
 };
 
 export async function leerAjustes(db: D1Database): Promise<Ajustes> {
@@ -26,17 +27,18 @@ export async function leerAjustes(db: D1Database): Promise<Ajustes> {
 }
 
 /** Aviso a Alejandro. `clave` evita repetir el mismo aviso en la cola. */
-export async function avisarAlex(env: Cloudflare.Env, clave: string, titulo: string, cuerpo: string, ahoraMs = Date.now()): Promise<void> {
-  if ((await leerAjustes(env.DB)).ensayo) return;
+export async function avisarAlex(env: Cloudflare.Env, clave: string, titulo: string, cuerpo: string, ahoraMs = Date.now()): Promise<{ enviados: number; encolado?: boolean }> {
+  if ((await leerAjustes(env.DB)).ensayo) return { enviados: 0 };
   const config = await leerConfig(env.DB);
   if (enSilencio(config.silencio, ahoraMs)) {
     await env.DB
       .prepare("INSERT INTO oficina_avisos_cola (clave, titulo, cuerpo, creado) VALUES (?, ?, ?, ?) ON CONFLICT (clave) DO NOTHING")
       .bind(clave, titulo, cuerpo, new Date(ahoraMs).toISOString())
       .run();
-    return;
+    return { enviados: 0, encolado: true };
   }
-  await enviarATodos(env, { titulo, cuerpo, url: "#/oficina", badge: await contarPorReenviar(env.DB), tag: `oficina-${clave}` });
+  const { enviados } = await enviarATodos(env, { titulo, cuerpo, url: "#/oficina", badge: await contarPorReenviar(env.DB), tag: `oficina-${clave}` });
+  return { enviados };
 }
 
 /** Saca la cola de avisos a Alejandro si ya terminó su silencio. */
