@@ -6,6 +6,7 @@
 // Fase 2, entregas (13-dic-2026; OK: "Va, las dos"): con el organigrama de Alejandro (texto suyo en D1, `config.organigrama`;
 // nunca en el repo) Claude entiende "dame el reporte de Damaro" y entrega los archivos de las tarjetas que le tocan
 // (p. ej. el PNG de DAMARO del último corte de budget), listos para ver o compartir. Nada se envía solo.
+import { PRIVADOS_JSON } from "./privado";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -127,10 +128,11 @@ export async function armarContexto(env: Cloudflare.Env, ahoraMs: number): Promi
               CASE WHEN e.opinion IS NULL OR e.opinion <> 'no' THEN e.lineas END AS explicacion
          FROM cards c LEFT JOIN card_explicacion e ON e.card_id = c.id
         WHERE c.importado = 0 AND c.fecha >= ?1
+          AND c.tipo NOT IN (SELECT value FROM json_each(?2))
           AND c.fecha = (SELECT max(c2.fecha) FROM cards c2 WHERE c2.tipo = c.tipo AND c2.importado = 0)
         ORDER BY c.fecha DESC LIMIT ${MAX_REPORTES}`,
     )
-      .bind(new Date(ahoraMs - DIAS_REPORTE * MS_DIA).toISOString())
+      .bind(new Date(ahoraMs - DIAS_REPORTE * MS_DIA).toISOString(), PRIVADOS_JSON)
       .all<FilaReporte>()
   ).results;
   const filasArchivos = reportes.length

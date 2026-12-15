@@ -6,6 +6,7 @@ import { obtener } from "./sesion.js";
 import {
   SIN_DESTINO, TEXTO_FALTA_MARCA, TEXTO_PORTAL, accionReenviar, enlaceDeApp, enlaceSeguro, esPortal, linkDeAviso, textoBotonLink, mismoPie, nombreTipo, partirKpi, precargaTras, seccionPortal,
   cambioTrasReenvio, etiquetaDocumentos, partesReenvio, pieConLinkVanessa, progresoDetalle, resumenArchivos, textoConfirmacion, textoDestinos, textoFechaHora, textosMarca, visorArchivos,
+  esPrivado, NOTA_PRIVADO,
 } from "./logica.js";
 import { h, icono, aviso, cifras } from "./ui.js";
 import { etiquetaCambio, esqueleto } from "./lista.js";
@@ -27,6 +28,7 @@ const TRAZOS = {
   check: ["M5 12.5l4.5 4.5L19 7.5"],
   imagen: ["M5 5h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M4 16l4.5-4.5 4 4 2.5-2.5L20 18", "M15.5 9.5h.01"],
   guardar: ["M12 4v11", "M7 10l5 5 5-5", "M5 20h14"],
+  candado: ["M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z", "M8 11V8a4 4 0 0 1 8 0v3"],
 };
 
 /**
@@ -204,11 +206,17 @@ export function vistaDetalle({ id, soloLectura = false }) {
     }
     // La del portal no se reenvía: sin pie, y el botón para entrar va antes que lo demás.
     if (esPortal(d)) contenido.replaceChildren(cabecera, extra, destinos, visor);
+    // La privada (Mis bonos y fondo NL) no se reenvía: una nota arriba y sin pie para copiar.
+    else if (esPrivado(d)) contenido.replaceChildren(cabecera, notaPrivado(), zonaExplicacion, visor, extra);
     else contenido.replaceChildren(cabecera, zonaExplicacion, visor, seccionPie(), extra, destinos);
     pintar();
     iniciarPrecarga();
     // Al abrir una tarjeta nueva se marca como vista; si falla, sigue como nueva.
     if (d.nuevo && !soloLectura) pedir(ruta, { metodo: "PATCH", cuerpo: { visto: true } }).then(emitir, () => {});
+  }
+
+  function notaPrivado() {
+    return h("p", { class: "nota-privado", role: "note" }, icono(TRAZOS.candado, 16), NOTA_PRIVADO);
   }
 
   /** Lo nuevo del servidor (una marca, el pie guardado, otra vista): sin pisar lo que se está escribiendo. */
@@ -311,7 +319,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
         h("button", { class: "boton-imagen", type: "button", "aria-label": `Abrir ${a.nombre}`, onclick: () => abrir(a.url) },
           h("img", { src: a.url, alt: "", loading: "lazy" })))) : null,
       // Respaldo para WhatsApp: con las imágenes en Fotos se mandan desde su galería.
-      imagenes.length ? h("button", {
+      imagenes.length && !esPrivado(card) ? h("button", {
         class: "boton-chico boton-guardar-fotos", type: "button",
         onclick: () => guardarImagenes(card, precarga?.archivos ?? null),
       }, icono(TRAZOS.guardar, 16), "Guardar imágenes en Fotos") : null,
@@ -327,7 +335,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
         h("span", { class: "archivo-tipo" }, extension(a.nombre))),
       h("button", { class: "boton-chico", type: "button", onclick: () => abrir(a.url) },
         icono(TRAZOS.abrir, 16), tipo === "pdf" ? "Abrir PDF" : "Abrir"));
-    if (tipo === "html") return [fila, casillaIncluir(a.nombre)];
+    if (tipo === "html" && !esPrivado(card)) return [fila, casillaIncluir(a.nombre)];
     if (tipo !== "texto") return fila;
     const caja = h("pre", { class: "visor-texto" }, "Cargando el texto…");
     cargarTexto(a, caja);

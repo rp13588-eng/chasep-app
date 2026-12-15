@@ -51,7 +51,7 @@ describe("tipo portal", () => {
     const c = await (await pedir("/config", { headers: auth })).json<Config>();
     const ids = c.tipos.map((t) => t.id);
     // El portal (0008) y luego las grabaciones de Zoom (0009), las dos justo antes de los avisos.
-    expect(ids.slice(ids.indexOf("portal"), ids.indexOf("avisos") + 1)).toEqual(["portal", "zoom", "avisos"]);
+    expect(ids.slice(ids.indexOf("portal"), ids.indexOf("avisos") + 1)).toEqual(["portal", "zoom", "bonos", "avisos"]);
     expect(ids.at(-1)).toBe("otros");
     expect(c.tipos.find((t) => t.id === "portal")).toEqual(
       { id: "portal", nombre: "Entrar al portal", destinos: ["Portal Hycite"], pie: "", aviso: true, solo_lectura: false, grupo: "Reportes HyCite" });

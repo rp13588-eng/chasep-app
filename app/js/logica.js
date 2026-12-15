@@ -180,6 +180,14 @@ export const SIN_DESTINO = "Elegir al reenviar";
  * La tarjeta "Entrar al portal" (tipo `portal`, worker/src/portal.ts): una pendiente para Alejandro, no un envío.
  * Su único destino es el paso por hacer: sin ✓ está pendiente y con ✓, hecha (el Worker la marca al llegar el corte).
  */
+/**
+ * Reportes privados (14-dic-2026): solo para Alejandro, nunca para los equipos. Hoy, "Mis bonos y fondo NL"
+ * (`bonos`). Igual que `TIPOS_PRIVADOS` en worker/src/privado.ts: sin Reenviar ni "Guardar imágenes en Fotos".
+ */
+export const TIPOS_PRIVADOS = ["bonos"];
+export const esPrivado = (card) => TIPOS_PRIVADOS.includes(card?.tipo);
+export const NOTA_PRIVADO = "Privado: solo para ti. No se reenvía a ningún grupo.";
+
 export const TIPO_PORTAL = "portal";
 export const esPortal = (card) => card?.tipo === TIPO_PORTAL;
 export const TEXTO_PORTAL = "Entrar al portal";

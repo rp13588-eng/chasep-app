@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   SIN_DESTINO, nombreDestino, pieTarjeta, textoDestinos, textoRespaldo, textoFechaHora, progresoDetalle,
-  clasificarArchivo, visorArchivos, enlaceSeguro, enlaceDeApp, linkDeAviso, mismoPie, archivosAReenviar, esPortal, textosMarca,
+  clasificarArchivo, visorArchivos, enlaceSeguro, enlaceDeApp, linkDeAviso, mismoPie, archivosAReenviar, esPortal, textosMarca, esPrivado, NOTA_PRIVADO,
 } from "../../app/js/logica.js";
 
 // 3-dic-2026 19:00 en CDMX (UTC-6)
@@ -319,4 +319,11 @@ test("textoBotonLink: el link_boton del meta manda; sin él, «Abrir dashboard»
     assert.equal(textoBotonLink({ link: "https://a.com/", link_boton: sin }), "Abrir dashboard");
   }
   assert.equal(textoBotonLink(null), "Abrir dashboard");
+});
+
+test("Mis bonos y fondo NL es privado; los demás reportes no", () => {
+  assert.equal(esPrivado({ tipo: "bonos" }), true);
+  assert.equal(esPrivado({ tipo: "chasep_interno" }), false);
+  assert.equal(esPrivado(null), false);
+  assert.match(NOTA_PRIVADO, /solo para ti/);
 });

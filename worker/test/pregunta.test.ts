@@ -111,6 +111,14 @@ describe("el contexto", () => {
     expect(ctx.fuentes.R2).toBeUndefined();
   });
 
+  it("no lee ni entrega Mis bonos y fondo NL (privado)", async () => {
+    await reporte("bonos-nov", "bonos", hace(1), "Bono noviembre $12,345");
+    const ctx = await armarContexto(E, Date.now());
+    expect(ctx.texto).not.toContain("12,345");
+    expect(ctx.texto).not.toContain("bonos-nov");
+    expect(Object.values(ctx.fuentes).some((f) => f.ruta?.includes("bonos-nov"))).toBe(false);
+  });
+
   it("sabe qué tengo pendiente", async () => {
     const ahora = Date.parse("2026-12-15T18:00:00Z");
     const alta = (texto: string, fecha: string | null, hecho: string | null = null) =>

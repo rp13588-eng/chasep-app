@@ -255,6 +255,14 @@ describe("POST /ingest", () => {
     expect(await contar("card_destinos", "aviso")).toBe(0);
   });
 
+  it("Mis bonos y fondo NL es privado: aviso y sin destinos, aunque el meta traiga uno", async () => {
+    await ingestar({ id: "bonos-1", tipo: "bonos", destinos: ["CHASEP interno"] });
+    expect(await card("bonos-1")).toMatchObject({ tipo: "bonos", estado: "aviso" });
+    expect(await contar("card_destinos", "bonos-1")).toBe(0);
+    await ingestar({ id: "bonos-1", tipo: "bonos", destinos: ["CHASEP interno"], titulo: "otra versión" });
+    expect(await contar("card_destinos", "bonos-1")).toBe(0);
+  });
+
   it("tipo sin destinos ni solo lectura guarda el destino 'Elegir al reenviar'", async () => {
     await ingestar({ id: "ponentes", tipo: "tmr_ponentes" });
     expect(await destinos("ponentes")).toEqual([{ destino: "Elegir al reenviar", marcado_en: null, marcado_por: null }]);

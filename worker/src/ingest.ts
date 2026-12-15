@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { esPrivado } from "./privado";
 import type { MiddlewareHandler } from "hono";
 import { textoBusqueda } from "./busqueda";
 import { leerConfig } from "./config";
@@ -165,6 +166,8 @@ function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | 
   // null = los destinos no cambian (al actualizar, si el payload no los trae).
   let destinos = e.destinos ?? (previa ? null : tipo.destinos);
   if (destinos?.length === 0 && !tipo.solo_lectura) destinos = [SIN_DESTINOS];
+  // Un reporte privado (Mis bonos y fondo NL) nunca lleva destinos, aunque el meta traiga alguno.
+  if (esPrivado(tipo.id)) destinos = previa ? null : [];
 
   // Cada archivo lleva un token nuevo; solo lo usan las filas que se insertan.
   const filas = JSON.stringify(e.archivos.map((a) => ({ ...a, token: tokenAleatorio() })));
