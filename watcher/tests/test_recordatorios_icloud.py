@@ -96,7 +96,7 @@ class PruebaLeer(unittest.TestCase):
         c = Corredor()
         ri.marcar("x-apple-reminder://A\"); hack(", True, c)
         self.assertEqual(c.llamadas[0][4], ri.MARCAR)
-        self.assertEqual(c.llamadas[0][5:], ["x-apple-reminder://A\"); hack(", "1", ""])
+        self.assertEqual(c.llamadas[0][5:], ["x-apple-reminder://A\"); hack(", "1", "", "4"])
         with self.assertRaises(ri.NoExiste):
             ri.marcar("x", False, Corredor(codigo=1, stderr="Error: Can't get object. (-1728)"))
 
@@ -104,8 +104,9 @@ class PruebaLeer(unittest.TestCase):
         # 14-dic-2026: buscar el id entre todos los recordatorios (completados incluidos) tardaba más de 90 s.
         c = Corredor()
         ri.marcar("x-apple-reminder://A", True, c, lista="pagos 15")
-        self.assertEqual(c.llamadas[0][5:], ["x-apple-reminder://A", "1", "pagos 15"])
+        self.assertEqual(c.llamadas[0][5:], ["x-apple-reminder://A", "1", "pagos 15", "4"])
         self.assertIn("argv[2]", ri.MARCAR)
+        self.assertIn("completed: false", ri.MARCAR)  # el mismo filtro que la lectura, no el id entre todos
 
 
 class PruebaRevisar(unittest.TestCase):
@@ -127,14 +128,14 @@ class PruebaRevisar(unittest.TestCase):
         revisar(cli, reloj, c)
         self.assertEqual(cli.hechas, [(7, None), (8, None)])
         marcados = [l[5:] for l in c.llamadas if l[4] == ri.MARCAR]
-        self.assertEqual(marcados, [["x-apple-reminder://A", "1", ""], ["x-apple-reminder://B", "0", ""]])
+        self.assertEqual(marcados, [["x-apple-reminder://A", "1", "", "4"], ["x-apple-reminder://B", "0", "", "4"]])
         # A los 60 s llega otra acción: se aplica y la foto sale ya, sin esperar los 5 min.
         reloj.t += ri.ACCIONES_CADA_S
         cli.acciones = [{"id": 9, "rid": "x-apple-reminder://A", "accion": "completar"}]
         self.assertEqual(revisar(cli, reloj, c), 2)
         self.assertEqual(len(cli.subidas), 2)
         # Ya leyó la foto: la acción 9 se busca en la lista de A.
-        self.assertEqual([l[5:] for l in c.llamadas if l[4] == ri.MARCAR][-1], ["x-apple-reminder://A", "1", "Personal"])
+        self.assertEqual([l[5:] for l in c.llamadas if l[4] == ri.MARCAR][-1], ["x-apple-reminder://A", "1", "Personal", "4"])
 
     def test_si_ya_no_existe_la_accion_queda_hecha_con_error(self):
         cli = ClienteFalso([{"id": 7, "rid": "x", "accion": "completar"}])
