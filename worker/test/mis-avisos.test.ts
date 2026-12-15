@@ -96,8 +96,8 @@ describe("rutas", () => {
     expect((await pedir("/mis-avisos", json("POST", { ...nuevo, cifra: "setenta" }))).status).toBe(400);
     expect((await pedir("/mis-avisos", json("POST", { ...nuevo, concepto: "ventas" }))).status).toBe(400);
   });
-  it("máximo 30", async () => {
-    for (let i = 0; i < 30; i++) expect((await pedir("/mis-avisos", json("POST", { ...nuevo, cifra: i }))).status).toBe(201);
+  it("máximo 50", async () => {
+    for (let i = 0; i < 50; i++) expect((await pedir("/mis-avisos", json("POST", { ...nuevo, cifra: i }))).status).toBe(201);
     expect((await pedir("/mis-avisos", json("POST", nuevo))).status).toBe(409);
   });
   it("cambiar la cifra deja avisar otra vez; pausar no; quitar", async () => {
@@ -217,5 +217,92 @@ describe("budget vs ritmo (15-dic-2026: «las dos»)", () => {
     await budget("X", "2026-12-15", "ALFA", 40, 100).run();
     const r = await app.request("https://worker.prueba/mis-avisos", { method: "POST", headers: { Authorization: `Bearer ${await sesionDePrueba()}`, "Content-Type": "application/json" }, body: JSON.stringify({ concepto: "ritmo", por: "subterritorio", equipo: "ALFA", condicion: "abajo", cifra: 90 }) }, env);
     expect(r.status).toBe(201);
+  });
+});
+
+describe("avisos libres", () => {
+  let auth: Record<string, string>;
+  const pedir = (ruta: string, init?: RequestInit) => Promise.resolve(app.request(`https://worker.prueba${ruta}`, init ?? {}, env));
+  const json = (metodo: string, cuerpo: unknown) => ({ method: metodo, headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+  const libre = { clase: "libre", texto: "Avísame si ALFA baja de lugar", entendido: "Te aviso cuando ALFA baje de lugar" };
+  const regla = { concepto: "budget", por: "subterritorio", equipo: "ALFA", condicion: "abajo", cifra: 70 };
+  const lista = async () => ((await (await pedir("/mis-avisos", { headers: auth })).json()) as any).avisos;
+  const fila = (id: number) => env.DB.prepare("SELECT * FROM mis_avisos WHERE id = ?").bind(id).first<Record<string, any>>();
+  const crearLibre = async (extra = "") => {
+    const r = await env.DB.prepare(`INSERT INTO mis_avisos (clase, texto, entendido, concepto, por, equipo, condicion, cifra, creado${extra ? ", " + extra.split("=")[0] : ""}) VALUES ('libre', 'T', 'E', 'libre', '', '', '', 0, '2026-12-01'${extra ? ", " + extra.split("=")[1] : ""}) RETURNING id`).first<{ id: number }>();
+    return r!.id;
+  };
+  beforeEach(async () => {
+    auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
+    await budget("X", "2026-12-10", "ALFA", 64, 100).run();
+  });
+
+  it("crea un libre y lo lista", async () => {
+    const r = await pedir("/mis-avisos", json("POST", libre));
+    expect(r.status).toBe(201);
+    const l = await lista();
+    expect(l).toHaveLength(1);
+    expect(l[0]).toMatchObject({ clase: "libre", texto: libre.texto, entendido: libre.entendido, cumple: false, actual: null, motivo: null });
+    expect(await fila(l[0].id)).toMatchObject({ concepto: "libre", por: "", equipo: "", condicion: "", cifra: 0 });
+  });
+  it("libre: texto de 2 caracteres o entendido de 161 → 400", async () => {
+    expect((await pedir("/mis-avisos", json("POST", { ...libre, texto: "ab" }))).status).toBe(400);
+    expect((await pedir("/mis-avisos", json("POST", { ...libre, entendido: "x".repeat(161) }))).status).toBe(400);
+    expect((await pedir("/mis-avisos", json("POST", { ...libre, entendido: "x".repeat(160) }))).status).toBe(201);
+  });
+  it("límite de 50 con mezcla", async () => {
+    for (let i = 0; i < 25; i++) await env.DB.prepare("INSERT INTO mis_avisos (concepto, por, equipo, condicion, cifra, creado) VALUES ('budget', 'subterritorio', 'ALFA', 'abajo', ?, '2026-12-01')").bind(i).run();
+    for (let i = 0; i < 25; i++) await crearLibre();
+    const r = await pedir("/mis-avisos", json("POST", libre));
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "limite" });
+    expect((await pedir("/mis-avisos", json("POST", { ...regla, clase: "regla" }))).status).toBe(409);
+  });
+  it("la regla acepta clase opcional", async () => {
+    expect((await pedir("/mis-avisos", json("POST", { ...regla, clase: "regla" }))).status).toBe(201);
+    expect((await lista())[0]).toMatchObject({ clase: "regla", actual: { valor: 64 } });
+  });
+  it("reemplazo regla → libre borra el estado", async () => {
+    await env.DB.prepare("INSERT INTO mis_avisos (concepto, por, equipo, condicion, cifra, creado, ultimo_dato, ultimo_aviso, nota) VALUES ('budget', 'subterritorio', 'ALFA', 'abajo', 70, '2026-12-01', '2026-12-10 X', '2026-12-10T18:00:00Z', 'n')").run();
+    const id = (await lista())[0].id;
+    const r = await pedir(`/mis-avisos/${id}`, json("PATCH", libre));
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as any).aviso).toMatchObject({ clase: "libre", ultimo_aviso: null, ultimo_dato: null, nota: null, cumple: false });
+    expect(await fila(id)).toMatchObject({ concepto: "libre", equipo: "", cifra: 0 });
+  });
+  it("reemplazo libre → regla", async () => {
+    const id = await crearLibre("cumple=1");
+    const r = await pedir(`/mis-avisos/${id}`, json("PATCH", { ...regla, clase: "regla" }));
+    expect(((await r.json()) as any).aviso).toMatchObject({ clase: "regla", equipo: "ALFA", cumple: false, texto: null });
+  });
+  it("apagar conserva cumple y motivo", async () => {
+    const id = await crearLibre("cumple=1");
+    await env.DB.prepare("UPDATE mis_avisos SET motivo = 'M1', ultimo_aviso = 'ya' WHERE id = ?").bind(id).run();
+    const r = await pedir(`/mis-avisos/${id}`, json("PATCH", { activo: false }));
+    expect(((await r.json()) as any).aviso).toMatchObject({ activo: false, cumple: true, motivo: "M1", ultimo_aviso: "ya", clase: "libre" });
+  });
+  it("No era esto: guarda el motivo (máx. 5) y calla", async () => {
+    const id = await crearLibre("cumple=1");
+    for (let i = 1; i <= 6; i++) {
+      await env.DB.prepare("UPDATE mis_avisos SET motivo = ?, ultimo_aviso = 'ya', callado = 0 WHERE id = ?").bind(`M${i}`, id).run();
+      expect((await pedir(`/mis-avisos/${id}`, json("PATCH", { opinion: "no" }))).status).toBe(200);
+    }
+    const f = await fila(id);
+    expect(JSON.parse(f!.rechazos)).toEqual(["M2", "M3", "M4", "M5", "M6"]);
+    expect(f!.callado).toBe(1);
+  });
+  it("No era esto en una regla o un libre sin aviso → 400", async () => {
+    await env.DB.prepare("INSERT INTO mis_avisos (concepto, por, equipo, condicion, cifra, creado, ultimo_aviso) VALUES ('budget', 'subterritorio', 'ALFA', 'abajo', 70, '2026-12-01', 'ya')").run();
+    const idRegla = (await lista())[0].id;
+    expect((await pedir(`/mis-avisos/${idRegla}`, json("PATCH", { opinion: "no" }))).status).toBe(400);
+    const idLibre = await crearLibre();
+    expect((await pedir(`/mis-avisos/${idLibre}`, json("PATCH", { opinion: "no" }))).status).toBe(400);
+  });
+  it("revisarMisAvisos ignora libres", async () => {
+    const pushes = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 201 }));
+    await crearLibre();
+    expect(await revisarMisAvisos(env, Date.parse("2026-12-15T10:00:00-06:00"))).toBe(0);
+    expect(pushes).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 });
