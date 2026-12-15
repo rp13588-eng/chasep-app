@@ -7,7 +7,7 @@ import { textoFecha, textoErrorCarga, controlPintado } from "./logica.js";
 import { rutaCorreo } from "./correo-logica.js";
 import { abrirSeccionCorreo } from "./correo.js";
 import { rutaReporte, rutaTarjeta, mensajePanel, esqueleto } from "./lista.js";
-import { TEMAS, temasInicio, kpiDeTema, saludo, fechaLarga, cuentasHoy } from "./inicio-logica.js";
+import { TEMAS, temasInicio, kpiDeTema, saludo, fechaLarga, cuentasHoy, accesosInicio } from "./inicio-logica.js";
 import { textoFila, cuentasFila } from "./pendientes-logica.js";
 import { cajaPregunta } from "./pregunta.js";
 import { h, cifras } from "./ui.js";
@@ -57,12 +57,14 @@ export function vistaInicio() {
   const hoy = h("section", { class: "inicio-hoy", "aria-label": "Lo de hoy" });
   const temas = h("div", { class: "inicio-temas" });
   const oficinaEl = h("div", { class: "inicio-oficina", hidden: true });
+  const accesosEl = h("nav", { class: "inicio-accesos", "aria-label": "Accesos rápidos" });
   const filaPendientes = h("small", {}, "Cargando…");
   const vista = h("section", { class: "vista inicio" },
     h("header", { class: "inicio-saludo" },
       h("div", {}, titulo, fecha, actualizadoEl),
       h("div", { class: "inicio-emblema", "aria-hidden": "true" }, h("img", { src: "icons/emblema.png", alt: "", width: 24, height: 26 }))),
     hoy,
+    accesosEl,
     oficinaEl,
     h("a", { class: "inicio-resumen", href: "#/resumen" },
       h("span", { class: "inicio-resumen-sol", "aria-hidden": "true" }, "☀"),
@@ -287,12 +289,16 @@ export function vistaInicio() {
     filaPendientes.textContent = pendientes ? textoFila(pendientes.abiertos, pendientes.hoy, pendientes.vencidos) : resumen || error ? "Ver y anotar lo que te toca" : "Cargando…";
     if (!resumen) {
       hoy.replaceChildren();
+      accesosEl.replaceChildren();
       temas.replaceChildren(error
         ? mensajePanel(textoErrorCarga("el inicio", error instanceof SinConexion, reintentos, false), { alReintentar: () => { reintentos += 1; cargar(); } })
         : esqueleto());
       return;
     }
     hoy.replaceChildren(...dibujarHoy());
+    accesosEl.replaceChildren(...accesosInicio(resumen, oficina).map((a) => h("a", { class: `inicio-acceso${a.aviso ? " aviso" : ""}`, href: a.href },
+      h("span", { class: "inicio-acceso-icono", "aria-hidden": "true" }, a.icono),
+      h("span", { class: "inicio-acceso-textos" }, h("b", {}, a.titulo), h("small", {}, a.nota)))));
     const tarjetas = (oficina ?? []).map(tarjetaInicio).filter(Boolean);
     oficinaEl.replaceChildren(...tarjetas);
     oficinaEl.hidden = !tarjetas.length;

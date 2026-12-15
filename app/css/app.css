@@ -1210,3 +1210,16 @@ a.pendiente-textos b { color: var(--navy); }
 .accion-intro { margin: 0; font-size: 13px; color: var(--plata); }
 .accion.prevista { border-color: color-mix(in srgb, var(--azul) 35%, transparent); }
 .accion-lanzar { padding: 8px 22px; }
+
+/* Accesos rápidos del Inicio: Acciones Plaud, Mis bonos y cada sucursal (inicio-logica.js, accesosInicio). */
+.inicio-accesos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 22px; }
+.inicio-accesos:empty { display: none; }
+.inicio-acceso { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; text-decoration: none; color: inherit;
+  background: var(--panel, color-mix(in srgb, var(--plata) 10%, transparent)); border: 1px solid color-mix(in srgb, var(--plata) 22%, transparent); }
+.inicio-acceso.aviso { border-color: color-mix(in srgb, var(--azul) 60%, transparent); }
+.inicio-acceso-icono { font-size: 20px; flex: none; }
+.inicio-acceso-textos { display: flex; flex-direction: column; min-width: 0; }
+.inicio-acceso-textos b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inicio-acceso-textos small { font-size: 12px; color: var(--plata); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inicio-acceso.aviso .inicio-acceso-textos small { color: var(--azul); font-weight: 600; }
+@media (min-width: 700px) { .inicio-accesos { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
