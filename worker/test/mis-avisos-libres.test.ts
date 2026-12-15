@@ -6,7 +6,7 @@ import worker, { app } from "../src/index";
 import { contextoAvisos, CRON_AVISOS, huellaOficina, marcarNovedad, novedades, revisarAvisosLibres, type Estado } from "../src/mis-avisos-libres";
 // @ts-expect-error: Vite lo entrega como texto (`?raw`).
 import wranglerToml from "../wrangler.toml?raw";
-import { sesionDePrueba, suscripcionDePrueba } from "./ayudas";
+import { ingestar, sesionDePrueba, suscripcionDePrueba } from "./ayudas";
 
 const E = { ...env, CLAUDE_SIMULADO: "1" } as Cloudflare.Env;
 const cdmx = (dia: string, hhmm: string) => Date.parse(`${dia}T${hhmm}:00-06:00`);
@@ -34,10 +34,14 @@ const libre = async (id: number, extra: Record<string, unknown> = {}) => {
 };
 const fila = (id = 1) => env.DB.prepare("SELECT * FROM mis_avisos WHERE id = ?").bind(id).first<Record<string, any>>();
 
-const tarjeta = (id: string, actualizado: number, kpi: string | null = null, tipo = "budget", extra: { importado?: number; titulo?: string } = {}) =>
-  env.DB.prepare(
-    "INSERT INTO cards (id, tipo, titulo, fecha, generado, estado, kpi, importado, creado, actualizado) VALUES (?1, ?2, ?3, ?4, ?4, 'aviso', ?5, ?6, ?4, ?4)",
-  ).bind(id, tipo, extra.titulo ?? `Tarjeta ${id}`, iso(actualizado), kpi, extra.importado ?? 0).run();
+/** Una tarjeta que llegó a esa hora. */
+const tarjeta = (id: string, llego: number, kpi: string | null = null, tipo = "budget", extra: { importado?: number; titulo?: string } = {}) =>
+  env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO cards (id, tipo, titulo, fecha, generado, estado, kpi, importado, creado, actualizado) VALUES (?1, ?2, ?3, ?4, ?4, 'aviso', ?5, ?6, ?4, ?4)",
+    ).bind(id, tipo, extra.titulo ?? `Tarjeta ${id}`, iso(llego), kpi, extra.importado ?? 0),
+    env.DB.prepare("INSERT INTO llegadas (card_id, tipo, en) VALUES (?, ?, ?)").bind(id, tipo, iso(llego)),
+  ]);
 
 const correo = (mensaje: string, clasificado: number, razon: string, importante = 1, opinion: string | null = null) =>
   env.DB.prepare(
@@ -132,7 +136,7 @@ describe("cuándo revisa", () => {
     await tarjeta("vieja", MEDIODIA - 3_600_000, "ALFA 4.º lugar");
     // Antes de las 8:00 no toca la revisión del día: solo guarda el estado.
     const siete = cdmx(HOY, "07:00");
-    await env.DB.prepare("UPDATE cards SET actualizado = ?").bind(iso(siete - 3_600_000)).run();
+    await env.DB.prepare("UPDATE llegadas SET en = ?").bind(iso(siete - 3_600_000)).run();
     expect(await revisarAvisosLibres(E, siete)).toBe(0);
     expect(peticionesClaude()).toHaveLength(0);
     const e = (await leerEstado())!;
@@ -247,7 +251,7 @@ describe("cuándo suena", () => {
     espia.mockRestore();
     expect(pushes).toBe(1);
     expect(JSON.parse(textos.at(-1)!)).toMatchObject({ titulo: "🔔 Te aviso si ALFA baja de lugar (1)", cuerpo: "ALFA bajó al 4.º lugar", url: "#/mis-avisos", tag: "mis-avisos-1" });
-    expect(await fila()).toMatchObject({ cumple: 1, callado: 0, motivo: "ALFA bajó al 4.º lugar", ultimo_aviso: iso(MEDIODIA) });
+    expect(await fila()).toMatchObject({ cumple: 1, callado: 0, motivo: "ALFA bajó al 4.º lugar", motivo_aviso: "ALFA bajó al 4.º lugar", ultimo_aviso: iso(MEDIODIA) });
     expect(await leerEstado()).toMatchObject({ cursor: iso(MEDIODIA), llamadas_hoy: 2, novedad: false });
     const p = peticionesClaude()[0] as any;
     expect(p.model).toBe("claude-haiku-5-5");
@@ -268,7 +272,7 @@ describe("cuándo suena", () => {
     const r = await revisarAvisosLibres(E, MEDIODIA);
     const textos = espia.mock.calls.map(([t]) => t ?? "").filter((t) => t.startsWith('{"titulo"'));
     espia.mockRestore();
-    const marcados = await env.DB.prepare("SELECT COUNT(*) AS n FROM mis_avisos WHERE cumple = 1 AND ultimo_aviso = ?").bind(iso(MEDIODIA)).first<{ n: number }>();
+    const marcados = await env.DB.prepare("SELECT COUNT(*) AS n FROM mis_avisos WHERE cumple = 1 AND ultimo_aviso = ? AND motivo_aviso = motivo").bind(iso(MEDIODIA)).first<{ n: number }>();
     return { r, marcados: marcados!.n, avisos: textos.map((t) => JSON.parse(t) as { titulo: string; cuerpo: string; url: string; tag: string }) };
   }
 
@@ -300,7 +304,7 @@ describe("cuándo suena", () => {
     contestar({ id: 1, cumple: true, motivo: "ALFA sigue abajo" });
     expect(await revisarAvisosLibres(E, MEDIODIA + MIN10)).toBe(0);
     expect(pushes).toBe(1);
-    expect(await fila()).toMatchObject({ cumple: 1, motivo: "ALFA sigue abajo", ultimo_aviso: iso(MEDIODIA) });
+    expect(await fila()).toMatchObject({ cumple: 1, motivo: "ALFA sigue abajo", motivo_aviso: "ALFA bajó", ultimo_aviso: iso(MEDIODIA) });
     expect(pedido(1)).toContain("Hoy: se cumple · Motivo anterior: ALFA bajó");
   });
 
@@ -455,6 +459,21 @@ describe("fallos y carreras", () => {
     expect(await fila()).toMatchObject({ callado: 1, cumple: cumple ? 1 : 0 });
   });
 
+  it("si apagan todos los avisos antes de preguntar, no llama ni cuenta la llamada", async () => {
+    await libre(1);
+    await yaRevisado({ novedad: true });
+    const antes = await leerEstado();
+    // Justo mientras se arma el contexto (el ranking se lee de R2).
+    const espia = vi.spyOn(env.ARCHIVOS, "get").mockImplementation((async () => {
+      await env.DB.prepare("UPDATE mis_avisos SET activo = 0").run();
+      return null;
+    }) as never);
+    expect(await revisarAvisosLibres(E, MEDIODIA)).toBe(0);
+    expect(espia).toHaveBeenCalled();
+    expect(peticionesClaude()).toHaveLength(0);
+    expect(await leerEstado()).toEqual(antes);
+  });
+
   it("la fila queda marcada aunque el push falle", async () => {
     await libre(1);
     await yaRevisado();
@@ -463,6 +482,37 @@ describe("fallos y carreras", () => {
     contestar({ id: 1, cumple: true, motivo: "ALFA bajó" });
     await revisarAvisosLibres(E, MEDIODIA);
     expect(await fila()).toMatchObject({ cumple: 1, ultimo_aviso: iso(MEDIODIA) });
+  });
+});
+
+describe("No era esto", () => {
+  const CORREO = "Correo de Banco: te piden un pago";
+  const noEra = async () => (await (await pedir("/mis-avisos/1", { method: "PATCH", body: JSON.stringify({ opinion: "no" }) })).json<any>()).aviso;
+  /** Una corrida con algo nuevo y el veredicto dado. */
+  const corrida = async (i: number, cumple: boolean, motivo: string) => {
+    const t = MEDIODIA + i * MIN10;
+    await tarjeta(`t${i}`, t - 1000);
+    contestar({ id: 1, cumple, motivo });
+    return revisarAvisosLibres(E, t);
+  };
+  beforeEach(async () => {
+    await libre(1);
+    await yaRevisado();
+    expect(await corrida(0, true, CORREO)).toBe(1);
+  });
+
+  it("tras un veredicto que no, guarda lo que decía el push, no calla, y el siguiente sí suena", async () => {
+    await corrida(1, false, "No ha llegado correo de Banco");
+    expect(await fila()).toMatchObject({ motivo: "No ha llegado correo de Banco", motivo_aviso: CORREO });
+    expect(await noEra()).toMatchObject({ callado: false, motivo_aviso: null, opinable: false, rechazos: JSON.stringify([CORREO]) });
+    expect(await corrida(2, true, "Correo de Banco: otro")).toBe(1);
+    expect(pedido(2)).toContain(`Alejandro dijo que esto NO era: ${CORREO}`);
+  });
+
+  it("si se sigue cumpliendo con otro motivo, guarda lo que decía el push y lo calla", async () => {
+    await corrida(1, true, "Banco insiste");
+    expect(await noEra()).toMatchObject({ cumple: true, callado: true, motivo: "Banco insiste", rechazos: JSON.stringify([CORREO]) });
+    expect(await corrida(2, true, "Banco sigue")).toBe(0);
   });
 });
 
@@ -519,6 +569,25 @@ describe("LO NUEVO", () => {
     expect(l[0]).toMatch(/^Reporte .+: Tarjeta t1 · KPI ALFA 64 %$/);
     expect(l[1]).toBe("Correo importante de Banco: Te piden autorizar un pago");
     expect(l[2]).toMatch(/^No llegó .+/);
+  });
+
+  it("editar el pie de una tarjeta no cuenta como nuevo; que vuelva a llegar, sí, y en una sola línea", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: MEDIODIA - 3_600_000 });
+    auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
+    expect((await ingestar({ id: "k1", tipo: "kof", titulo: "Corte uno" })).status).toBeLessThan(300);
+    await libre(1);
+    await yaRevisado();
+    vi.setSystemTime(MEDIODIA - 60_000);
+    expect((await pedir("/cards/k1", { method: "PATCH", body: JSON.stringify({ pie: "Pie editado" }) })).status).toBe(200);
+    await revisarAvisosLibres(E, MEDIODIA);
+    expect(peticionesClaude()).toHaveLength(0);
+    for (const s of [60_000, 90_000]) {
+      vi.setSystemTime(MEDIODIA + s);
+      expect((await ingestar({ id: "k1", tipo: "kof", titulo: "Corte uno" })).status).toBeLessThan(300);
+    }
+    await revisarAvisosLibres(E, MEDIODIA + MIN10);
+    expect(peticionesClaude()).toHaveLength(1);
+    expect(loNuevo()).toMatch(/^Reporte [^\n]+: Corte uno$/);
   });
 
   it("hasta 40 líneas, las más nuevas", async () => {

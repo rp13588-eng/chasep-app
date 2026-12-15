@@ -12,9 +12,9 @@ import { ahoraISO } from "./util";
 
 export const MAX_AVISOS = 50;
 
-export type FilaAviso = { id: number; clase: "regla" | "libre"; texto: string | null; entendido: string | null; cumple: number; callado: number; motivo: string | null; rechazos: string | null; concepto: Concepto | "libre"; por: Por; equipo: string; condicion: "abajo" | "arriba"; cifra: number; activo: number; creado: string; ultimo_dato: string | null; ultimo_valor: number | null; ultimo_aviso: string | null; nota: string | null };
+export type FilaAviso = { id: number; clase: "regla" | "libre"; texto: string | null; entendido: string | null; cumple: number; callado: number; motivo: string | null; motivo_aviso: string | null; rechazos: string | null; concepto: Concepto | "libre"; por: Por; equipo: string; condicion: "abajo" | "arriba"; cifra: number; activo: number; creado: string; ultimo_dato: string | null; ultimo_valor: number | null; ultimo_aviso: string | null; nota: string | null };
 type Fila = FilaAviso;
-const salida = (f: Fila) => ({ ...f, activo: Boolean(f.activo), cumple: Boolean(f.cumple), callado: Boolean(f.callado) });
+const salida = (f: Fila) => ({ ...f, activo: Boolean(f.activo), cumple: Boolean(f.cumple), callado: Boolean(f.callado), opinable: f.motivo_aviso !== null });
 
 const Concepto_ = z.enum(["budget", "ritmo", "compras", "financiamiento"]);
 const Por_ = z.enum(["red", "subterritorio", "compania"]);
@@ -76,13 +76,14 @@ misAvisos.patch("/mis-avisos/:id", exigirSesion, async (c) => {
   const actual = Number.isInteger(id) ? await leer(c.env.DB, id) : null;
   if (!actual) return c.json({ error: "no existe" }, 404);
   const cuerpo = await c.req.json().catch(() => null);
-  const BORRA = "cumple = 0, callado = 0, motivo = NULL, rechazos = NULL, ultimo_dato = NULL, ultimo_valor = NULL, ultimo_aviso = NULL, nota = NULL";
+  const BORRA = "cumple = 0, callado = 0, motivo = NULL, motivo_aviso = NULL, rechazos = NULL, ultimo_dato = NULL, ultimo_valor = NULL, ultimo_aviso = NULL, nota = NULL";
   if (cuerpo && typeof cuerpo === "object" && "opinion" in cuerpo) {
-    // "No era esto": solo un libre que ya avisó. Guarda el motivo (hasta 5) y lo calla.
-    if (!Opinion.safeParse(cuerpo).success || actual.clase !== "libre" || !actual.ultimo_aviso) return c.json({ error: "datos" }, 400);
+    // "No era esto": solo un libre con un push por opinar. Guarda lo que decía ese push (hasta 5). Lo calla solo si se
+    // sigue cumpliendo: si ya dejó de cumplirse, el siguiente sí tiene que sonar.
+    if (!Opinion.safeParse(cuerpo).success || actual.clase !== "libre" || !actual.motivo_aviso) return c.json({ error: "datos" }, 400);
     const previos: string[] = actual.rechazos ? JSON.parse(actual.rechazos) : [];
-    const rechazos = (actual.motivo ? [...previos, actual.motivo] : previos).slice(-5);
-    await c.env.DB.prepare("UPDATE mis_avisos SET rechazos = ?, callado = 1 WHERE id = ?").bind(JSON.stringify(rechazos), id).run();
+    const rechazos = [...previos, actual.motivo_aviso].slice(-5);
+    await c.env.DB.prepare("UPDATE mis_avisos SET rechazos = ?, callado = CASE WHEN cumple = 1 THEN 1 ELSE callado END, motivo_aviso = NULL WHERE id = ?").bind(JSON.stringify(rechazos), id).run();
     return c.json({ aviso: salida((await leer(c.env.DB, id))!) });
   }
   if (cuerpo && typeof cuerpo === "object" && "clase" in cuerpo) {

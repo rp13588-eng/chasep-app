@@ -83,8 +83,11 @@ export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise
 
 export default {
   fetch: app.fetch,
-  // Dos crons. CRON_AVISOS solo revisa los avisos libres (mis-avisos-libres.ts). El principal, cada 10 min: revisa los reportes que no llegaron, recuerda el portal pendiente y clasifica el correo nuevo (Importantes). En el minuto 0 de cada hora corre además el
-  // resumen de la mañana (resumen.ts), que solo sale en la primera hora después del silencio (6:00 CDMX).
+  // Dos crons, cada uno cada 10 min:
+  // - CRON_AVISOS, 5 min después del principal: solo revisa los avisos libres (mis-avisos-libres.ts).
+  // - El principal (alCron): revisa los reportes que no llegaron, recuerda el portal pendiente y clasifica el correo
+  //   nuevo (Importantes), entre otras cosas. En el minuto 0 de cada hora corre además el resumen de la mañana
+  //   (resumen.ts), que solo sale en la primera hora después del silencio (6:00 CDMX).
   scheduled(evento, env, ctx) {
     ctx.waitUntil(
       evento.cron === CRON_AVISOS

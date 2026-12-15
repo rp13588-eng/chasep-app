@@ -61,11 +61,11 @@ async function leerEstado(db: D1Database): Promise<Estado | null> {
   }
 }
 
-/** Cambia solo los campos dados, sin tocar los demás. */
-function cambiarEstado(db: D1Database, campos: Partial<Estado>): D1PreparedStatement {
+/** Cambia solo los campos dados, sin tocar los demás. `si`: una condición más en SQL. */
+function cambiarEstado(db: D1Database, campos: Partial<Estado>, si = "1"): D1PreparedStatement {
   const pares = Object.entries(campos);
   return db
-    .prepare(`UPDATE config SET valor = json_set(valor, ${pares.map(([k]) => `'$.${k}', json(?)`).join(", ")}), actualizado = ? WHERE clave = ?`)
+    .prepare(`UPDATE config SET valor = json_set(valor, ${pares.map(([k]) => `'$.${k}', json(?)`).join(", ")}), actualizado = ? WHERE clave = ? AND ${si}`)
     .bind(...pares.map(([, v]) => JSON.stringify(v)), ahoraISO(), CLAVE);
 }
 
@@ -92,13 +92,16 @@ export async function vigilancia(env: Cloudflare.Env, ahoraMs: number): Promise<
 
 type FilaNueva = { clase: "reporte" | "correo" | "falta"; tipo: string; texto: string; detalle: string | null };
 
-/** Lo que llegó después de `desde`, de lo más viejo a lo más nuevo (las últimas 40 líneas). Sin importados ni privados. */
+/**
+ * Lo que llegó después de `desde`, de lo más viejo a lo más nuevo (las últimas 40 líneas). Sin importados ni privados.
+ * Los reportes salen de `llegadas` y no de `cards.actualizado`, que también cambia cuando Alejandro edita el pie.
+ */
 export async function novedades(env: Cloudflare.Env, desde: string, config?: Config): Promise<string[]> {
   const { tipos } = config ?? (await leerConfig(env.DB));
   const nombre = (tipo: string) => tipos.find((t) => t.id === tipo)?.nombre ?? tipo;
   const { results } = await env.DB.prepare(
-    `SELECT 'reporte' AS clase, tipo, titulo AS texto, kpi AS detalle, actualizado AS cuando FROM cards
-      WHERE actualizado > ?1 AND importado = 0 AND tipo NOT IN (SELECT value FROM json_each(?2))
+    `SELECT 'reporte' AS clase, c.tipo, c.titulo AS texto, c.kpi AS detalle, MAX(l.en) AS cuando FROM llegadas l JOIN cards c ON c.id = l.card_id
+      WHERE l.en > ?1 AND c.importado = 0 AND c.tipo NOT IN (SELECT value FROM json_each(?2)) GROUP BY c.id
      UNION ALL
      SELECT 'correo', '', de_nombre, razon, clasificado FROM correo_importancia
       WHERE importante = 1 AND clasificado > ?1 AND (opinion IS NULL OR opinion <> 'no')
@@ -332,9 +335,11 @@ export async function revisarAvisosLibres(env: Cloudflare.Env, ahoraMs: number):
   // un aviso cuya novedad se consume aquí ya viene en la lista, y uno que llegue después la vuelve a marcar.
   const [lectura] = await db.batch<FilaAviso & { novedad: number | null }>([
     db.prepare("SELECT m.*, (SELECT json_extract(valor, '$.novedad') FROM config WHERE clave = ?) AS novedad FROM mis_avisos m WHERE m.activo = 1 AND m.clase = 'libre' ORDER BY m.id").bind(CLAVE),
-    cambiarEstado(db, { dia_llamadas: hoy, llamadas_hoy: llamadas + 1, novedad: false }),
+    cambiarEstado(db, { dia_llamadas: hoy, llamadas_hoy: llamadas + 1, novedad: false }, "EXISTS (SELECT 1 FROM mis_avisos WHERE activo = 1 AND clase = 'libre')"),
   ]);
   const avisos = lectura.results;
+  // Los apagaron todos mientras se armaba el contexto: no hay qué preguntar, y la llamada no se contó.
+  if (!avisos.length) return 0;
 
   let sonaron: { id: number; entendido: string; motivo: string }[];
   try {
@@ -346,7 +351,7 @@ export async function revisarAvisosLibres(env: Cloudflare.Env, ahoraMs: number):
            callado = CASE WHEN v.cumple = 0 AND mis_avisos.callado = v.callado THEN 0 ELSE mis_avisos.callado END
          ${CON_VEREDICTO} AND NOT (${SUENA})`,
       ).bind(veredictos),
-      db.prepare(`UPDATE mis_avisos SET cumple = 1, motivo = v.motivo, ultimo_aviso = ?2 ${CON_VEREDICTO} AND ${SUENA} RETURNING id, entendido, motivo`).bind(veredictos, ahora),
+      db.prepare(`UPDATE mis_avisos SET cumple = 1, motivo = v.motivo, motivo_aviso = v.motivo, ultimo_aviso = ?2 ${CON_VEREDICTO} AND ${SUENA} RETURNING id, entendido, motivo`).bind(veredictos, ahora),
       // `novedad` no se toca: si está en true, la puso un POST mientras Claude contestaba.
       cambiarEstado(db, { cursor: ahora, ...(oficina ? { huella_oficina: oficina.huella } : {}), ...(pasadasLas8 ? { ultimo_dia: hoy } : {}) }),
     ]);

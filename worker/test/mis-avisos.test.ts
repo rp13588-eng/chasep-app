@@ -277,26 +277,40 @@ describe("avisos libres", () => {
   });
   it("apagar conserva cumple y motivo", async () => {
     const id = await crearLibre("cumple=1");
-    await env.DB.prepare("UPDATE mis_avisos SET motivo = 'M1', ultimo_aviso = 'ya' WHERE id = ?").bind(id).run();
+    await env.DB.prepare("UPDATE mis_avisos SET motivo = 'M1', motivo_aviso = 'M0', ultimo_aviso = 'ya' WHERE id = ?").bind(id).run();
     const r = await pedir(`/mis-avisos/${id}`, json("PATCH", { activo: false }));
-    expect(((await r.json()) as any).aviso).toMatchObject({ activo: false, cumple: true, motivo: "M1", ultimo_aviso: "ya", clase: "libre" });
+    expect(((await r.json()) as any).aviso).toMatchObject({ activo: false, cumple: true, motivo: "M1", motivo_aviso: "M0", opinable: true, ultimo_aviso: "ya", clase: "libre" });
   });
-  it("No era esto: guarda el motivo (máx. 5) y calla", async () => {
+  it("No era esto: guarda el motivo del push (máx. 5) y calla si se sigue cumpliendo", async () => {
     const id = await crearLibre("cumple=1");
     for (let i = 1; i <= 6; i++) {
-      await env.DB.prepare("UPDATE mis_avisos SET motivo = ?, ultimo_aviso = 'ya', callado = 0 WHERE id = ?").bind(`M${i}`, id).run();
+      await env.DB.prepare("UPDATE mis_avisos SET motivo = 'otro', motivo_aviso = ?, callado = 0 WHERE id = ?").bind(`M${i}`, id).run();
+      expect((await lista())[0]).toMatchObject({ motivo_aviso: `M${i}`, opinable: true });
       expect((await pedir(`/mis-avisos/${id}`, json("PATCH", { opinion: "no" }))).status).toBe(200);
     }
     const f = await fila(id);
     expect(JSON.parse(f!.rechazos)).toEqual(["M2", "M3", "M4", "M5", "M6"]);
-    expect(f!.callado).toBe(1);
+    expect(f).toMatchObject({ callado: 1, motivo_aviso: null, motivo: "otro" });
+    expect((await lista())[0].opinable).toBe(false);
+    // Ya opinó de ese push: otra vez no hay de qué.
+    expect((await pedir(`/mis-avisos/${id}`, json("PATCH", { opinion: "no" }))).status).toBe(400);
   });
-  it("No era esto en una regla o un libre sin aviso → 400", async () => {
+  it("No era esto cuando ya no se cumple: guarda el motivo sin callar", async () => {
+    const id = await crearLibre("motivo_aviso='M1'");
+    expect((await pedir(`/mis-avisos/${id}`, json("PATCH", { opinion: "no" }))).status).toBe(200);
+    expect(await fila(id)).toMatchObject({ callado: 0, motivo_aviso: null, rechazos: '["M1"]' });
+  });
+  it("No era esto en una regla o un libre sin push por opinar → 400", async () => {
     await env.DB.prepare("INSERT INTO mis_avisos (concepto, por, equipo, condicion, cifra, creado, ultimo_aviso) VALUES ('budget', 'subterritorio', 'ALFA', 'abajo', 70, '2026-12-01', 'ya')").run();
     const idRegla = (await lista())[0].id;
     expect((await pedir(`/mis-avisos/${idRegla}`, json("PATCH", { opinion: "no" }))).status).toBe(400);
-    const idLibre = await crearLibre();
+    const idLibre = await crearLibre("ultimo_aviso='ya'");
     expect((await pedir(`/mis-avisos/${idLibre}`, json("PATCH", { opinion: "no" }))).status).toBe(400);
+  });
+  it("reemplazar un libre borra motivo_aviso", async () => {
+    const id = await crearLibre("motivo_aviso='M1'");
+    expect((await pedir(`/mis-avisos/${id}`, json("PATCH", libre))).status).toBe(200);
+    expect((await fila(id))!.motivo_aviso).toBeNull();
   });
   it("revisarMisAvisos ignora libres", async () => {
     const pushes = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 201 }));
