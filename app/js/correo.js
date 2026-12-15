@@ -3,8 +3,9 @@
 // Pendientes, Publicidad, Avisos) con filtros de 7 / 30 días y "Solo no leídos". Parte 2: abrir un correo (#/correo/<id>)
 // sin marcarlo leído, con Abrir en Gmail, Marcar leído, Pendiente (estrella) y Archivar (pregunta antes, con Deshacer).
 // Parte 3: en Publicidad y Avisos, "Seleccionar" varias para archivarlas o mandarlas a la papelera (pregunta antes, con
-// Deshacer), y "Darme de baja", que abre el correo en Gmail. Parte 4: "Responder": se escribe, se revisa a quién va
-// (los destinatarios los arma el Worker) y el texto completo, y solo se envía con "Sí, enviar".
+// Deshacer), y "Darme de baja", que abre el correo en Gmail. Parte 4: "Responder", con "Para" y "Cc" a la vista (los
+// arma el Worker). Desde el 14-dic-2026 "Enviar" no pregunta: la app vuelve a la bandeja sin esa conversación y la
+// respuesta sale a los 5 s, con "Deshacer" mientras tanto (si la app se va al fondo, sale en ese momento).
 // El cuerpo va en un iframe que sirve el Worker con su propia CSP: sin scripts y sin imágenes de internet hasta pedirlas.
 // La sección y los filtros se recuerdan mientras la app esté abierta. Se recarga al volver a la app y cada 2 min mientras se ve.
 import { pedir, ErrorApi, SinConexion } from "./api.js";
@@ -12,8 +13,9 @@ import { API } from "./config.js";
 import { ir } from "./rutas.js";
 import { obtener } from "./sesion.js";
 import { textoFecha, textoFechaHora, textoErrorCarga, controlPintado } from "./logica.js";
+import { colaQuitar } from "./pendientes-logica.js";
 import {
-  SECCIONES_CORREO, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo,
+  SECCIONES_CORREO, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo, textoEnviando,
   seccionConLote, trozos, textoConfirmarLote, textoLote, opinionNueva, accionDeslizar, textoDeslizar,
   CUENTAS_CORREO, seccionesDe, cuentaDeId, rutaDetalleCorreo, rutaMarcarLeido, enlaceMail,
 } from "./correo-logica.js";
@@ -174,14 +176,17 @@ function panelIcloud({ rechazado }) {
       : "Faltan ICLOUD_USUARIO e ICLOUD_CLAVE_APP en el Worker."));
 }
 
-/** Aviso abajo con un botón (Deshacer). Se quita solo a los 8 s o al tocar el botón. */
-function avisoConAccion(texto, boton, alPulsar) {
+/** Aviso abajo con un botón (Deshacer). Se quita solo a los `duraMs` (8 s) o al tocar el botón. */
+function avisoConAccion(texto, boton, alPulsar, duraMs = 8000) {
   document.querySelector(".aviso")?.remove();
   const el = h("div", { class: "aviso aviso-accion", role: "status" }, h("span", {}, texto),
     h("button", { class: "aviso-boton", type: "button", onclick: () => { el.remove(); alPulsar(); } }, boton));
   document.body.append(el);
-  setTimeout(() => el.remove(), 8000);
+  setTimeout(() => el.remove(), duraMs);
+  return el;
 }
+
+const ESPERA_ENVIO_MS = 5000;
 
 export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   let estado = null; // GET /correo/estado
@@ -211,9 +216,14 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   let confirmandoArchivar = false;
   let ocupado = false;
   let turnoLector = 0;
-  // Parte 4: responder. Se escribe, se revisa (a quién va y el texto completo) y solo se envía al confirmar.
-  let respuesta = null; // { abierta, texto, todos, revisando, enviando }
+  // Parte 4: responder. "Para" y "Cc" siempre a la vista; desde el 14-dic-2026 "Enviar" no pregunta: la app
+  // regresa a la bandeja (sin esa conversación) y la respuesta sale a los 5 s, con "Deshacer" mientras tanto.
+  let respuesta = null; // { abierta, texto, todos }
   let cajaRespuesta = null;
+  let borrador = null; // { id, texto, todos }: vuelve a la caja al abrir ese correo (Deshacer o un envío que falló)
+  const ocultos = new Set(); // hilos respondidos (o saliendo) en esta visita: no se pintan en la lista
+  const porEnviar = new Map(); // hilo -> { cuerpo, id, texto, todos }
+  const colaEnvio = colaQuitar({ esperarMs: ESPERA_ENVIO_MS, enviar: (hilo) => salirRespuesta(hilo) });
 
   const subtitulo = h("span", { class: "subtitulo" }, " ");
   // Las dos cuentas, como pestañas.
@@ -254,7 +264,8 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
       if (estado.conectado) {
         const r = await pedir(rutaMensajes({ ...filtros, pagina: mas ? siguiente : null }));
         if (t !== turno) return;
-        mensajes = mas ? mensajes.concat(r.mensajes) : r.mensajes;
+        const nuevos = r.mensajes.filter((m) => !ocultos.has(m.hilo));
+        mensajes = mas ? mensajes.concat(nuevos) : nuevos;
         siguiente = r.siguiente ?? null;
         sinLista = Boolean(r.sin_lista);
         sinClaude = r.activo === false;
@@ -501,6 +512,10 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
       if (t !== turnoLector) return;
       detalle = d;
       imagenes = conImagenes;
+      if (borrador?.id === idCorreo && d.respuesta) {
+        respuesta = { abierta: true, texto: borrador.texto, todos: borrador.todos };
+        borrador = null;
+      }
     } catch (err) {
       if (t !== turnoLector) return;
       if (err instanceof ErrorApi && err.estado === 409) {
@@ -652,43 +667,69 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
 
   function abrirRespuesta() {
     // Si ya había escrito algo en este correo y canceló, lo recupera.
-    respuesta = { texto: "", todos: false, ...respuesta, abierta: true, revisando: false, enviando: false };
+    respuesta = { texto: "", todos: false, ...respuesta, abierta: true };
     pintarLector();
     cajaRespuesta?.querySelector("textarea")?.focus();
   }
 
   const destinatariosDe = () => ({ para: detalle.respuesta.para, cc: respuesta.todos ? detalle.respuesta.cc_todos : [] });
 
-  async function enviarRespuesta() {
-    if (!respuesta || respuesta.enviando) return;
-    respuesta.enviando = true;
-    pintarRespuesta();
+  /** "Enviar": guarda lo que saldría, regresa a la bandeja sin esa conversación y deja 5 s para Deshacer. */
+  function programarRespuesta() {
+    if (!respuesta?.texto.trim() || !detalle) return;
     const { para, cc } = destinatariosDe();
-    try {
-      const r = await pedir("/correo/responder", { metodo: "POST", cuerpo: { id: detalle.id, texto: respuesta.texto, todos: respuesta.todos, para, cc } });
-      respuesta = null;
-      // Respondido = leído: el Worker ya le quitó a la conversación lo no leído en Gmail.
-      if (r?.leido) { detalle.no_leido = false; actualizarEnLista({ no_leido: false }); }
+    const hilo = detalle.hilo;
+    porEnviar.set(hilo, {
+      id: detalle.id, texto: respuesta.texto, todos: respuesta.todos,
+      cuerpo: { id: detalle.id, texto: respuesta.texto, todos: respuesta.todos, para, cc },
+    });
+    ocultos.add(hilo);
+    mensajes = mensajes.filter((m) => m.hilo !== hilo);
+    respuesta = null;
+    pintado.invalidar();
+    listaVieja = true; // al regresar se repinta (y se recarga) ya sin esa conversación
+    colaEnvio.quitar(hilo);
+    ir("#/correo");
+    avisoConAccion(textoEnviando(para, cc), "Deshacer", () => deshacerRespuesta(hilo), ESPERA_ENVIO_MS);
+  }
+
+  /** Deshacer: no sale nada; se vuelve a abrir el correo con la respuesta escrita. */
+  function deshacerRespuesta(hilo) {
+    if (!colaEnvio.deshacer(hilo)) return;
+    const p = porEnviar.get(hilo);
+    porEnviar.delete(hilo);
+    ocultos.delete(hilo);
+    listaVieja = true;
+    if (!p) return;
+    borrador = { id: p.id, texto: p.texto, todos: p.todos };
+    ir(rutaCorreo(p.id));
+  }
+
+  async function salirRespuesta(hilo) {
+    const p = porEnviar.get(hilo);
+    porEnviar.delete(hilo);
+    if (!p) return;
+    const { para, cc } = p.cuerpo;
+    const devolver = (texto) => {
+      ocultos.delete(hilo);
       listaVieja = true;
-      pintarLector();
+      if (!abierto && vista.isConnected) { pintado.invalidar(); pintar(); cargar(); }
+      avisoConAccion(texto, "Abrir", () => { borrador = { id: p.id, texto: p.texto, todos: p.todos }; ir(rutaCorreo(p.id)); });
+    };
+    try {
+      await pedir("/correo/responder", { metodo: "POST", cuerpo: p.cuerpo, keepalive: true });
       aviso(`Respuesta enviada a ${para.join(", ")}${cc.length ? ` y ${cc.length} en copia` : ""}`);
     } catch (err) {
-      respuesta.enviando = false;
-      if (err instanceof ErrorApi && err.estado === 409 && err.cuerpo?.campo === "para") {
-        // Lo que se vio ya no es lo que saldría: no se envió. Se recarga el correo y vuelve a revisar.
-        respuesta.revisando = false;
-        aviso("No se envió: los destinatarios cambiaron. Revísalos otra vez");
-        return abrir(detalle.id, { conImagenes: imagenes });
-      }
-      if (err instanceof ErrorApi && err.estado === 409) {
-        aviso("No se envió: Gmail no está conectado");
-        estado = { ...estado, conectado: false, correo: null };
-        return ir("#/correo");
-      }
-      aviso(err instanceof SinConexion ? "Sin conexión: no se envió" : err instanceof ErrorApi && err.estado === 404 ? "No se envió: ese correo ya no existe en Gmail" : "Gmail no respondió: no se envió");
-      pintarRespuesta();
+      if (err instanceof ErrorApi && err.estado === 409 && err.cuerpo?.campo === "para") return devolver("No se envió: los destinatarios cambiaron. Ábrelo para revisarlos");
+      if (err instanceof ErrorApi && err.estado === 409) { estado = { ...estado, conectado: false, correo: null }; return devolver("No se envió: Gmail no está conectado"); }
+      devolver(err instanceof SinConexion ? "Sin conexión: no se envió"
+        : err instanceof ErrorApi && err.estado === 404 ? "No se envió: ese correo ya no existe en Gmail" : "Gmail no respondió: no se envió");
     }
   }
+
+  // Si la app se va al fondo o se cierra, lo que esperaba sale ya (con keepalive): nada se queda sin enviar.
+  function alOcultar() { if (document.hidden) colaEnvio.vaciar(); }
+  function alSalir() { colaEnvio.vaciar(); }
 
   function pintarRespuesta() {
     if (!cajaRespuesta) return;
@@ -698,20 +739,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     const { para, cc } = destinatariosDe();
     const lineaPara = h("p", { class: "correo-para" }, h("strong", {}, "Para: "), para.join(", "));
     const lineaCc = cc.length ? h("p", { class: "correo-para" }, h("strong", {}, "Cc: "), cc.join(", ")) : null;
-    if (r.revisando) {
-      return cajaRespuesta.replaceChildren(h("section", { class: "panel correo-responder", "aria-label": "Revisar respuesta" },
-        h("h2", { class: "correo-subtitulo" }, "Revisa antes de enviar"),
-        lineaPara,
-        lineaCc,
-        h("p", { class: "correo-para" }, h("strong", {}, "Asunto: "), d.respuesta.asunto),
-        h("pre", { class: "correo-revisar-texto" }, r.texto),
-        h("p", { class: "nota" }, `Sale desde ${estado?.correo ?? "tu Gmail"}, en esta conversación. Ya enviada no se puede deshacer.`),
-        h("div", { class: "hoja-botones" },
-          h("button", { class: "boton", type: "button", disabled: r.enviando, onclick: enviarRespuesta }, r.enviando ? "Enviando…" : "Sí, enviar"),
-          h("button", { class: "boton boton-claro", type: "button", disabled: r.enviando, onclick: () => { r.revisando = false; pintarRespuesta(); cajaRespuesta.querySelector("textarea")?.focus(); } }, "Corregir"))));
-    }
-    const revisar = h("button", { class: "boton", type: "button", disabled: !r.texto.trim(),
-      onclick: () => { r.revisando = true; pintarRespuesta(); cajaRespuesta.scrollIntoView({ block: "start", behavior: "smooth" }); } }, "Revisar antes de enviar");
+    const revisar = h("button", { class: "boton", type: "button", disabled: !r.texto.trim(), onclick: programarRespuesta }, "Enviar");
     const area = h("textarea", { class: "pie-area", rows: 8, "aria-label": "Tu respuesta", maxlength: 20000,
       oninput: (e) => { r.texto = e.target.value; revisar.disabled = !r.texto.trim(); } });
     area.value = r.texto;
@@ -724,6 +752,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
         : null,
       lineaCc,
       area,
+      h("p", { class: "nota" }, `Sale desde ${estado?.correo ?? "tu Gmail"}, en esta conversación. Después de Enviar tienes 5 s para Deshacer.`),
       h("div", { class: "hoja-botones" },
         revisar,
         h("button", { class: "boton boton-claro", type: "button", onclick: () => { r.abierta = false; pintarLector(); } }, "Cancelar"))));
@@ -797,6 +826,8 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   }
   document.addEventListener("visibilitychange", alVolver);
   globalThis.addEventListener("focus", alVolver);
+  document.addEventListener("visibilitychange", alOcultar);
+  globalThis.addEventListener("pagehide", alSalir);
 
   pintar();
   cargar();

@@ -106,6 +106,12 @@ export function textoTamano(bytes) {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** El aviso mientras sale una respuesta (14-dic-2026: Enviar ya no pregunta; hay 5 s para Deshacer). */
+export function textoEnviando(para, cc = []) {
+  if (!para.length) return "Enviando…";
+  return `Enviando a ${para.join(", ")}${cc.length ? ` y ${cc.length} en copia` : ""}…`;
+}
+
 /** "#/correo/<id>" */
 export const rutaCorreo = (id) => `#/correo/${encodeURIComponent(id)}`;
 

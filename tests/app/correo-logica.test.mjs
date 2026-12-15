@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seccionDeRuta, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo, seccionConLote, trozos, textoConfirmarLote, textoLote, opinionNueva, SECCIONES_CORREO } from "../../app/js/correo-logica.js";
+import { seccionDeRuta, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo, seccionConLote, trozos, textoConfirmarLote, textoLote, opinionNueva, SECCIONES_CORREO, textoEnviando } from "../../app/js/correo-logica.js";
 import { analizar } from "../../app/js/rutas.js";
 
 test("la ruta #/correo existe", () => {
@@ -120,4 +120,10 @@ test("iCloud: secciones, rutas por cuenta y por id", async () => {
   assert.equal(l.enlaceMail("123@simulado"), "message://%3C123%40simulado%3E");
   assert.equal(l.enlaceMail(null), null);
   assert.equal(l.textoVacioCorreo("recibidos", { dias: 7 }), "No hay correos de los últimos 7 días.");
+});
+
+test("textoEnviando: a quién sale mientras corre el Deshacer", () => {
+  assert.equal(textoEnviando(["a@x.ejemplo"]), "Enviando a a@x.ejemplo…");
+  assert.equal(textoEnviando(["a@x.ejemplo", "b@x.ejemplo"], ["c@x.ejemplo"]), "Enviando a a@x.ejemplo, b@x.ejemplo y 1 en copia…");
+  assert.equal(textoEnviando([]), "Enviando…");
 });
