@@ -54,21 +54,30 @@ function run(argv) {
 }
 '''
 
-# Busca primero en su lista (argv[2], de la última lectura): pedir el id entre todos los recordatorios, completados
-# incluidos, tardaba más de 90 s (14-dic-2026). Sin lista, o si ahí no está, lo busca en todas.
+# Busca en su lista (argv[2], de la última lectura) con el mismo filtro que LEER: pendientes con fecha antes del límite
+# (argv[3] días). Pedir el id entre todos los recordatorios, o entre todos los de la lista, recorre también los ya
+# completados (en las listas de pagos son cientos) y tardaba más de 90 s (14-dic-2026). Para reabrir filtra los
+# completados de los últimos 30 días. Si así no está, lo busca por id en todas.
 MARCAR = '''
 function run(argv) {
   const R = Application("Reminders");
-  let r = null;
+  const completar = argv[1] === "1";
+  const ahora = Date.now();
+  const limite = new Date(ahora + Number(argv[3] || 4) * 86400000);
+  const desde = new Date(ahora - 30 * 86400000);
   if (argv[2]) {
     const listas = R.lists.whose({ name: argv[2] })();
-    for (let l = 0; l < listas.length && !r; l++) {
-      const m = listas[l].reminders.whose({ id: argv[0] })();
-      if (m.length) r = m[0];
+    for (let l = 0; l < listas.length; l++) {
+      const cond = completar
+        ? [{ completed: false }, { dueDate: { _lessThan: limite } }]
+        : [{ completed: true }, { dueDate: { _greaterThan: desde } }, { dueDate: { _lessThan: limite } }];
+      const rs = listas[l].reminders.whose({ _and: cond });
+      const i = rs.id().indexOf(argv[0]);
+      if (i >= 0) { rs[i].completed = completar; return "ok"; }
     }
   }
-  if (!r) r = R.reminders.byId(argv[0]);
-  r.completed = argv[1] === "1";
+  const r = R.reminders.byId(argv[0]);
+  r.completed = completar;
   return "ok";
 }
 '''
@@ -118,7 +127,7 @@ def marcar(rid: str, completado: bool, correr: Callable = subprocess.run, lista:
     """Completa (o reabre) un recordatorio. Lanza NoExiste si ya no está y RuntimeError si osascript falla."""
     if not isinstance(rid, str) or not rid:
         raise NoExiste("id vacío")
-    _jxa(MARCAR, [rid, "1" if completado else "0", lista if isinstance(lista, str) else ""], correr)
+    _jxa(MARCAR, [rid, "1" if completado else "0", lista if isinstance(lista, str) else "", str(DIAS)], correr)
 
 
 def pedir_lectura() -> None:
