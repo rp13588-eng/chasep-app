@@ -36,16 +36,19 @@ export function vistaMisAvisos({ soloLectura = false } = {}) {
     pintar();
   }
 
+  /** true si se guardó. */
   async function guardar(metodo, ruta, cuerpo, ok) {
-    if (ocupado) return;
+    if (ocupado) return false;
     ocupado = true;
     try {
       await pedir(ruta, { metodo, cuerpo });
       editando = null;
       if (ok) aviso(ok);
       await cargar();
+      return true;
     } catch (err) {
       aviso(err?.cuerpo?.error === "equipo" ? "No encuentro ese equipo en los datos." : err?.cuerpo?.error === "limite" ? "Llegaste a 30 avisos: quita uno primero." : err instanceof SinConexion ? "Sin conexión: no se guardó." : "No se pudo guardar.");
+      return false;
     } finally {
       ocupado = false;
     }
@@ -101,7 +104,8 @@ export function vistaMisAvisos({ soloLectura = false } = {}) {
 
   function fila(a) {
     const caja = h("input", { class: "interruptor", type: "checkbox", role: "switch", checked: a.activo, disabled: soloLectura, "aria-label": `Activo: ${textoRegla(a)}`,
-      onchange: () => guardar("PATCH", `/mis-avisos/${a.id}`, { activo: caja.checked }, caja.checked ? "Aviso activo" : "Aviso en pausa") });
+      // Si no se guardó, el interruptor regresa a como estaba.
+      onchange: async () => { if (!(await guardar("PATCH", `/mis-avisos/${a.id}`, { activo: caja.checked }, caja.checked ? "Aviso activo" : "Aviso en pausa"))) caja.checked = a.activo; } });
     if (editando === a.id) return h("li", { class: "mis-avisos-fila" }, formulario(a));
     return h("li", { class: `mis-avisos-fila${a.activo ? "" : " pausado"}` },
       h("div", { class: "mis-avisos-textos" }, h("b", {}, textoRegla(a)), h("small", {}, textoActual(a))),

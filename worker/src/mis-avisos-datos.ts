@@ -14,20 +14,39 @@ const REDES_COMPRAS = ["CHASEP GLOBAL", "CHASEP", "MEJAB"];
 const un = (x: number) => Math.round(x * 10) / 10;
 const sinDato = (existe: boolean) => ({ dato: null, etiqueta: null, valor: null, existe });
 
+/**
+ * Caché de una sola petición o corrida del cron: cada aviso pedía la lista de equipos y el último corte (≈4 consultas
+ * por aviso), y con 30 avisos se pasaba del límite de consultas de D1 por invocación. Se crea una nueva cada vez.
+ */
+export type Cache = Map<string, Promise<unknown>>;
+export const nuevaCache = (): Cache => new Map();
+function enCache<T>(cache: Cache | undefined, clave: string, f: () => Promise<T>): Promise<T> {
+  if (!cache) return f();
+  if (!cache.has(clave)) cache.set(clave, f());
+  return cache.get(clave) as Promise<T>;
+}
+
 export function cumple(valor: number | null, condicion: Condicion, cifra: number): boolean {
   if (valor === null || !Number.isFinite(valor)) return false;
   return condicion === "abajo" ? valor < cifra : valor > cifra;
 }
 
-async function ultimoCorte(db: D1Database) {
+async function ultimoCorte(db: D1Database, cache?: Cache) {
+  return enCache(cache, "corte", () => ultimoCorteSinCache(db));
+}
+async function ultimoCorteSinCache(db: D1Database) {
   return db.prepare("SELECT fecha, corte FROM hist_budget ORDER BY fecha DESC, corte DESC LIMIT 1").first<{ fecha: string; corte: string }>();
 }
 
-export async function equiposDe(env: Cloudflare.Env, concepto: Concepto): Promise<Equipo[]> {
+export async function equiposDe(env: Cloudflare.Env, concepto: Concepto, cache?: Cache): Promise<Equipo[]> {
+  return enCache(cache, `equipos:${concepto}`, () => equiposSinCache(env, concepto, cache));
+}
+
+async function equiposSinCache(env: Cloudflare.Env, concepto: Concepto, cache?: Cache): Promise<Equipo[]> {
   const db = env.DB;
   const subs = async () => (await db.prepare("SELECT sub FROM hist_sub ORDER BY sub").all<{ sub: string }>()).results.map((r) => ({ por: "subterritorio" as const, equipo: r.sub }));
   if (concepto === "budget") {
-    const u = await ultimoCorte(db);
+    const u = await ultimoCorte(db, cache);
     if (!u) return [];
     const { results } = await db.prepare("SELECT sub FROM hist_budget WHERE fecha = ? AND corte = ? ORDER BY sub").bind(u.fecha, u.corte).all<{ sub: string }>();
     return results.map((r) => ({ por: "subterritorio", equipo: r.sub }));
@@ -41,23 +60,27 @@ export async function equiposDe(env: Cloudflare.Env, concepto: Concepto): Promis
 }
 
 /** El equipo con su nombre canónico (por `clave()`), o null si no existe para ese concepto. */
-export async function canonico(env: Cloudflare.Env, concepto: Concepto, por: Por, equipo: string): Promise<string | null> {
+export async function canonico(env: Cloudflare.Env, concepto: Concepto, por: Por, equipo: string, cache?: Cache): Promise<string | null> {
   const k = clave(equipo);
-  return (await equiposDe(env, concepto)).find((e) => e.por === por && clave(e.equipo) === k)?.equipo ?? null;
+  return (await equiposDe(env, concepto, cache)).find((e) => e.por === por && clave(e.equipo) === k)?.equipo ?? null;
 }
 
-export async function leerValor(env: Cloudflare.Env, concepto: Concepto, por: Por, equipo: string): Promise<Lectura & { existe: boolean }> {
+export async function leerValor(env: Cloudflare.Env, concepto: Concepto, por: Por, equipo: string, cache?: Cache): Promise<Lectura & { existe: boolean }> {
+  return enCache(cache, `valor:${concepto}:${por}:${clave(equipo)}`, () => leerSinCache(env, concepto, por, equipo, cache));
+}
+
+async function leerSinCache(env: Cloudflare.Env, concepto: Concepto, por: Por, equipo: string, cache?: Cache): Promise<Lectura & { existe: boolean }> {
   const db = env.DB;
-  const nombre = await canonico(env, concepto, por, equipo);
+  const nombre = await canonico(env, concepto, por, equipo, cache);
   if (!nombre) return sinDato(false);
   if (concepto === "budget") {
-    const u = (await ultimoCorte(db))!;
+    const u = (await ultimoCorte(db, cache))!;
     const f = await db.prepare("SELECT compras, meta FROM hist_budget WHERE fecha = ? AND corte = ? AND sub = ?").bind(u.fecha, u.corte, nombre).first<{ compras: number | null; meta: number | null }>();
     const valor = f && f.meta && f.compras !== null ? un((f.compras / f.meta) * 100) : null;
     return { dato: `${u.fecha} ${u.corte}`, etiqueta: `corte ${u.corte}${u.fecha.slice(8, 10)}`, valor, existe: true };
   }
   if (concepto === "compras") {
-    const mes = (await db.prepare("SELECT MAX(mes) AS mes FROM hist_hycite").first<{ mes: string | null }>())?.mes;
+    const mes = await enCache(cache, "mes-compras", async () => (await db.prepare("SELECT MAX(mes) AS mes FROM hist_hycite").first<{ mes: string | null }>())?.mes);
     if (!mes) return sinDato(true);
     const filtro = por === "red"
       ? nombre === "CHASEP GLOBAL" ? "1 = 1" : "s.red = ?"

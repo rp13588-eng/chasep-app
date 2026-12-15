@@ -321,3 +321,11 @@ describe("Mis avisos desde Pregúntale (15-dic-2026)", () => {
     expect((await (await preguntar("hola")).json<{ aviso: unknown }>()).aviso).toBeNull();
   });
 });
+
+it("Mis avisos: equipo vacío no deja «No encontré a .»", async () => {
+  await env.DB.prepare("INSERT OR IGNORE INTO hist_budget (corte, fecha, sub, compras, meta) VALUES ('X', '2026-12-10', 'ALFA', 64, 100)").run();
+  forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Te armé el aviso.", fuentes: [], entregas: [], comparativo: SIN_COMP, aviso: { pedido: true, concepto: "budget", por: "subterritorio", equipo: " ", condicion: "abajo", cifra: 70 }, sin_datos: false })));
+  const d = await (await preguntar("avísame si baja de 70")).json<{ aviso: unknown; respuesta: string }>();
+  expect(d.aviso).toBeNull();
+  expect(d.respuesta).not.toContain("No encontré");
+});

@@ -314,7 +314,7 @@ export async function responder(env: Cloudflare.Env, pregunta: string, ctx: Cont
     const por = ap.concepto === "budget" ? "subterritorio" : ap.por;
     const equipo = await canonico(env, ap.concepto, por, ap.equipo);
     if (equipo) aviso = { concepto: ap.concepto, por, equipo, condicion: ap.condicion, cifra: ap.cifra };
-    else texto = `${texto} No encontré a ${ap.equipo.trim().toUpperCase()}.`.trim().slice(0, MAX_RESPUESTA);
+    else if (ap.equipo.trim()) texto = `${texto} No encontré a ${ap.equipo.trim().toUpperCase()}.`.trim().slice(0, MAX_RESPUESTA);
   }
   const vistas = new Set<string>();
   const fuentes = r.parsed_output.fuentes

@@ -177,3 +177,31 @@ describe("cron", () => {
     expect((await fila())!.nota).toBe("No encuentro a ALFA en budget");
   });
 });
+
+describe("revisión final", () => {
+  let auth: Record<string, string>;
+  const pedir = (ruta: string, init?: RequestInit) => Promise.resolve(app.request(`https://worker.prueba${ruta}`, init ?? {}, env));
+  beforeEach(async () => {
+    auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
+    await budget("X", "2026-12-10", "ALFA", 64, 100).run();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("pocas consultas aunque haya muchos avisos (límite de D1 por invocación)", async () => {
+    for (let i = 0; i < 30; i++)
+      await env.DB.prepare("INSERT INTO mis_avisos (concepto, por, equipo, condicion, cifra, creado) VALUES ('budget', 'subterritorio', 'ALFA', 'abajo', ?, '2026-12-01')").bind(i).run();
+    const espia = vi.spyOn(env.DB, "prepare");
+    const r = await pedir("/mis-avisos", { headers: auth });
+    expect(r.status).toBe(200);
+    expect(espia.mock.calls.length).toBeLessThan(20);
+    espia.mockClear();
+    await revisarMisAvisos(env, Date.parse("2026-12-15T10:00:00-06:00"));
+    expect(espia.mock.calls.length).toBeLessThan(20);
+  });
+  it("cambiar la regla borra también el último aviso", async () => {
+    await env.DB.prepare("INSERT INTO mis_avisos (concepto, por, equipo, condicion, cifra, creado, ultimo_dato, ultimo_aviso) VALUES ('budget', 'subterritorio', 'ALFA', 'abajo', 70, '2026-12-01', '2026-12-10 X', '2026-12-10T18:00:00Z')").run();
+    const id = (await env.DB.prepare("SELECT id FROM mis_avisos").first<{ id: number }>())!.id;
+    const r = await pedir(`/mis-avisos/${id}`, { method: "PATCH", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ cifra: 60 }) });
+    expect(((await r.json()) as any).aviso).toMatchObject({ ultimo_dato: null, ultimo_aviso: null });
+  });
+});

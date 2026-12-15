@@ -5,7 +5,7 @@ import { exigirSesion } from "./auth";
 import { leerConfig } from "./config";
 import { contarPorReenviar, enviarATodos } from "./notificar";
 import { enSilencio } from "./silencio";
-import { canonico, CONCEPTOS, cumple, equiposDe, leerValor, type Concepto, type Por } from "./mis-avisos-datos";
+import { canonico, CONCEPTOS, cumple, equiposDe, leerValor, nuevaCache, type Concepto, type Por } from "./mis-avisos-datos";
 import { ahoraISO } from "./util";
 
 export const MAX_AVISOS = 30;
@@ -26,8 +26,9 @@ export const misAvisos = new Hono<{ Bindings: Cloudflare.Env }>();
 
 misAvisos.get("/mis-avisos", exigirSesion, async (c) => {
   const { results } = await c.env.DB.prepare("SELECT * FROM mis_avisos ORDER BY id").all<Fila>();
+  const cache = nuevaCache();
   const avisos = await Promise.all(results.map(async (f) => {
-    const { existe: _, ...actual } = await leerValor(c.env, f.concepto, f.por, f.equipo);
+    const { existe: _, ...actual } = await leerValor(c.env, f.concepto, f.por, f.equipo, cache);
     return { ...salida(f), actual };
   }));
   return c.json({ avisos });
@@ -70,7 +71,7 @@ misAvisos.patch("/mis-avisos/:id", exigirSesion, async (c) => {
   const cifra = d.cifra ?? actual.cifra;
   const cambioRegla = equipo !== actual.equipo || por !== actual.por || regla !== actual.condicion || cifra !== actual.cifra;
   await c.env.DB.prepare(
-    `UPDATE mis_avisos SET activo = ?, por = ?, equipo = ?, condicion = ?, cifra = ?${cambioRegla ? ", ultimo_dato = NULL, nota = NULL" : ""} WHERE id = ?`,
+    `UPDATE mis_avisos SET activo = ?, por = ?, equipo = ?, condicion = ?, cifra = ?${cambioRegla ? ", ultimo_dato = NULL, ultimo_valor = NULL, ultimo_aviso = NULL, nota = NULL" : ""} WHERE id = ?`,
   ).bind(d.activo === undefined ? actual.activo : d.activo ? 1 : 0, por, equipo, regla, cifra, id).run();
   return c.json({ aviso: salida((await leer(c.env.DB, id))!) });
 });
@@ -89,8 +90,10 @@ export async function revisarMisAvisos(env: Cloudflare.Env, ahoraMs: number): Pr
   if (enSilencio(config.silencio, ahoraMs)) return 0;
   const { results } = await env.DB.prepare("SELECT * FROM mis_avisos WHERE activo = 1 ORDER BY id").all<Fila>();
   let avisados = 0;
+  let badge: Promise<number> | undefined;
+  const cache = nuevaCache();
   for (const a of results) {
-    const l = await leerValor(env, a.concepto, a.por, a.equipo);
+    const l = await leerValor(env, a.concepto, a.por, a.equipo, cache);
     if (!l.existe) {
       const nota = `No encuentro a ${a.equipo} en ${NOMBRE[a.concepto]}`;
       if (a.nota !== nota) await env.DB.prepare("UPDATE mis_avisos SET nota = ? WHERE id = ?").bind(nota, a.id).run();
@@ -108,7 +111,7 @@ export async function revisarMisAvisos(env: Cloudflare.Env, ahoraMs: number): Pr
       titulo: `🔔 ${a.equipo} · ${NOMBRE[a.concepto]} ${pct(l.valor!)}`,
       cuerpo: `${a.condicion === "abajo" ? "Abajo" : "Arriba"} de tu ${pct(a.cifra)} · ${l.etiqueta}`,
       url: "#/mis-avisos",
-      badge: await contarPorReenviar(env.DB),
+      badge: await (badge ??= contarPorReenviar(env.DB)),
       tag: `mis-avisos-${a.id}`,
     }).catch((e) => console.error("mis avisos push", e));
   }
