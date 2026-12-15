@@ -63,6 +63,8 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
 
 - **Mis bonos y fondo NL** (publicado el 14-dic-2026 a las 20:40: migración 0019, Worker 351860a8, app a40d69f; `worker/src/privado.ts`): tipo `bonos`, privado. Sin destinos aunque el meta traiga alguno, sin Reenviar ni "Guardar en Fotos", y Pregúntale no lo lee. Texto para Workflow en `docs/fase-3/bonos.md`: se pega el día en que sale la rama `bonos-privado` de hycite-reportes (sesión "dashboards").
 
+- **Acciones Plaud** (publicado el 14-dic-2026 a las 22:00: migración 0020, Worker 998c156b, app 88bbbc3, watcher reiniciado; `app/js/plaud.js` y `plaud-logica.js`): tipo `plaud`, de solo lectura. El campo `acciones` del meta (hasta 30, validado en `validar-ingest.ts`; el watcher lo pasa tal cual) trae `{ texto, pidio?, para?, estado: listo|falta, entregables?, borrador?, falta?, origen?: pedido|prevista, por_que? }`. Columna `cards.acciones`; sin el campo, una actualización conserva las de antes. El detalle trae arriba "Listo para lanzar" (las previstas, con **Lanzar** = hoja de compartir) y "Lo que te pidieron" (Abrir, Copiar texto, Compartir…, A Pendientes). Texto para Workflow: `docs/fase-3/plaud.md` (la tarea "Acciones Plaud" sigue pausada hasta que Alejandro lo pegue).
+
 ## Rutas del Worker
 - `GET /salud`: sin sesión; responde `{ ok: true }`.
 - `GET /salud-sesion`: exige sesión.
