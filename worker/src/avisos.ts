@@ -16,9 +16,9 @@ avisos.use("/subscribe/*", exigirSesion);
 // Servicios de push de los navegadores: Apple (Safari, iPhone y Mac), Google (Chrome), Mozilla y Microsoft.
 // Así el Worker no manda peticiones firmadas a cualquier sitio que alguien registre.
 const SERVICIOS_PUSH = ["push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com"];
-const servicioDePush = (host: string) => SERVICIOS_PUSH.some((d) => host === d || host.endsWith(`.${d}`));
+export const servicioDePush = (host: string) => SERVICIOS_PUSH.some((d) => host === d || host.endsWith(`.${d}`));
 
-function llaveValida(s: unknown, bytes: number, primero?: number): s is string {
+export function llaveValida(s: unknown, bytes: number, primero?: number): s is string {
   if (typeof s !== "string" || !/^[A-Za-z0-9_-]+={0,2}$/.test(s)) return false;
   try {
     const b = deBase64Url(s.replace(/=+$/, ""));

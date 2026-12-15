@@ -100,7 +100,7 @@ export async function armarQuincena(db: D1Database, id: string, aj: Ajustes): Pr
     const base = nominaPersona(mensual, p.alta, p.baja, q);
     const suyos = ajustes.filter((a) => a.persona_id === p.id).map(({ persona_id: _, ...a }) => a);
     return { persona_id: p.id, nombre: p.nombre, mensual, base: base.monto, dias: base.dias, diasQuincena: base.diasQuincena, ajustes: suyos, total: base.monto + suyos.reduce((s, a) => s + a.monto, 0), alta: p.alta, baja: p.baja };
-  });
+  }).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 
   const capturado = new Map((gas.results as { concepto_id: number; monto: number; nota: string | null }[]).map((g) => [g.concepto_id, g]));
   const anterior = new Map((ant.results as { concepto_id: number; monto: number }[]).map((g) => [g.concepto_id, g.monto]));

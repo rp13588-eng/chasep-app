@@ -65,7 +65,7 @@ describe("gastos y caja", () => {
     const v = variacion(340000, [180000, 190000, 185000], 30);
     expect(v.promedio).toBe(185000);
     expect(v.pideNota).toBe(true);
-    expect(v.pct).toBeCloseTo(83.78, 1);
+    expect(v.pct).toBe(84); // entero: así lo leen las dos apps
     expect(variacion(190000, [180000, 190000, 185000], 30).pideNota).toBe(false);
     expect(variacion(100000, [], 30)).toEqual({ promedio: null, pct: null, pideNota: false });
   });

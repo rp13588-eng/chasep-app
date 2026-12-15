@@ -75,8 +75,9 @@ export function variacion(monto: number, previos: number[], umbralPct: number): 
   const conMonto = previos.filter((p) => p > 0);
   if (!conMonto.length) return { promedio: null, pct: null, pideNota: false };
   const promedio = Math.round(conMonto.reduce((a, b) => a + b, 0) / conMonto.length);
-  const pct = ((monto - promedio) / promedio) * 100;
-  return { promedio, pct, pideNota: Math.abs(pct) > umbralPct };
+  const exacto = ((monto - promedio) / promedio) * 100;
+  // La regla usa el exacto; lo que se muestra va en entero.
+  return { promedio, pct: Math.round(exacto), pideNota: Math.abs(exacto) > umbralPct };
 }
 
 export function saldoCaja(movs: { tipo: "deposito" | "gasto"; monto: number }[], cajaPct: number) {

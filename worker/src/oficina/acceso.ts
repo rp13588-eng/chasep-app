@@ -4,6 +4,7 @@
  * cuenta intentos; al 5º PIN fallido el equipo queda bloqueado hasta que Alejandro lo desbloquea. Las sesiones de oficina
  * (12 h) viven en su propia tabla: un token de oficina nunca abre una ruta de Alejandro, ni al revés.
  */
+import { llaveValida, servicioDePush } from "../avisos";
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { aISO, exigirSesion, generarCodigo } from "../auth";
@@ -153,4 +154,34 @@ accesoAdmin.delete("/oficina/admin/equipos/:id", exigirSesion, async (c) => {
     c.env.DB.prepare("DELETE FROM oficina_suscripciones WHERE equipo_id = ?").bind(id),
   ]);
   return c.body(null, 204);
+});
+
+// Push de los equipos de oficina: la llave pública (sin sesión) y suscribir o quitar el equipo (con la sesión de oficina).
+// Mismas reglas que /subscribe: solo servicios de push conocidos y llaves con su largo.
+acceso.get("/oficina/vapid", (c) => c.json({ publica: c.env.VAPID_PUBLICA }));
+
+acceso.post("/oficina/suscribir", exigirOficina, async (c) => {
+  const b = (await c.req.json().catch(() => null)) as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } } | null;
+  let url: URL | null = null;
+  try {
+    url = typeof b?.endpoint === "string" && b.endpoint.length <= 1024 ? new URL(b.endpoint) : null;
+  } catch {
+    url = null;
+  }
+  if (!url || url.protocol !== "https:" || !servicioDePush(url.hostname)) return c.json({ error: "endpoint" }, 400);
+  if (!llaveValida(b?.keys?.p256dh, 65, 4) || !llaveValida(b?.keys?.auth, 16)) return c.json({ error: "llaves" }, 400);
+  await c.env.DB
+    .prepare(
+      "INSERT INTO oficina_suscripciones (endpoint, p256dh, auth, equipo_id) VALUES (?, ?, ?, ?) ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, equipo_id = excluded.equipo_id",
+    )
+    .bind(b!.endpoint, b!.keys!.p256dh, b!.keys!.auth, c.get("equipoOficina"))
+    .run();
+  return c.json({ ok: true }, 201);
+});
+
+acceso.delete("/oficina/suscribir", exigirOficina, async (c) => {
+  const b = (await c.req.json().catch(() => null)) as { endpoint?: unknown } | null;
+  if (typeof b?.endpoint !== "string") return c.json({ error: "endpoint" }, 400);
+  await c.env.DB.prepare("DELETE FROM oficina_suscripciones WHERE endpoint = ? AND equipo_id = ?").bind(b.endpoint, c.get("equipoOficina")).run();
+  return c.json({ ok: true });
 });

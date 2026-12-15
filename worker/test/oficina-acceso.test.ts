@@ -90,3 +90,21 @@ describe("CORS", () => {
     expect(await origen("/cards")).not.toBe(OFICINA);
   });
 });
+
+describe("push de los equipos de oficina", () => {
+  it("suscribe con la sesión de oficina, valida el servicio de push y se puede quitar", async () => {
+    const { suscripcionDePrueba } = await import("./ayudas");
+    const { altaOficina, conOficina, limpiarOficina, pedirO } = await import("./oficina-ayudas");
+    await limpiarOficina();
+    const h = conOficina((await altaOficina()).token);
+    expect(((await (await pedirO("/oficina/vapid")).json()) as any).publica).toBeTruthy();
+    const s = await suscripcionDePrueba("https://web.push.apple.com/ella");
+    expect((await pedirO("/oficina/suscribir", { method: "POST", body: JSON.stringify(s) })).status).toBe(401);
+    expect((await pedirO("/oficina/suscribir", { method: "POST", headers: h, body: JSON.stringify({ ...s, endpoint: "https://malo.ejemplo/x" }) })).status).toBe(400);
+    expect((await pedirO("/oficina/suscribir", { method: "POST", headers: h, body: JSON.stringify(s) })).status).toBe(201);
+    expect((await pedirO("/oficina/suscribir", { method: "POST", headers: h, body: JSON.stringify(s) })).status).toBe(201);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oficina_suscripciones").first("n")).toBe(1);
+    expect((await pedirO("/oficina/suscribir", { method: "DELETE", headers: h, body: JSON.stringify({ endpoint: s.endpoint }) })).status).toBe(200);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oficina_suscripciones").first("n")).toBe(0);
+  });
+});

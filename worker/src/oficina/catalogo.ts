@@ -26,7 +26,7 @@ export async function leerCatalogo(db: D1Database, hoy: string) {
     const suyos = sueldos.filter((y) => y.persona_id === x.id);
     const vigente = [...suyos].reverse().find((y) => y.desde <= hoy) ?? suyos[0];
     return { ...x, mensual: vigente?.mensual ?? 0, sueldos: suyos.map(({ desde, mensual }) => ({ desde, mensual })) };
-  });
+  }).sort((a, b) => Number(a.baja !== null) - Number(b.baja !== null) || a.nombre.localeCompare(b.nombre, "es"));
   return { personas, conceptos: k.results as Concepto[], distribuidores: d.results as Distribuidor[] };
 }
 
