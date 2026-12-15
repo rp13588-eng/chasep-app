@@ -6,7 +6,7 @@ import worker, { app } from "../src/index";
 import { contextoAvisos, CRON_AVISOS, huellaOficina, marcarNovedad, novedades, revisarAvisosLibres, type Estado } from "../src/mis-avisos-libres";
 // @ts-expect-error: Vite lo entrega como texto (`?raw`).
 import wranglerToml from "../wrangler.toml?raw";
-import { ingestar, sesionDePrueba, suscripcionDePrueba } from "./ayudas";
+import { contarConsultas, ingestar, sesionDePrueba, suscripcionDePrueba } from "./ayudas";
 
 const E = { ...env, CLAUDE_SIMULADO: "1" } as Cloudflare.Env;
 const cdmx = (dia: string, hhmm: string) => Date.parse(`${dia}T${hhmm}:00-06:00`);
@@ -60,10 +60,12 @@ const yaRevisado = async (extra: Partial<Estado> = {}, ahoraMs = MEDIODIA) => {
   await env.DB.prepare("INSERT INTO config (clave, valor, actualizado) VALUES ('mis_avisos_libres', ?1, '2026-12-15') ON CONFLICT (clave) DO UPDATE SET valor = ?1").bind(JSON.stringify(e)).run();
 };
 
-const veredicto = (...avisos: { id: number; cumple: boolean; motivo: string }[]) => mensajeClaude(JSON.stringify({ avisos }));
-const contestar = (...avisos: { id: number; cumple: boolean; motivo: string }[]) => forzarRespuestaClaude(veredicto(...avisos));
+/** `evento`: se cumple por algo que llegó en LO NUEVO (si no se dice, es un estado). */
+type Respuesta = { id: number; cumple: boolean; motivo: string; evento?: boolean };
+const veredicto = (...avisos: Respuesta[]) => mensajeClaude(JSON.stringify({ avisos: avisos.map((a) => ({ evento: false, ...a })) }));
+const contestar = (...avisos: Respuesta[]) => forzarRespuestaClaude(veredicto(...avisos));
 /** Claude contesta, pero antes pasa algo (Alejandro toca la app mientras tanto). */
-async function contestarDespuesDe(accion: () => Promise<unknown>, ...avisos: { id: number; cumple: boolean; motivo: string }[]) {
+async function contestarDespuesDe(accion: () => Promise<unknown>, ...avisos: Respuesta[]) {
   const texto = await veredicto(...avisos).text();
   forzarRespuestaClaude(
     new Response(new ReadableStream({ async pull(c) { await accion(); c.enqueue(new TextEncoder().encode(texto)); c.close(); } }, { highWaterMark: 0 }), { headers: { "Content-Type": "application/json" } }),
@@ -362,6 +364,28 @@ describe("cuándo suena", () => {
     expect(await fila(2)).toMatchObject({ cumple: 1, motivo: "ALFA bajó" });
   });
 
+  it("el motivo puede citar la cifra de su motivo anterior", async () => {
+    await libre(1, { motivo: "ALFA va en 72%" });
+    await libre(2);
+    await yaRevisado();
+    await tarjeta("t1", MEDIODIA - 1000, "ALFA 65%");
+    contestar({ id: 1, cumple: true, motivo: "ALFA bajó de 72% a 65%" }, { id: 2, cumple: true, motivo: "ALFA bajó de 72% a 65%" });
+    expect(await revisarAvisosLibres(E, MEDIODIA)).toBe(1);
+    expect(await fila(1)).toMatchObject({ cumple: 1, motivo_aviso: "ALFA bajó de 72% a 65%" });
+    expect((await fila(2))!.cumple).toBe(0);
+  });
+
+  it("las instrucciones dicen cómo comparar un cambio y qué es un evento", async () => {
+    await libre(1);
+    await yaRevisado({ novedad: true });
+    await revisarAvisosLibres(E, MEDIODIA);
+    const sistema = (peticionesClaude()[0] as any).system as string;
+    expect(sistema).toMatch(/cambio \(baja, sube, cambia\)[^\n]*Motivo anterior/);
+    expect(sistema).toMatch(/Si no hay Motivo anterior, o no trae cifra ni lugar, cumple: false/);
+    expect(sistema).toMatch(/Si no se cumple,[^\n]*lugar o la cifra de hoy[^\n]*nunca solo "sin cambios"/);
+    expect(sistema).toMatch(/"evento": true[^\n]*LO NUEVO/);
+  });
+
   it("el motivo puede citar el umbral del propio aviso, no el de otro", async () => {
     await libre(1, { texto: "Avísame si no llega a 43 registrados" });
     await libre(2);
@@ -513,6 +537,99 @@ describe("No era esto", () => {
     await corrida(1, true, "Banco insiste");
     expect(await noEra()).toMatchObject({ cumple: true, callado: true, motivo: "Banco insiste", rechazos: JSON.stringify([CORREO]) });
     expect(await corrida(2, true, "Banco sigue")).toBe(0);
+  });
+});
+
+describe("eventos: se rearman cuando deja de llegar algo", () => {
+  const corrida = async (i: number, evento: boolean, motivo: string) => {
+    const t = MEDIODIA + i * MIN10;
+    await tarjeta(`t${i}`, t - 1000);
+    contestar({ id: 1, cumple: true, motivo, evento });
+    return revisarAvisosLibres(E, t);
+  };
+  const callada = (i: number) => revisarAvisosLibres(E, MEDIODIA + i * MIN10);
+  beforeEach(async () => {
+    await libre(1);
+    await yaRevisado();
+  });
+
+  it("suena, corrida sin nada nuevo, y el segundo evento vuelve a sonar sin otra llamada en medio", async () => {
+    expect(await corrida(0, true, "Escribió Banco")).toBe(1);
+    expect(await fila()).toMatchObject({ cumple: 1, evento: 1 });
+    expect(await callada(1)).toBe(0);
+    expect(await fila()).toMatchObject({ cumple: 0, evento: 0, motivo: "Escribió Banco", motivo_aviso: "Escribió Banco" });
+    expect(peticionesClaude()).toHaveLength(1);
+    expect(await corrida(2, true, "Banco escribió otra vez")).toBe(1);
+    expect(peticionesClaude()).toHaveLength(2);
+    expect(pushes).toBe(2);
+  });
+
+  it("dos llegadas en corridas seguidas dan un solo push", async () => {
+    expect(await corrida(0, true, "Escribió Banco")).toBe(1);
+    expect(await corrida(1, true, "Banco escribió otra vez")).toBe(0);
+    expect(await fila()).toMatchObject({ cumple: 1, evento: 1 });
+  });
+
+  it("No era esto no calla el siguiente evento", async () => {
+    await corrida(0, true, "Escribió Banco");
+    expect((await pedir("/mis-avisos/1", { method: "PATCH", body: JSON.stringify({ opinion: "no" }) })).status).toBe(200);
+    expect((await fila())!.callado).toBe(1);
+    await callada(1);
+    expect(await fila()).toMatchObject({ cumple: 0, callado: 0, evento: 0 });
+    expect(await corrida(2, true, "Banco escribió otra vez")).toBe(1);
+  });
+
+  it("un estado que se sigue cumpliendo no se rearma", async () => {
+    await corrida(0, false, "ALFA va abajo");
+    await callada(1);
+    expect(await fila()).toMatchObject({ cumple: 1, evento: 0 });
+    expect(await corrida(2, false, "ALFA sigue abajo")).toBe(0);
+  });
+
+  it("en el silencio no se rearma", async () => {
+    await corrida(0, true, "Escribió Banco");
+    await revisarAvisosLibres(E, cdmx(HOY, "23:00"));
+    expect(await fila()).toMatchObject({ cumple: 1, evento: 1 });
+  });
+
+  it("antes de la revisión del día: Claude ya lo ve como no cumplido", async () => {
+    await corrida(0, true, "Escribió Banco");
+    await callada(144);
+    expect(peticionesClaude()).toHaveLength(2);
+    expect(pedido(1)).toContain("Hoy: no se cumple · Motivo anterior: Escribió Banco");
+  });
+
+  it("evento sin nada en LO NUEVO se guarda como estado; un no también lo deja en 0", async () => {
+    await yaRevisado({ novedad: true });
+    contestar({ id: 1, cumple: true, motivo: "ALFA va abajo", evento: true });
+    expect(await revisarAvisosLibres(E, MEDIODIA)).toBe(1);
+    expect(await fila()).toMatchObject({ cumple: 1, evento: 0 });
+    await tarjeta("x", MEDIODIA + MIN10 - 1000);
+    contestar({ id: 1, cumple: false, motivo: "Nada", evento: true });
+    await callada(1);
+    expect(await fila()).toMatchObject({ cumple: 0, evento: 0 });
+  });
+
+  it("un cambio de Oficina también cuenta como algo que llegó", async () => {
+    await sucursal(0);
+    await quincena("borrador");
+    await yaRevisado();
+    await quincena("enviada");
+    contestar({ id: 1, cumple: true, motivo: "Enviaron la quincena", evento: true });
+    expect(await revisarAvisosLibres(E, MEDIODIA)).toBe(1);
+    expect((await fila())!.evento).toBe(1);
+  });
+
+  it("una corrida callada sin eventos por rearmar no gasta otra consulta", async () => {
+    const consultas = async () => {
+      const c = contarConsultas(env.DB);
+      await revisarAvisosLibres({ ...E, DB: c.db }, MEDIODIA);
+      return c.n();
+    };
+    const base = await consultas();
+    await env.DB.prepare("UPDATE mis_avisos SET cumple = 1, evento = 1").run();
+    expect(await consultas()).toBe(base + 1);
+    expect(await consultas()).toBe(base);
   });
 });
 

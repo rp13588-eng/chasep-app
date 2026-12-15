@@ -77,3 +77,20 @@ export async function suscripcionDePrueba(endpoint = `https://web.push.apple.com
   const p256dh = aBase64Url(new Uint8Array((await crypto.subtle.exportKey("raw", par.publicKey)) as ArrayBuffer));
   return { endpoint, keys: { p256dh, auth: aBase64Url(crypto.getRandomValues(new Uint8Array(16))) } };
 }
+
+/** Un D1 que cuenta consultas como el límite de 50 por invocación: cada first/all/run/raw es una, y un batch entero, una. */
+export function contarConsultas(real: D1Database): { db: D1Database; n: () => number } {
+  let n = 0;
+  const originales = new WeakMap<object, D1PreparedStatement>();
+  const envolver = (s: D1PreparedStatement): D1PreparedStatement => {
+    const cuenta = (m: "first" | "all" | "run" | "raw") => (...a: unknown[]) => (n++, (s[m] as (...x: unknown[]) => unknown)(...a));
+    const w = { bind: (...v: unknown[]) => envolver(s.bind(...v)), first: cuenta("first"), all: cuenta("all"), run: cuenta("run"), raw: cuenta("raw") } as unknown as D1PreparedStatement;
+    originales.set(w, s);
+    return w;
+  };
+  const db = {
+    prepare: (sql: string) => envolver(real.prepare(sql)),
+    batch: (l: D1PreparedStatement[]) => (n++, real.batch(l.map((s) => originales.get(s)!))),
+  } as unknown as D1Database;
+  return { db, n: () => n };
+}

@@ -12,9 +12,9 @@ import { ahoraISO } from "./util";
 
 export const MAX_AVISOS = 50;
 
-export type FilaAviso = { id: number; clase: "regla" | "libre"; texto: string | null; entendido: string | null; cumple: number; callado: number; motivo: string | null; motivo_aviso: string | null; rechazos: string | null; concepto: Concepto | "libre"; por: Por; equipo: string; condicion: "abajo" | "arriba"; cifra: number; activo: number; creado: string; ultimo_dato: string | null; ultimo_valor: number | null; ultimo_aviso: string | null; nota: string | null };
+export type FilaAviso = { id: number; clase: "regla" | "libre"; texto: string | null; entendido: string | null; cumple: number; callado: number; evento: number; motivo: string | null; motivo_aviso: string | null; rechazos: string | null; concepto: Concepto | "libre"; por: Por; equipo: string; condicion: "abajo" | "arriba"; cifra: number; activo: number; creado: string; ultimo_dato: string | null; ultimo_valor: number | null; ultimo_aviso: string | null; nota: string | null };
 type Fila = FilaAviso;
-const salida = (f: Fila) => ({ ...f, activo: Boolean(f.activo), cumple: Boolean(f.cumple), callado: Boolean(f.callado), opinable: f.motivo_aviso !== null });
+const salida = (f: Fila) => ({ ...f, activo: Boolean(f.activo), cumple: Boolean(f.cumple), callado: Boolean(f.callado), evento: Boolean(f.evento), opinable: f.motivo_aviso !== null });
 
 const Concepto_ = z.enum(["budget", "ritmo", "compras", "financiamiento"]);
 const Por_ = z.enum(["red", "subterritorio", "compania"]);
@@ -76,7 +76,7 @@ misAvisos.patch("/mis-avisos/:id", exigirSesion, async (c) => {
   const actual = Number.isInteger(id) ? await leer(c.env.DB, id) : null;
   if (!actual) return c.json({ error: "no existe" }, 404);
   const cuerpo = await c.req.json().catch(() => null);
-  const BORRA = "cumple = 0, callado = 0, motivo = NULL, motivo_aviso = NULL, rechazos = NULL, ultimo_dato = NULL, ultimo_valor = NULL, ultimo_aviso = NULL, nota = NULL";
+  const BORRA = "cumple = 0, callado = 0, evento = 0, motivo = NULL, motivo_aviso = NULL, rechazos = NULL, ultimo_dato = NULL, ultimo_valor = NULL, ultimo_aviso = NULL, nota = NULL";
   if (cuerpo && typeof cuerpo === "object" && "opinion" in cuerpo) {
     // "No era esto": solo un libre con un push por opinar. Guarda lo que decía ese push (hasta 5). Lo calla solo si se
     // sigue cumpliendo: si ya dejó de cumplirse, el siguiente sí tiene que sonar.
@@ -137,16 +137,18 @@ export async function revisarMisAvisos(env: Cloudflare.Env, ahoraMs: number): Pr
   const { results } = await env.DB.prepare("SELECT * FROM mis_avisos WHERE activo = 1 AND clase = 'regla' ORDER BY id").all<Fila>();
   let avisados = 0;
   let badge: Promise<number> | undefined;
+  // Las notas van juntas al final: con muchas reglas, una escritura por cada una pasaría del límite de D1 por invocación.
+  const notas: D1PreparedStatement[] = [];
   const cache = nuevaCache();
   for (const a of results) {
     const l = await leerValor(env, a.concepto as Concepto, a.por, a.equipo, cache);
     if (!l.existe) {
       const nota = `No encuentro a ${a.equipo} en ${NOMBRE[a.concepto as Concepto]}`;
-      if (a.nota !== nota) await env.DB.prepare("UPDATE mis_avisos SET nota = ? WHERE id = ?").bind(nota, a.id).run();
+      if (a.nota !== nota) notas.push(env.DB.prepare("UPDATE mis_avisos SET nota = ? WHERE id = ?").bind(nota, a.id));
       continue;
     }
     if (!l.dato || l.dato === a.ultimo_dato || !cumple(l.valor, a.condicion, a.cifra)) {
-      if (a.nota) await env.DB.prepare("UPDATE mis_avisos SET nota = NULL WHERE id = ?").bind(a.id).run();
+      if (a.nota) notas.push(env.DB.prepare("UPDATE mis_avisos SET nota = NULL WHERE id = ?").bind(a.id));
       continue;
     }
     await env.DB.prepare("UPDATE mis_avisos SET ultimo_dato = ?, ultimo_valor = ?, ultimo_aviso = ?, nota = NULL WHERE id = ?")
@@ -161,5 +163,6 @@ export async function revisarMisAvisos(env: Cloudflare.Env, ahoraMs: number): Pr
       tag: `mis-avisos-${a.id}`,
     }).catch((e) => console.error("mis avisos push", e));
   }
+  if (notas.length) await env.DB.batch(notas);
   return avisados;
 }

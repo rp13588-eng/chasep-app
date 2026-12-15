@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/index";
 import { revisarMisAvisos } from "../src/mis-avisos";
 import { cumple, equiposDe, leerValor } from "../src/mis-avisos-datos";
-import { sesionDePrueba, suscripcionDePrueba } from "./ayudas";
+import { contarConsultas, sesionDePrueba, suscripcionDePrueba } from "./ayudas";
 
 const budget = (corte: string, fecha: string, sub: string, compras: number, meta: number) =>
   env.DB.prepare("INSERT INTO hist_budget (corte, fecha, sub, compras, meta) VALUES (?, ?, ?, ?, ?)").bind(corte, fecha, sub, compras, meta);
@@ -198,6 +198,47 @@ describe("revisión final", () => {
     await revisarMisAvisos(env, Date.parse("2026-12-15T10:00:00-06:00"));
     expect(espia.mock.calls.length).toBeLessThan(20);
   });
+  it("50 reglas distintas de los cuatro conceptos: las lecturas no crecen con cada regla", async () => {
+    const subs = Array.from({ length: 12 }, (_, i) => `SUB${i}`);
+    const reglas: [string, string, string][] = [
+      ...subs.flatMap((s) => [["budget", "subterritorio", s], ["ritmo", "subterritorio", s], ["financiamiento", "subterritorio", s]] as [string, string, string][]),
+      ...subs.slice(0, 6).map((s) => ["compras", "subterritorio", s] as [string, string, string]),
+      ...["CHASEP GLOBAL", "CHASEP", "MEJAB"].map((r) => ["compras", "red", r] as [string, string, string]),
+      ...["UNO", "DOS", "TRES"].map((c) => ["compras", "compania", c] as [string, string, string]),
+      ["financiamiento", "red", "CHASEP"], ["financiamiento", "red", "MEJAB"],
+    ];
+    expect(reglas).toHaveLength(50);
+    await env.DB.batch([
+      ...["UNO", "DOS", "TRES"].map((c) => env.DB.prepare("INSERT INTO hist_compania (id, nombre) VALUES (?1, ?1)").bind(c)),
+      ...subs.flatMap((s, i) => [
+        budget("X", "2026-12-15", s, 40 + i, 100),
+        env.DB.prepare("INSERT INTO hist_sub (sub, red) VALUES (?, ?)").bind(s, i % 2 ? "MEJAB" : "CHASEP"),
+        env.DB.prepare("INSERT INTO hist_dist (dist, sub, compania) VALUES (?, ?, ?)").bind(String(i), s, ["UNO", "DOS", "TRES"][i % 3]),
+        hyc("202611", String(i), 100 + i, 0, 100, 0),
+        env.DB.prepare("INSERT INTO fin_dist (red, periodo, dist, ord_fin, ord_tot) VALUES ('chasep', '2026-10', ?, ?, 100)").bind(String(i), 50 + i),
+      ]),
+      env.DB.prepare("INSERT INTO fin_territorio (red, periodo, financiamiento, fuente) VALUES ('chasep', '2026-09', 9, 'excel'), ('chasep', '2026-10', 41, 'excel'), ('mejab', '2026-10', 42, 'excel')"),
+      // "Abajo de -1000": ninguna se cumple, así se miden solo las lecturas.
+      ...reglas.map((r) => env.DB.prepare("INSERT INTO mis_avisos (concepto, por, equipo, condicion, cifra, creado) VALUES (?, ?, ?, 'abajo', -1000, '2026-12-01')").bind(...r)),
+    ]);
+    const c = contarConsultas(env.DB);
+    const r = await app.request("https://worker.prueba/mis-avisos", { headers: auth }, { ...env, DB: c.db });
+    const { avisos } = (await r.json()) as any;
+    const valor = (concepto: string, equipo: string) => avisos.find((a: any) => a.concepto === concepto && a.equipo === equipo).actual.valor;
+    expect(avisos.every((a: any) => a.actual.valor !== null)).toBe(true);
+    expect([valor("budget", "SUB3"), valor("ritmo", "SUB0"), valor("compras", "SUB5"), valor("compras", "CHASEP GLOBAL"), valor("compras", "CHASEP"), valor("compras", "UNO"), valor("financiamiento", "SUB2"), valor("financiamiento", "CHASEP")])
+      .toEqual([43, 82.6, 5, 5.5, 5, 4.5, 52, 41]);
+    const lista = c.n();
+    const cron = contarConsultas(env.DB);
+    expect(await revisarMisAvisos({ ...env, DB: cron.db }, Date.parse("2026-12-15T10:00:00-06:00"))).toBe(0);
+    const notas = contarConsultas(env.DB);
+    await env.DB.prepare("UPDATE mis_avisos SET equipo = equipo || ' YA NO'").run();
+    await revisarMisAvisos({ ...env, DB: notas.db }, Date.parse("2026-12-15T10:00:00-06:00"));
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM mis_avisos WHERE nota LIKE 'No encuentro%'").first<{ n: number }>())!.n).toBe(50);
+    expect(lista).toBeLessThanOrEqual(15);
+    expect(cron.n()).toBeLessThanOrEqual(15);
+    expect(notas.n()).toBeLessThanOrEqual(15);
+  });
   it("cambiar la regla borra también el último aviso", async () => {
     await env.DB.prepare("INSERT INTO mis_avisos (concepto, por, equipo, condicion, cifra, creado, ultimo_dato, ultimo_aviso) VALUES ('budget', 'subterritorio', 'ALFA', 'abajo', 70, '2026-12-01', '2026-12-10 X', '2026-12-10T18:00:00Z')").run();
     const id = (await env.DB.prepare("SELECT id FROM mis_avisos").first<{ id: number }>())!.id;
@@ -307,10 +348,11 @@ describe("avisos libres", () => {
     const idLibre = await crearLibre("ultimo_aviso='ya'");
     expect((await pedir(`/mis-avisos/${idLibre}`, json("PATCH", { opinion: "no" }))).status).toBe(400);
   });
-  it("reemplazar un libre borra motivo_aviso", async () => {
+  it("reemplazar un libre borra motivo_aviso y evento", async () => {
     const id = await crearLibre("motivo_aviso='M1'");
+    await env.DB.prepare("UPDATE mis_avisos SET evento = 1").run();
     expect((await pedir(`/mis-avisos/${id}`, json("PATCH", libre))).status).toBe(200);
-    expect((await fila(id))!.motivo_aviso).toBeNull();
+    expect(await fila(id)).toMatchObject({ motivo_aviso: null, evento: 0 });
   });
   it("revisarMisAvisos ignora libres", async () => {
     const pushes = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 201 }));

@@ -20,6 +20,7 @@ const sinDato = (existe: boolean) => ({ dato: null, etiqueta: null, valor: null,
 /**
  * Caché de una sola petición o corrida del cron: cada aviso pedía la lista de equipos y el último corte (≈4 consultas
  * por aviso), y con 30 avisos se pasaba del límite de consultas de D1 por invocación. Se crea una nueva cada vez.
+ * Cada tabla se lee entera una sola vez y de ahí salen todos los equipos: las consultas no crecen con los avisos.
  */
 export type Cache = Map<string, Promise<unknown>>;
 export const nuevaCache = (): Cache => new Map();
@@ -45,14 +46,41 @@ export async function equiposDe(env: Cloudflare.Env, concepto: Concepto, cache?:
   return enCache(cache, `equipos:${concepto}`, () => equiposSinCache(env, concepto, cache));
 }
 
+/** Los renglones de un corte, por subterritorio. */
+const filasBudget = (db: D1Database, u: { fecha: string; corte: string }, cache?: Cache) =>
+  enCache(cache, "budget", async () =>
+    (await db.prepare("SELECT sub, compras, meta FROM hist_budget WHERE fecha = ? AND corte = ? ORDER BY sub").bind(u.fecha, u.corte).all<{ sub: string; compras: number | null; meta: number | null }>()).results);
+
+/** Compras de un mes (a) y del mismo mes del año anterior (b), por red, subterritorio y compañía. */
+const filasCompras = (db: D1Database, mes: string, cache?: Cache) =>
+  enCache(cache, "compras", async () =>
+    (await db.prepare(
+      `SELECT s.red, d.sub, c.nombre AS compania, SUM(h.m + h.p) AS a, SUM(h.pm + h.pp) AS b FROM hist_hycite h
+       LEFT JOIN hist_dist d ON d.dist = h.dist LEFT JOIN hist_sub s ON s.sub = d.sub LEFT JOIN hist_compania c ON c.id = d.compania
+       WHERE h.mes = ? GROUP BY s.red, d.sub, c.nombre`,
+    ).bind(mes).all<{ red: string | null; sub: string | null; compania: string | null; a: number; b: number }>()).results);
+
+/** El último mes de cada red (SQLite toma `financiamiento` del renglón del MAX). */
+const finPorRed = (db: D1Database, cache?: Cache) =>
+  enCache(cache, "fin-red", async () =>
+    (await db.prepare("SELECT red, MAX(periodo) AS periodo, financiamiento FROM fin_territorio GROUP BY red").all<{ red: string; periodo: string; financiamiento: number | null }>()).results);
+
+/** Órdenes financiadas (a) y totales (b) por subterritorio y mes, del más nuevo al más viejo. */
+const finPorSub = (db: D1Database, cache?: Cache) =>
+  enCache(cache, "fin-sub", async () =>
+    (await db.prepare(
+      `SELECT d.sub, f.periodo, COALESCE(SUM(f.ord_fin), 0) AS a, COALESCE(SUM(f.ord_tot), 0) AS b
+       FROM fin_dist f JOIN hist_dist d ON d.dist = f.dist GROUP BY d.sub, f.periodo ORDER BY f.periodo DESC`,
+    ).all<{ sub: string | null; periodo: string; a: number; b: number }>()).results);
+
 async function equiposSinCache(env: Cloudflare.Env, concepto: Concepto, cache?: Cache): Promise<Equipo[]> {
   const db = env.DB;
-  const subs = async () => (await db.prepare("SELECT sub FROM hist_sub ORDER BY sub").all<{ sub: string }>()).results.map((r) => ({ por: "subterritorio" as const, equipo: r.sub }));
+  const subs = () =>
+    enCache(cache, "subs", async () => (await db.prepare("SELECT sub FROM hist_sub ORDER BY sub").all<{ sub: string }>()).results.map((r) => ({ por: "subterritorio" as const, equipo: r.sub })));
   if (concepto === "budget" || concepto === "ritmo") {
     const u = await ultimoCorte(db, cache);
     if (!u) return [];
-    const { results } = await db.prepare("SELECT sub FROM hist_budget WHERE fecha = ? AND corte = ? ORDER BY sub").bind(u.fecha, u.corte).all<{ sub: string }>();
-    return results.map((r) => ({ por: "subterritorio", equipo: r.sub }));
+    return (await filasBudget(db, u, cache)).map((r) => ({ por: "subterritorio", equipo: r.sub }));
   }
   if (concepto === "compras") {
     const { results } = await db.prepare("SELECT nombre FROM hist_compania ORDER BY nombre").all<{ nombre: string }>();
@@ -78,7 +106,7 @@ async function leerSinCache(env: Cloudflare.Env, concepto: Concepto, por: Por, e
   if (!nombre) return sinDato(false);
   if (concepto === "budget" || concepto === "ritmo") {
     const u = (await ultimoCorte(db, cache))!;
-    const f = await db.prepare("SELECT compras, meta FROM hist_budget WHERE fecha = ? AND corte = ? AND sub = ?").bind(u.fecha, u.corte, nombre).first<{ compras: number | null; meta: number | null }>();
+    const f = (await filasBudget(db, u, cache)).find((x) => x.sub === nombre);
     let valor = f && f.meta && f.compras !== null ? (f.compras / f.meta) * 100 : null;
     if (concepto === "ritmo") {
       const esperado = esperadoAl(u.fecha);
@@ -90,28 +118,19 @@ async function leerSinCache(env: Cloudflare.Env, concepto: Concepto, por: Por, e
   if (concepto === "compras") {
     const mes = await enCache(cache, "mes-compras", async () => (await db.prepare("SELECT MAX(mes) AS mes FROM hist_hycite").first<{ mes: string | null }>())?.mes);
     if (!mes) return sinDato(true);
-    const filtro = por === "red"
-      ? nombre === "CHASEP GLOBAL" ? "1 = 1" : "s.red = ?"
-      : por === "subterritorio" ? "d.sub = ?" : "c.nombre = ?";
-    const q = db.prepare(
-      `SELECT COALESCE(SUM(h.m + h.p), 0) AS a, COALESCE(SUM(h.pm + h.pp), 0) AS b FROM hist_hycite h
-       LEFT JOIN hist_dist d ON d.dist = h.dist LEFT JOIN hist_sub s ON s.sub = d.sub LEFT JOIN hist_compania c ON c.id = d.compania
-       WHERE h.mes = ? AND ${filtro}`,
-    );
-    const r = await (filtro === "1 = 1" ? q.bind(mes) : q.bind(mes, nombre)).first<{ a: number; b: number }>();
-    const valor = r && r.b > 0 ? un((r.a / r.b - 1) * 100) : null;
+    const suyas = (await filasCompras(db, mes, cache)).filter((f) =>
+      por === "red" ? nombre === "CHASEP GLOBAL" || f.red === nombre : por === "subterritorio" ? f.sub === nombre : f.compania === nombre);
+    const a = suyas.reduce((t, f) => t + f.a, 0);
+    const b = suyas.reduce((t, f) => t + f.b, 0);
+    const valor = b > 0 ? un((a / b - 1) * 100) : null;
     return { dato: mes, etiqueta: nombreMes(mes), valor, existe: true };
   }
   if (por === "red") {
-    const f = await db.prepare("SELECT periodo, financiamiento FROM fin_territorio WHERE red = ? ORDER BY periodo DESC LIMIT 1").bind(nombre.toLowerCase()).first<{ periodo: string; financiamiento: number | null }>();
+    const f = (await finPorRed(db, cache)).find((x) => x.red === nombre.toLowerCase());
     if (!f) return sinDato(true);
     return { dato: f.periodo, etiqueta: nombreMes(f.periodo.replace("-", "")), valor: f.financiamiento === null ? null : un(f.financiamiento), existe: true };
   }
-  const periodo = (await db.prepare("SELECT MAX(f.periodo) AS p FROM fin_dist f JOIN hist_dist d ON d.dist = f.dist WHERE d.sub = ?").bind(nombre).first<{ p: string | null }>())?.p;
-  if (!periodo) return sinDato(true);
-  const r = await db
-    .prepare("SELECT COALESCE(SUM(f.ord_fin), 0) AS a, COALESCE(SUM(f.ord_tot), 0) AS b FROM fin_dist f JOIN hist_dist d ON d.dist = f.dist WHERE d.sub = ? AND f.periodo = ?")
-    .bind(nombre, periodo)
-    .first<{ a: number; b: number }>();
-  return { dato: periodo, etiqueta: nombreMes(periodo.replace("-", "")), valor: r && r.b > 0 ? un((r.a / r.b) * 100) : null, existe: true };
+  const r = (await finPorSub(db, cache)).find((x) => x.sub === nombre);
+  if (!r) return sinDato(true);
+  return { dato: r.periodo, etiqueta: nombreMes(r.periodo.replace("-", "")), valor: r.b > 0 ? un((r.a / r.b) * 100) : null, existe: true };
 }
