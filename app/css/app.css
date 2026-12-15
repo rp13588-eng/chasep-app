@@ -1199,3 +1199,8 @@ a.pendiente-textos b { color: var(--navy); }
 .accion-borrador { margin: 0; padding: 10px 12px; border-radius: 10px; font: inherit; font-size: 13px; white-space: pre-wrap;
   background: color-mix(in srgb, var(--plata) 10%, transparent); }
 .accion-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.acciones-plaud-grupo { display: flex; flex-direction: column; gap: 16px; }
+.acciones-plaud.previstas { border: 1px solid color-mix(in srgb, var(--azul) 50%, transparent); }
+.accion-intro { margin: 0; font-size: 13px; color: var(--plata); }
+.accion.prevista { border-color: color-mix(in srgb, var(--azul) 35%, transparent); }
+.accion-lanzar { padding: 8px 22px; }

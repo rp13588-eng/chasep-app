@@ -38,6 +38,10 @@ export type AccionPlaud = {
   entregables?: string[]; // nombres de `archivos` de la misma tarjeta, ≤ 10
   borrador?: string | null; // ≤ 4000
   falta?: string | null; // ≤ 200
+  /** "pedido" (lo pidieron en la grabación; si no viene) o "prevista": nadie lo pidió, pero Claude ve que lo va a
+   * necesitar y lo deja listo para lanzar. */
+  origen?: "pedido" | "prevista";
+  por_que?: string | null; // por qué Claude lo previó, ≤ 200
 };
 // 201 { id, creada: true } · 200 { id, creada: false } · 409 { error, faltan: string[] }
 

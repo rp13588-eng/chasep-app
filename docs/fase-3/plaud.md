@@ -8,6 +8,9 @@ Alejandro (14-dic-2026): que la app haga con sus grabaciones de Plaud lo que hiz
 todo pasa por su OK.
 
 - **Tarea:** "Acciones Plaud" (pausada desde el 6-dic; hoy sus notas llegan como avisos `avisos-plaud-…`).
+- **Acciones previstas** (Alejandro, 14-dic: "que vengan también acciones previstas ya nada más para lanzar"): lo que
+  nadie pidió, pero Claude ve que va a hacer falta (un recordatorio antes del evento, un agradecimiento, el seguimiento
+  de un acuerdo). Van arriba, en "Listo para lanzar", con su porqué y el botón **Lanzar** (la hoja de compartir).
 - **En la app:** tipo `plaud` ("Acciones Plaud", migración 0020), de solo lectura, en su propio botón de la bandeja.
   El detalle trae arriba "Lo que te pidieron". Cada acción muestra quién la pidió y para cuándo, y lleva un chip:
   "Listo para revisar" o "Falta". Debajo van sus entregables con estos botones:
@@ -24,10 +27,11 @@ Por cada grabación nueva de Plaud deja UNA tarjeta en la app (tipo "plaud"), no
 3. **Deja la tarjeta** en ~/Claude/Reportes/salida/plaud-<AAAA-MM-DD-HHMM de la grabación>/: primero el meta y luego sus archivos (la minuta y los entregables). Si la carpeta ya tiene su meta, no la repitas.
    - `id`: `plaud-<AAAA-MM-DD-HHMM>`; `tipo`: "plaud"; `titulo`: "🎙️ <tema corto> · <DD-mmm>".
    - `archivos`: la minuta en PDF y luego cada entregable (nombres sin espacios).
-   - `pie`: una línea con el tema de la reunión. `kpi`: "<n> acciones · <m> listas para revisar".
+   - `pie`: una línea con el tema de la reunión. `kpi`: "<n> acciones · <m> listas para revisar" (si hay previstas: "<p> listas para lanzar · <n> acciones").
    - `acciones`: una por pedido, en el orden en que salieron. Cada una lleva `texto` (≤ 200), `pidio` (≤ 80), `para` (AAAA-MM-DD o un texto corto como "esta semana") y `estado` ("listo" o "falta"). Si está lista: `entregables`, con los nombres de sus archivos en `archivos`, y/o `borrador`, el texto listo para copiar. Si falta: `falta`, qué hace falta (≤ 200).
    - Sin `destinos` y sin `link`.
-4. Si la grabación no trae pedidos para Alejandro, deja la tarjeta con `acciones: []`, la minuta y `kpi`: "Sin pendientes para ti".
+4. **Adelántate (acciones previstas):** piensa qué va a necesitar Alejandro por lo que se habló aunque nadie lo haya pedido: un recordatorio antes de una fecha que se acordó, un agradecimiento a quien participó, el seguimiento de un compromiso, el aviso al equipo de una decisión. Déjalo listo para lanzar: el mensaje redactado (`borrador`) y/o el archivo. Va en `acciones` con `origen: "prevista"` y `por_que` (≤ 200: qué de la grabación lo hace necesario). Máximo 5 y solo las que de verdad sirvan; si no hay ninguna clara, no inventes.
+5. Si la grabación no trae pedidos para Alejandro, deja la tarjeta con `acciones: []`, la minuta y `kpi`: "Sin pendientes para ti".
 ```
 
 ## Ejemplo de meta (datos ficticios)
@@ -37,6 +41,7 @@ Por cada grabación nueva de Plaud deja UNA tarjeta en la app (tipo "plaud"), no
  "archivos": ["Minuta_2026-12-14_Coordinacion.pdf", "Lista_ingreso_por_apellido.pdf", "Lista_VIP.pdf"],
  "pie": "Reunión de coordinación: invitados VIP, presentación y logística del brindis.", "kpi": "4 acciones · 3 listas para revisar",
  "acciones": [
+  {"texto": "Recordatorio del brindis a los invitados VIP", "origen": "prevista", "por_que": "El brindis es el viernes 18; conviene recordarlo el jueves.", "para": "2026-12-17", "estado": "listo", "borrador": "¡Hola! Te recordamos el brindis de mañana…"},
   {"texto": "Lista de ingreso por apellido para el brindis", "pidio": "Persona Uno", "para": "2026-12-18", "estado": "listo", "entregables": ["Lista_ingreso_por_apellido.pdf"]},
   {"texto": "Lista VIP con mesas", "pidio": "Persona Dos", "para": "2026-12-18", "estado": "listo", "entregables": ["Lista_VIP.pdf"]},
   {"texto": "Mensaje para confirmar asistencia de los VIP", "pidio": "Persona Uno", "para": "esta semana", "estado": "listo", "borrador": "Hola, te confirmo que estás en la lista VIP del brindis…"},

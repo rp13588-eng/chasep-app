@@ -96,6 +96,7 @@ function accionNormal(a: AccionPlaud): AccionPlaud {
   return {
     texto: nfc(a.texto.trim()), pidio: t(a.pidio), para: t(a.para), estado: a.estado,
     entregables: (a.entregables ?? []).map(nfc), borrador: a.borrador?.trim() ? nfc(a.borrador) : null, falta: t(a.falta),
+    origen: a.origen ?? "pedido", por_que: t(a.por_que),
   };
 }
 

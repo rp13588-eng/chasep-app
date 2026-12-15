@@ -276,13 +276,20 @@ describe("POST /ingest", () => {
       const token = await sesionDePrueba();
       const d = await (await pedir("/cards/plaud-1", { headers: { Authorization: `Bearer ${token}` } })).json<{ acciones: unknown[] }>();
       expect(d.acciones).toEqual([
-        { ...accion, borrador: null, falta: null },
-        { texto: "Confirmar el salón", pidio: null, para: null, estado: "falta", entregables: [], borrador: null, falta: "No hay datos del salón en los reportes" },
+        { ...accion, borrador: null, falta: null, origen: "pedido", por_que: null },
+        { texto: "Confirmar el salón", pidio: null, para: null, estado: "falta", entregables: [], borrador: null, falta: "No hay datos del salón en los reportes", origen: "pedido", por_que: null },
       ]);
     });
 
+    it("una acción prevista guarda su origen y por qué", async () => {
+      const prevista = { texto: "Recordatorio a los VIP el jueves", estado: "listo", origen: "prevista", por_que: "El brindis es el viernes", borrador: "Te esperamos mañana" };
+      expect((await ingestar({ id: "plaud-3", tipo: "plaud", acciones: [prevista] as never })).status).toBe(201);
+      const guardada = JSON.parse((await card("plaud-3") as unknown as { acciones: string }).acciones)[0];
+      expect(guardada).toMatchObject({ origen: "prevista", por_que: "El brindis es el viernes" });
+    });
+
     it("rechaza una acción mal formada o que apunta a un archivo que no viene", async () => {
-      for (const malas of [[{ ...accion, estado: "quizá" }], [{ ...accion, texto: "" }], [accion]]) {
+      for (const malas of [[{ ...accion, estado: "quizá" }], [{ ...accion, texto: "" }], [accion], [{ ...accion, entregables: [], origen: "otra" }]]) {
         const r = await ingestar({ id: "plaud-mal", tipo: "plaud", acciones: malas as never });
         expect(r.status).toBe(400);
         expect(await r.json()).toMatchObject({ campo: "acciones" });

@@ -31,7 +31,20 @@ export function accionesDe(card) {
     archivos: (a.entregables ?? []).map((n) => archivos.get(n)).filter(Boolean),
     borrador: a.borrador || null,
     fecha: fechaLimite(a.para),
+    prevista: a.origen === "prevista",
+    porQue: a.por_que || null,
   }));
+}
+
+/** Las previstas (Claude se adelantó; listas para lanzar) y los pedidos, cada grupo en su orden. */
+export function separarAcciones(acciones) {
+  return { previstas: acciones.filter((a) => a.prevista), pedidos: acciones.filter((a) => !a.prevista) };
+}
+
+/** "2 listas para lanzar". */
+export function resumenPrevistas(previstas) {
+  const n = previstas.length;
+  return n ? `${n} ${n === 1 ? "lista" : "listas"} para lanzar` : "";
 }
 
 /** "3 acciones · 2 listas para revisar · 1 falta". */

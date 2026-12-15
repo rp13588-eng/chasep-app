@@ -58,7 +58,8 @@ function esAccion(x: unknown, archivos: Set<string>): boolean {
   const { texto, pidio, para, estado, entregables, borrador } = x;
   if (!textoHasta(texto, 200) || !opcionalHasta(pidio, 80) || !opcionalHasta(para, 40)) return false;
   if (estado !== "listo" && estado !== "falta") return false;
-  if (!opcionalHasta(borrador, 4000) || !opcionalHasta(x.falta, 200)) return false;
+  if (!opcionalHasta(borrador, 4000) || !opcionalHasta(x.falta, 200) || !opcionalHasta(x.por_que, 200)) return false;
+  if (!falta(x.origen) && x.origen !== "pedido" && x.origen !== "prevista") return false;
   if (falta(entregables)) return true;
   return Array.isArray(entregables) && entregables.length <= 10 &&
     entregables.every((n) => esTexto(n) && archivos.has(nfc(n)));
