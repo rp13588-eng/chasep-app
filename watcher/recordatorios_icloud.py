@@ -54,9 +54,20 @@ function run(argv) {
 }
 '''
 
+# Busca primero en su lista (argv[2], de la última lectura): pedir el id entre todos los recordatorios, completados
+# incluidos, tardaba más de 90 s (14-dic-2026). Sin lista, o si ahí no está, lo busca en todas.
 MARCAR = '''
 function run(argv) {
-  const r = Application("Reminders").reminders.byId(argv[0]);
+  const R = Application("Reminders");
+  let r = null;
+  if (argv[2]) {
+    const listas = R.lists.whose({ name: argv[2] })();
+    for (let l = 0; l < listas.length && !r; l++) {
+      const m = listas[l].reminders.whose({ id: argv[0] })();
+      if (m.length) r = m[0];
+    }
+  }
+  if (!r) r = R.reminders.byId(argv[0]);
   r.completed = argv[1] === "1";
   return "ok";
 }
@@ -66,6 +77,8 @@ _ultima_lectura: Optional[float] = None
 _ultimas_acciones: Optional[float] = None
 _pronto = False
 _ultimo_error: Optional[tuple] = None
+_listas: dict = {}  # id → nombre de su lista, de la última lectura
+LENTO_S = 20  # una llamada a osascript más lenta que esto se anota con su tiempo
 
 
 class NoExiste(RuntimeError):
@@ -73,7 +86,14 @@ class NoExiste(RuntimeError):
 
 
 def _jxa(guion: str, args: list, correr: Callable) -> str:
-    p = correr(["/usr/bin/osascript", "-l", "JavaScript", "-e", guion, *args], capture_output=True, text=True, timeout=TIEMPO_GUION_S)
+    inicio = time.monotonic()
+    try:
+        p = correr(["/usr/bin/osascript", "-l", "JavaScript", "-e", guion, *args], capture_output=True, text=True,
+                   timeout=TIEMPO_GUION_S)
+    finally:
+        tardo = time.monotonic() - inicio
+        if tardo > LENTO_S:
+            log.info("RECORDATORIOS osascript (%s) tardó %.0f s", "leer" if guion == LEER else "marcar", tardo)
     if p.returncode != 0:
         error = (p.stderr or "").strip()
         if "-1728" in error or "-1719" in error:  # "no encontré el objeto"
@@ -94,11 +114,11 @@ def leer(correr: Callable = subprocess.run) -> list:
     return [r for r in datos if isinstance(r, dict) and isinstance(r.get("id"), str) and isinstance(r.get("vence"), str)][:MAX]
 
 
-def marcar(rid: str, completado: bool, correr: Callable = subprocess.run) -> None:
+def marcar(rid: str, completado: bool, correr: Callable = subprocess.run, lista: str = "") -> None:
     """Completa (o reabre) un recordatorio. Lanza NoExiste si ya no está y RuntimeError si osascript falla."""
     if not isinstance(rid, str) or not rid:
         raise NoExiste("id vacío")
-    _jxa(MARCAR, [rid, "1" if completado else "0"], correr)
+    _jxa(MARCAR, [rid, "1" if completado else "0", lista if isinstance(lista, str) else ""], correr)
 
 
 def pedir_lectura() -> None:
@@ -121,8 +141,8 @@ class _Trabajo:
     vez macOS pregunta; con muchas listas, Recordatorios tarda) y el watcher no debe detenerse. Aquí solo va osascript;
     las llamadas al Worker van en el bucle, en `_cerrar`."""
 
-    def __init__(self, acciones: list, leer_tambien: bool):
-        self.acciones, self.leer = acciones, leer_tambien
+    def __init__(self, acciones: list, leer_tambien: bool, listas: Optional[dict] = None):
+        self.acciones, self.leer, self.listas = acciones, leer_tambien, dict(listas or {})
         self.marcadas: list = []  # (acción, None si se aplicó | "motivo" si ya no existe | excepción si falló)
         self.lista: Optional[list] = None
         self.error: Optional[Exception] = None
@@ -133,7 +153,7 @@ class _Trabajo:
             aplicada = False
             for a in self.acciones:
                 try:
-                    marcar(a.get("rid"), a.get("accion") == "completar", correr)
+                    marcar(a.get("rid"), a.get("accion") == "completar", correr, self.listas.get(a.get("rid"), ""))
                     self.marcadas.append((a, None))
                     aplicada = True
                 except NoExiste:
@@ -175,6 +195,8 @@ def _cerrar(cliente, trabajo: _Trabajo, t: float) -> Optional[int]:
         return None
     if trabajo.lista is None:
         return None
+    global _listas
+    _listas = {r["id"]: r.get("lista") or "" for r in trabajo.lista}
     try:
         n = cliente.recordatorios_lista(trabajo.lista)
     except (ErrorRed, ErrorPermanente) as error:
@@ -207,7 +229,7 @@ def revisar(cliente, ahora: Callable[[], float] = time.monotonic, correr: Callab
         return None
     if leer_ya:
         _ultima_lectura, _pronto = t, False
-    trabajo = _Trabajo(acciones, leer_ya)
+    trabajo = _Trabajo(acciones, leer_ya, _listas)
     _trabajo = trabajo
     lanzar(lambda: trabajo.correr(correr))
     if trabajo.listo:  # terminó en el mismo hilo (pruebas)

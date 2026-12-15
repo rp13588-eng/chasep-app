@@ -73,6 +73,7 @@ def revisar(cliente, reloj, correr):
 
 def reiniciar():
     ri._ultima_lectura = ri._ultimas_acciones = ri._ultimo_error = ri._trabajo = None
+    ri._listas = {}
     ri._pronto = False
 
 
@@ -95,9 +96,16 @@ class PruebaLeer(unittest.TestCase):
         c = Corredor()
         ri.marcar("x-apple-reminder://A\"); hack(", True, c)
         self.assertEqual(c.llamadas[0][4], ri.MARCAR)
-        self.assertEqual(c.llamadas[0][5:], ["x-apple-reminder://A\"); hack(", "1"])
+        self.assertEqual(c.llamadas[0][5:], ["x-apple-reminder://A\"); hack(", "1", ""])
         with self.assertRaises(ri.NoExiste):
             ri.marcar("x", False, Corredor(codigo=1, stderr="Error: Can't get object. (-1728)"))
+
+    def test_marcar_busca_en_su_lista(self):
+        # 14-dic-2026: buscar el id entre todos los recordatorios (completados incluidos) tardaba más de 90 s.
+        c = Corredor()
+        ri.marcar("x-apple-reminder://A", True, c, lista="pagos 15")
+        self.assertEqual(c.llamadas[0][5:], ["x-apple-reminder://A", "1", "pagos 15"])
+        self.assertIn("argv[2]", ri.MARCAR)
 
 
 class PruebaRevisar(unittest.TestCase):
@@ -119,12 +127,14 @@ class PruebaRevisar(unittest.TestCase):
         revisar(cli, reloj, c)
         self.assertEqual(cli.hechas, [(7, None), (8, None)])
         marcados = [l[5:] for l in c.llamadas if l[4] == ri.MARCAR]
-        self.assertEqual(marcados, [["x-apple-reminder://A", "1"], ["x-apple-reminder://B", "0"]])
+        self.assertEqual(marcados, [["x-apple-reminder://A", "1", ""], ["x-apple-reminder://B", "0", ""]])
         # A los 60 s llega otra acción: se aplica y la foto sale ya, sin esperar los 5 min.
         reloj.t += ri.ACCIONES_CADA_S
         cli.acciones = [{"id": 9, "rid": "x-apple-reminder://A", "accion": "completar"}]
         self.assertEqual(revisar(cli, reloj, c), 2)
         self.assertEqual(len(cli.subidas), 2)
+        # Ya leyó la foto: la acción 9 se busca en la lista de A.
+        self.assertEqual([l[5:] for l in c.llamadas if l[4] == ri.MARCAR][-1], ["x-apple-reminder://A", "1", "Personal"])
 
     def test_si_ya_no_existe_la_accion_queda_hecha_con_error(self):
         cli = ClienteFalso([{"id": 7, "rid": "x", "accion": "completar"}])
