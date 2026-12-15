@@ -1,8 +1,9 @@
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/index";
+import { revisarMisAvisos } from "../src/mis-avisos";
 import { cumple, equiposDe, leerValor } from "../src/mis-avisos-datos";
-import { sesionDePrueba } from "./ayudas";
+import { sesionDePrueba, suscripcionDePrueba } from "./ayudas";
 
 const budget = (corte: string, fecha: string, sub: string, compras: number, meta: number) =>
   env.DB.prepare("INSERT INTO hist_budget (corte, fecha, sub, compras, meta) VALUES (?, ?, ?, ?, ?)").bind(corte, fecha, sub, compras, meta);
@@ -112,5 +113,67 @@ describe("rutas", () => {
   it("equipos para el formulario", async () => {
     expect(((await (await pedir("/mis-avisos/equipos?concepto=budget", { headers: auth })).json()) as any).equipos).toEqual([{ por: "subterritorio", equipo: "ALFA" }]);
     expect((await pedir("/mis-avisos/equipos?concepto=otro", { headers: auth })).status).toBe(400);
+  });
+});
+
+describe("cron", () => {
+  const cdmx = (dia: string, hhmm: string) => Date.parse(`${dia}T${hhmm}:00-06:00`);
+  const dia = cdmx("2026-12-15", "10:00");
+  let pushes: number;
+  const aviso = (extra = "") =>
+    env.DB.prepare(`INSERT INTO mis_avisos (concepto, por, equipo, condicion, cifra, creado${extra ? ", activo" : ""}) VALUES ('budget', 'subterritorio', 'ALFA', 'abajo', 70, '2026-12-01'${extra ? ", 0" : ""})`).run();
+  const fila = () => env.DB.prepare("SELECT ultimo_dato, ultimo_valor, ultimo_aviso, nota FROM mis_avisos").first<Record<string, unknown>>();
+  async function suscribir() {
+    const s = await suscripcionDePrueba("https://web.push.apple.com/iphone");
+    const r = await app.request("https://worker.prueba/subscribe", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${await sesionDePrueba()}`, "Content-Type": "application/json" },
+      body: JSON.stringify(s),
+    }, env);
+    expect(r.status).toBe(201);
+  }
+  beforeEach(async () => {
+    pushes = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      pushes++;
+      return new Response(null, { status: 201 });
+    });
+    await budget("X", "2026-12-10", "ALFA", 64, 100).run();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("cumple: avisa una vez por corte", async () => {
+    await suscribir();
+    await aviso();
+    expect(await revisarMisAvisos(env, dia)).toBe(1);
+    expect(pushes).toBe(1);
+    expect(await fila()).toMatchObject({ ultimo_dato: "2026-12-10 X", ultimo_valor: 64, nota: null });
+    expect(await revisarMisAvisos(env, dia + 600_000)).toBe(0);
+    await budget("D", "2026-12-13", "ALFA", 60, 100).run();
+    expect(await revisarMisAvisos(env, dia + 1_200_000)).toBe(1);
+    expect(pushes).toBe(2);
+  });
+  it("no cumple, pausado o en silencio: nada", async () => {
+    await env.DB.prepare("UPDATE hist_budget SET compras = 80").run();
+    await aviso();
+    expect(await revisarMisAvisos(env, dia)).toBe(0);
+    expect((await fila())!.ultimo_dato).toBeNull();
+    await env.DB.prepare("UPDATE hist_budget SET compras = 64").run();
+    expect(await revisarMisAvisos(env, cdmx("2026-12-15", "23:00"))).toBe(0);
+    expect((await fila())!.ultimo_dato).toBeNull();
+    await env.DB.prepare("UPDATE mis_avisos SET activo = 0").run();
+    expect(await revisarMisAvisos(env, dia)).toBe(0);
+  });
+  it("sin equipos suscritos igual queda marcado (no reintenta cada 10 min)", async () => {
+    await aviso();
+    expect(await revisarMisAvisos(env, dia)).toBe(1);
+    expect((await fila())!.ultimo_dato).toBe("2026-12-10 X");
+    expect(await revisarMisAvisos(env, dia)).toBe(0);
+  });
+  it("equipo que ya no está: nota y sin aviso", async () => {
+    await aviso();
+    await env.DB.prepare("UPDATE hist_budget SET sub = 'BETA'").run();
+    expect(await revisarMisAvisos(env, dia)).toBe(0);
+    expect((await fila())!.nota).toBe("No encuentro a ALFA en budget");
   });
 });

@@ -13,7 +13,7 @@ import { historico } from "./historico";
 import { inicioVentas } from "./inicio-ventas";
 import { financiero, revisarFinanciero } from "./financiero";
 import { lideres } from "./lideres";
-import { misAvisos } from "./mis-avisos";
+import { misAvisos, revisarMisAvisos } from "./mis-avisos";
 import { minutas } from "./minutas";
 import { encabezados } from "./encabezados";
 import { pendientes } from "./pendientes";
@@ -76,6 +76,7 @@ export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise
   await revisarExplicaciones(env, programadoMs).catch((e) => console.error("explicaciones", e));
   await revisarFinanciero(env, programadoMs).catch((e) => console.error("financiero", e));
   await revisarOficina(env, programadoMs).catch((e) => console.error("oficina", e));
+  await revisarMisAvisos(env, programadoMs).catch((e) => console.error("mis avisos", e));
   if (new Date(programadoMs).getUTCMinutes() === 0) await resumenDeLas6(env, programadoMs);
 }
 
