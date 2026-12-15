@@ -13,7 +13,7 @@ export const MAX_AVISOS = 30;
 type Fila = { id: number; concepto: Concepto; por: Por; equipo: string; condicion: "abajo" | "arriba"; cifra: number; activo: number; creado: string; ultimo_dato: string | null; ultimo_valor: number | null; ultimo_aviso: string | null; nota: string | null };
 const salida = (f: Fila) => ({ ...f, activo: Boolean(f.activo) });
 
-const Concepto_ = z.enum(["budget", "compras", "financiamiento"]);
+const Concepto_ = z.enum(["budget", "ritmo", "compras", "financiamiento"]);
 const Por_ = z.enum(["red", "subterritorio", "compania"]);
 const Condicion_ = z.enum(["abajo", "arriba"]);
 const Cifra_ = z.number().finite().min(-1000).max(1000);
@@ -81,7 +81,7 @@ misAvisos.delete("/mis-avisos/:id", exigirSesion, async (c) => {
   return c.json({ ok: true });
 });
 
-const NOMBRE: Record<Concepto, string> = { budget: "budget", compras: "compras vs año pasado", financiamiento: "financiamiento" };
+const NOMBRE: Record<Concepto, string> = { budget: "budget", ritmo: "budget vs ritmo", compras: "compras vs año pasado", financiamiento: "financiamiento" };
 const pct = (n: number) => `${n.toLocaleString("es-MX", { maximumFractionDigits: 1 })} %`;
 
 /** Cron: por aviso activo, un push por corte/mes en que se cumple. En el silencio no revisa. Devuelve cuántos avisó. */

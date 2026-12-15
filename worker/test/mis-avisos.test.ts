@@ -205,3 +205,17 @@ describe("revisión final", () => {
     expect(((await r.json()) as any).aviso).toMatchObject({ ultimo_dato: null, ultimo_aviso: null });
   });
 });
+
+describe("budget vs ritmo (15-dic-2026: «las dos»)", () => {
+  it("% de lo que debería llevar al día del corte, como Líderes", async () => {
+    await budget("X", "2026-12-15", "ALFA", 40, 100).run();
+    // 15 de 31 días = 48.4 % esperado; 40 / 48.4 = 82.6 % de su ritmo
+    expect(await leerValor(env, "ritmo", "subterritorio", "alfa")).toEqual({ dato: "2026-12-15 X", etiqueta: "corte X15", valor: 82.6, existe: true });
+    expect(await equiposDe(env, "ritmo")).toEqual([{ por: "subterritorio", equipo: "ALFA" }]);
+  });
+  it("se crea por la ruta", async () => {
+    await budget("X", "2026-12-15", "ALFA", 40, 100).run();
+    const r = await app.request("https://worker.prueba/mis-avisos", { method: "POST", headers: { Authorization: `Bearer ${await sesionDePrueba()}`, "Content-Type": "application/json" }, body: JSON.stringify({ concepto: "ritmo", por: "subterritorio", equipo: "ALFA", condicion: "abajo", cifra: 90 }) }, env);
+    expect(r.status).toBe(201);
+  });
+});

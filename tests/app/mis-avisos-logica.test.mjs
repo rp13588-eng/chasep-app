@@ -5,7 +5,7 @@ import { CONCEPTOS, textoRegla, textoActual, validarCifra, notaAcceso } from "..
 const base = { concepto: "budget", por: "subterritorio", equipo: "ALFA", condicion: "abajo", cifra: 70, activo: true, ultimo_aviso: null, nota: null, actual: { dato: "2026-12-10 X", etiqueta: "corte X10", valor: 64 } };
 
 test("conceptos", () => {
-  assert.deepEqual(CONCEPTOS.map((c) => c.id), ["budget", "compras", "financiamiento"]);
+  assert.deepEqual(CONCEPTOS.map((c) => c.id), ["budget", "ritmo", "compras", "financiamiento"]);
 });
 
 test("textoRegla", () => {
@@ -37,4 +37,8 @@ test("notaAcceso: activos y si avisó en las últimas 24 h", () => {
   assert.deepEqual(notaAcceso([], ahora), { nota: "Ninguno aún", aviso: false });
   assert.deepEqual(notaAcceso([base, { ...base, activo: false }], ahora), { nota: "1 activo", aviso: false });
   assert.deepEqual(notaAcceso([base, { ...base, ultimo_aviso: "2026-12-15T02:00:00Z" }], ahora), { nota: "2 activos", aviso: true });
+});
+
+test("textoRegla de ritmo", () => {
+  assert.equal(textoRegla({ ...base, concepto: "ritmo", cifra: 90 }), "ALFA · budget vs ritmo abajo de 90 %");
 });

@@ -1,7 +1,8 @@
 // Mis avisos (15-dic-2026): textos y validaciones puras de la pantalla #/mis-avisos y su acceso en el Inicio.
 
 export const CONCEPTOS = [
-  { id: "budget", nombre: "Budget", corto: "budget" },
+  { id: "budget", nombre: "Budget (% de la meta)", corto: "budget" },
+  { id: "ritmo", nombre: "Budget vs ritmo (100 = al ritmo)", corto: "budget vs ritmo" },
   { id: "compras", nombre: "Compras vs año pasado", corto: "compras vs año pasado" },
   { id: "financiamiento", nombre: "Financiamiento", corto: "financiamiento" },
 ];
