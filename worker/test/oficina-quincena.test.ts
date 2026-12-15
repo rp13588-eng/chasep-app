@@ -140,3 +140,12 @@ describe("inicio de ella", () => {
     expect((await pedirO("/oficina/quincenas/2026-13-1", { headers: h })).status).toBe(400);
   });
 });
+
+describe("aislamiento de las pruebas", () => {
+  it("limpiarOficina quita las suscripciones de push de Alejandro: ninguna prueba llama de verdad a Apple", async () => {
+    await espiarPush();
+    vi.restoreAllMocks();
+    await limpiarOficina();
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM suscripciones").first("n")).toBe(0);
+  });
+});

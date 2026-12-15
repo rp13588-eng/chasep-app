@@ -17,6 +17,8 @@ const TABLAS = [
 export async function limpiarOficina(): Promise<void> {
   await env.DB.batch([
     ...TABLAS.map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
+    // Las suscripciones de Alejandro también: la base no se reinicia entre pruebas y un push a una que quedó saldría de verdad.
+    env.DB.prepare("DELETE FROM suscripciones"),
     env.DB.prepare(
       "UPDATE oficina_ajustes SET nombre = 'Boulevares', admin_nombre = 'Admin', admin_correo = 'admin@ejemplo.test', recargo = 250000, dias_aviso = 5, dias_limite = 3, umbral_pct = 30, caja_pct = 25, correo_activo = 1, icloud_activo = 1, ensayo = 0",
     ),
