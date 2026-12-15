@@ -223,7 +223,9 @@ async function gmailGet<T>(env: Cloudflare.Env, token: string, ruta: string): Pr
   }
   if (r.status === 401) throw new SinGmail("Gmail rechazó el acceso");
   if (!r.ok) throw new ErrorGmail(`Gmail ${r.status}`);
-  return (await r.json()) as T;
+  // Con `fields` y sin resultados (una búsqueda vacía), Google responde 200 con el cuerpo vacío (15-dic-2026).
+  const texto = await r.text();
+  return (texto.trim() ? JSON.parse(texto) : {}) as T;
 }
 
 /** Términos `from:` de la lista de Trabajo, o null si está vacía. */
