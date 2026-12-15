@@ -66,8 +66,13 @@ class Reloj:
         return self.t
 
 
+def revisar(cliente, reloj, correr):
+    """En el mismo hilo: el resultado se sube en la misma vuelta."""
+    return ri.revisar(cliente, reloj, correr, lanzar=lambda f: f())
+
+
 def reiniciar():
-    ri._ultima_lectura = ri._ultimas_acciones = ri._ultimo_error = None
+    ri._ultima_lectura = ri._ultimas_acciones = ri._ultimo_error = ri._trabajo = None
     ri._pronto = False
 
 
@@ -101,54 +106,76 @@ class PruebaRevisar(unittest.TestCase):
 
     def test_sube_la_foto_cada_5_min(self):
         cli, reloj, c = ClienteFalso(), Reloj(), Corredor(FOTO)
-        self.assertEqual(ri.revisar(cli, reloj, c), 2)
+        self.assertEqual(revisar(cli, reloj, c), 2)
         reloj.t += 60
-        self.assertIsNone(ri.revisar(cli, reloj, c))
+        self.assertIsNone(revisar(cli, reloj, c))
         reloj.t += ri.LEER_CADA_S
-        self.assertEqual(ri.revisar(cli, reloj, c), 2)
+        self.assertEqual(revisar(cli, reloj, c), 2)
         self.assertEqual(len(cli.subidas), 2)
 
     def test_aplica_lo_palomeado_y_lee_ya(self):
         cli, reloj, c = ClienteFalso([{"id": 7, "rid": "x-apple-reminder://A", "accion": "completar"},
                                       {"id": 8, "rid": "x-apple-reminder://B", "accion": "reabrir"}]), Reloj(), Corredor(FOTO)
-        ri.revisar(cli, reloj, c)
+        revisar(cli, reloj, c)
         self.assertEqual(cli.hechas, [(7, None), (8, None)])
         marcados = [l[5:] for l in c.llamadas if l[4] == ri.MARCAR]
         self.assertEqual(marcados, [["x-apple-reminder://A", "1"], ["x-apple-reminder://B", "0"]])
         # A los 60 s llega otra acción: se aplica y la foto sale ya, sin esperar los 5 min.
         reloj.t += ri.ACCIONES_CADA_S
         cli.acciones = [{"id": 9, "rid": "x-apple-reminder://A", "accion": "completar"}]
-        self.assertEqual(ri.revisar(cli, reloj, c), 2)
+        self.assertEqual(revisar(cli, reloj, c), 2)
         self.assertEqual(len(cli.subidas), 2)
 
     def test_si_ya_no_existe_la_accion_queda_hecha_con_error(self):
         cli = ClienteFalso([{"id": 7, "rid": "x", "accion": "completar"}])
-        ri.revisar(cli, Reloj(), Corredor(codigo=1, stderr="Can't get object. (-1728)"))
+        revisar(cli, Reloj(), Corredor(codigo=1, stderr="Can't get object. (-1728)"))
         self.assertEqual(cli.hechas, [(7, "ya no existe en Recordatorios")])
 
     def test_sin_permiso_no_truena_y_anota_una_vez_por_hora(self):
         cli, reloj = ClienteFalso(), Reloj()
         c = Corredor(codigo=1, stderr="Not authorized to send Apple events to Reminders. (-1743)")
         with self.assertLogs("chasep", level="ERROR") as registro:
-            self.assertIsNone(ri.revisar(cli, reloj, c))
+            self.assertIsNone(revisar(cli, reloj, c))
             reloj.t += ri.LEER_CADA_S
-            ri.revisar(cli, reloj, c)
+            revisar(cli, reloj, c)
             reloj.t += ri.ERROR_CADA_S
-            ri.revisar(cli, reloj, c)
+            revisar(cli, reloj, c)
         self.assertEqual(len(registro.output), 2)
         self.assertEqual(cli.subidas, [])
 
     def test_sin_conexion_no_truena(self):
-        self.assertIsNone(ri.revisar(ClienteFalso(falla=ErrorRed("sin red")), Reloj(), Corredor(FOTO)))
+        self.assertIsNone(revisar(ClienteFalso(falla=ErrorRed("sin red")), Reloj(), Corredor(FOTO)))
         reiniciar()
-        self.assertIsNone(ri.revisar(ClienteFalso(), Reloj(), Corredor(falla=subprocess.TimeoutExpired("osascript", 90))))
+        self.assertIsNone(revisar(ClienteFalso(), Reloj(), Corredor(falla=subprocess.TimeoutExpired("osascript", 90))))
 
     def test_pedir_lectura(self):
         cli, reloj, c = ClienteFalso(), Reloj(), Corredor(FOTO)
-        ri.revisar(cli, reloj, c)
+        revisar(cli, reloj, c)
         reloj.t += 10
         ri.pedir_lectura()
-        self.assertEqual(ri.revisar(cli, reloj, c), 2)
+        self.assertEqual(revisar(cli, reloj, c), 2)
+
+
+    def test_en_su_hilo_no_detiene_el_bucle(self):
+        import threading
+        sigue = threading.Event()
+        lento = Corredor(FOTO)
+
+        def correr(args, **kw):
+            sigue.wait(5)
+            return lento(args, **kw)
+
+        cli, reloj = ClienteFalso(), Reloj()
+        self.assertIsNone(ri.revisar(cli, reloj, correr))  # arranca y regresa sin esperar a osascript
+        reloj.t += 5
+        self.assertIsNone(ri.revisar(cli, reloj, correr))  # sigue leyendo: no arranca otra
+        sigue.set()
+        for _ in range(100):
+            if ri._trabajo.listo:
+                break
+            threading.Event().wait(0.02)
+        self.assertEqual(ri.revisar(cli, reloj, correr), 2)  # la vuelta siguiente sube lo leído
+        self.assertEqual(len(cli.subidas), 1)
 
 
 if __name__ == "__main__":

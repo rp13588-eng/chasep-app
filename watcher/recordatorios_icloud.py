@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
+import threading
 import time
 from typing import Callable, Optional
 
@@ -115,51 +116,101 @@ def _anotar_error(error: Exception, ahora: float) -> None:
     log.error("RECORDATORIOS no pude leer Recordatorios (%s: %s)", type(error).__name__, error)
 
 
-def _acciones(cliente, correr: Callable) -> int:
-    try:
-        pendientes = cliente.recordatorios_acciones()
-    except (ErrorRed, ErrorPermanente):
-        return 0
-    hechas = 0
-    for a in pendientes:
-        completar = a.get("accion") == "completar"
+class _Trabajo:
+    """Lo que corre fuera del bucle del watcher (14-dic-2026): osascript puede tardar hasta TIEMPO_GUION_S (la primera
+    vez macOS pregunta; con muchas listas, Recordatorios tarda) y el watcher no debe detenerse. Aquí solo va osascript;
+    las llamadas al Worker van en el bucle, en `_cerrar`."""
+
+    def __init__(self, acciones: list, leer_tambien: bool):
+        self.acciones, self.leer = acciones, leer_tambien
+        self.marcadas: list = []  # (acción, None si se aplicó | "motivo" si ya no existe | excepción si falló)
+        self.lista: Optional[list] = None
+        self.error: Optional[Exception] = None
+        self.listo = False
+
+    def correr(self, correr: Callable) -> None:
         try:
-            marcar(a.get("rid"), completar, correr)
-            cliente.recordatorio_accion_hecha(a["id"])
-            log.info("RECORDATORIOS %s %s", "completado" if completar else "reabierto", a.get("id"))
-            hechas += 1
-        except NoExiste:
-            try:
-                cliente.recordatorio_accion_hecha(a["id"], error="ya no existe en Recordatorios")
-            except (ErrorRed, ErrorPermanente):
-                pass
-            log.info("RECORDATORIOS acción %s: ya no existe en Recordatorios", a.get("id"))
-            hechas += 1
-        except (RuntimeError, OSError, subprocess.SubprocessError, ErrorRed, ErrorPermanente, KeyError) as error:
-            log.error("RECORDATORIOS acción %s no se aplicó (%s: %s)", a.get("id"), type(error).__name__, error)
-    return hechas
+            aplicada = False
+            for a in self.acciones:
+                try:
+                    marcar(a.get("rid"), a.get("accion") == "completar", correr)
+                    self.marcadas.append((a, None))
+                    aplicada = True
+                except NoExiste:
+                    self.marcadas.append((a, "ya no existe en Recordatorios"))
+                except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+                    self.marcadas.append((a, error))
+            if self.leer or aplicada:  # tras palomear, la foto sale ya
+                try:
+                    self.lista = leer(correr)
+                except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+                    self.error = error
+        finally:
+            self.listo = True
 
 
-def revisar(cliente, ahora: Callable[[], float] = time.monotonic, correr: Callable = subprocess.run) -> Optional[int]:
-    """Aplica las acciones (cada minuto) y sube la foto (cada 5 min, o ya si hubo cambios). Devuelve cuántos subió, o None."""
-    global _ultima_lectura, _ultimas_acciones, _pronto
-    t = ahora()
-    if _ultimas_acciones is None or t - _ultimas_acciones >= ACCIONES_CADA_S:
-        _ultimas_acciones = t
-        if _acciones(cliente, correr):
-            _pronto = True
-    if not _pronto and _ultima_lectura is not None and t - _ultima_lectura < LEER_CADA_S:
+def _en_hilo(fn: Callable[[], None]) -> None:
+    threading.Thread(target=fn, name="recordatorios", daemon=True).start()
+
+
+_trabajo: Optional[_Trabajo] = None
+
+
+def _cerrar(cliente, trabajo: _Trabajo, t: float) -> Optional[int]:
+    """En el bucle: avisa al Worker qué acciones quedaron y sube la foto."""
+    for a, resultado in trabajo.marcadas:
+        if resultado is not None and not isinstance(resultado, str):
+            log.error("RECORDATORIOS acción %s no se aplicó (%s: %s)", a.get("id"), type(resultado).__name__, resultado)
+            continue
+        try:
+            cliente.recordatorio_accion_hecha(a["id"], error=resultado)
+        except (ErrorRed, ErrorPermanente, KeyError):
+            continue  # sigue pendiente en el Worker: se vuelve a pedir y marcar de nuevo no cambia nada
+        if resultado:
+            log.info("RECORDATORIOS acción %s: %s", a.get("id"), resultado)
+        else:
+            log.info("RECORDATORIOS %s %s", "completado" if a.get("accion") == "completar" else "reabierto", a.get("id"))
+    if trabajo.error is not None:
+        _anotar_error(trabajo.error, t)
         return None
-    _ultima_lectura, _pronto = t, False
-    try:
-        lista = leer(correr)
-    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-        _anotar_error(error, t)
+    if trabajo.lista is None:
         return None
     try:
-        n = cliente.recordatorios_lista(lista)
+        n = cliente.recordatorios_lista(trabajo.lista)
     except (ErrorRed, ErrorPermanente) as error:
         log.error("RECORDATORIOS no pude subir la lectura (%s)", error)
         return None
     log.debug("RECORDATORIOS lectura: %d", n)
     return n
+
+
+def revisar(cliente, ahora: Callable[[], float] = time.monotonic, correr: Callable = subprocess.run,
+            lanzar: Callable[[Callable[[], None]], None] = _en_hilo) -> Optional[int]:
+    """Pide las acciones (cada minuto) y la foto (cada 5 min, o ya tras cambios), sin detener el bucle: osascript corre
+    en su hilo y el resultado se sube en una vuelta siguiente. Devuelve cuántos subió, o None."""
+    global _trabajo, _ultima_lectura, _ultimas_acciones, _pronto
+    t = ahora()
+    if _trabajo is not None:
+        if not _trabajo.listo:
+            return None
+        trabajo, _trabajo = _trabajo, None
+        return _cerrar(cliente, trabajo, t)
+    acciones: list = []
+    if _ultimas_acciones is None or t - _ultimas_acciones >= ACCIONES_CADA_S:
+        _ultimas_acciones = t
+        try:
+            acciones = list(cliente.recordatorios_acciones())
+        except (ErrorRed, ErrorPermanente):
+            acciones = []
+    leer_ya = _pronto or _ultima_lectura is None or t - _ultima_lectura >= LEER_CADA_S
+    if not acciones and not leer_ya:
+        return None
+    if leer_ya:
+        _ultima_lectura, _pronto = t, False
+    trabajo = _Trabajo(acciones, leer_ya)
+    _trabajo = trabajo
+    lanzar(lambda: trabajo.correr(correr))
+    if trabajo.listo:  # terminó en el mismo hilo (pruebas)
+        _trabajo = None
+        return _cerrar(cliente, trabajo, t)
+    return None
