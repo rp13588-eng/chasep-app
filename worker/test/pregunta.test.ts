@@ -295,7 +295,8 @@ describe("organigrama y entregas", () => {
 });
 
 describe("Mis avisos desde Pregúntale (15-dic-2026)", () => {
-  const AVISO = { pedido: true, concepto: "budget", por: "subterritorio", equipo: "alfa", condicion: "abajo", cifra: 70 };
+  const AVISO = { pedido: true, clase: "regla", concepto: "budget", por: "subterritorio", equipo: "alfa", condicion: "abajo", cifra: 70, texto: "", entendido: "", razon: "" };
+  const LIBRE = { ...AVISO, clase: "libre", equipo: "", cifra: 0, texto: "", entendido: "Te aviso cuando ALFA baje de lugar." };
   const contestar = (aviso: unknown) =>
     forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Te armé el aviso.", fuentes: [], entregas: [], comparativo: SIN_COMP, aviso, sin_datos: false })));
   beforeEach(async () => {
@@ -305,14 +306,34 @@ describe("Mis avisos desde Pregúntale (15-dic-2026)", () => {
   it("arma el aviso con el nombre canónico, sin crearlo", async () => {
     contestar(AVISO);
     const d = await (await preguntar("avísame si alfa va abajo de 70% del budget")).json<{ aviso: unknown }>();
-    expect(d.aviso).toEqual({ concepto: "budget", por: "subterritorio", equipo: "ALFA", condicion: "abajo", cifra: 70 });
+    expect(d.aviso).toEqual({ clase: "regla", concepto: "budget", por: "subterritorio", equipo: "ALFA", condicion: "abajo", cifra: 70 });
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM mis_avisos").first<{ n: number }>())!.n).toBe(0);
   });
   it("equipo que no existe: sin aviso y lo dice", async () => {
     contestar({ ...AVISO, equipo: "ZETA" });
     const d = await (await preguntar("avísame si zeta baja de 70")).json<{ aviso: unknown; respuesta: string }>();
     expect(d.aviso).toBeNull();
-    expect(d.respuesta).toContain("No encontré a ZETA");
+    expect(d.respuesta.endsWith("No encontré a ZETA.")).toBe(true);
+  });
+  it("aviso libre: propone texto y entendido; sin texto propio, la pregunta", async () => {
+    contestar(LIBRE);
+    const d = await (await preguntar("avísame si ALFA baja de lugar")).json<{ aviso: unknown }>();
+    expect(d.aviso).toEqual({ clase: "libre", texto: "avísame si ALFA baja de lugar", entendido: "Te aviso cuando ALFA baje de lugar." });
+    contestar({ ...LIBRE, texto: "ALFA baja de lugar" });
+    expect((await (await preguntar("avísame si ALFA baja de lugar")).json<{ aviso: { texto: string } }>()).aviso.texto).toBe("ALFA baja de lugar");
+  });
+  it("clase no: aviso null y su razón al final de la respuesta", async () => {
+    contestar({ ...AVISO, clase: "no", razon: "Mis bonos no se puede vigilar." });
+    const d = await (await preguntar("avísame de mis bonos")).json<{ aviso: unknown; respuesta: string }>();
+    expect(d.aviso).toBeNull();
+    expect(d.respuesta.endsWith("Mis bonos no se puede vigilar.")).toBe(true);
+  });
+  it("el sistema explica las dos clases y que Mis bonos no se vigila", async () => {
+    contestar({ ...AVISO, pedido: false });
+    await preguntar("hola");
+    const sistema = (peticionesClaude().at(-1) as any).system as string;
+    expect(sistema).toContain('clase: "libre"');
+    expect(sistema).toMatch(/Mis bonos[^.]*"no"/);
   });
   it("sin pedido (o sin el campo), aviso null", async () => {
     contestar({ ...AVISO, pedido: false });
@@ -324,7 +345,7 @@ describe("Mis avisos desde Pregúntale (15-dic-2026)", () => {
 
 it("Mis avisos: equipo vacío no deja «No encontré a .»", async () => {
   await env.DB.prepare("INSERT OR IGNORE INTO hist_budget (corte, fecha, sub, compras, meta) VALUES ('X', '2026-12-10', 'ALFA', 64, 100)").run();
-  forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Te armé el aviso.", fuentes: [], entregas: [], comparativo: SIN_COMP, aviso: { pedido: true, concepto: "budget", por: "subterritorio", equipo: " ", condicion: "abajo", cifra: 70 }, sin_datos: false })));
+  forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Te armé el aviso.", fuentes: [], entregas: [], comparativo: SIN_COMP, aviso: { pedido: true, clase: "regla", concepto: "budget", por: "subterritorio", equipo: " ", condicion: "abajo", cifra: 70, texto: "", entendido: "", razon: "" }, sin_datos: false })));
   const d = await (await preguntar("avísame si baja de 70")).json<{ aviso: unknown; respuesta: string }>();
   expect(d.aviso).toBeNull();
   expect(d.respuesta).not.toContain("No encontré");
