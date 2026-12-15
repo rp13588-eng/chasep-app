@@ -6,7 +6,25 @@ import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { textoErrorCarga } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { mensajePanel, esqueleto } from "./lista.js";
-import { pesos, nombreQuincena, tarjetaOficina, gruposRevision, LINEAS_AJUSTE } from "./oficina-logica.js";
+import { pesos, nombreQuincena, tarjetaOficina, gruposRevision, LINEAS_AJUSTE, URL_OFICINA, mensajeLink, mensajeCodigo } from "./oficina-logica.js";
+
+/** Copia sin esperar; true o false (sin permiso, sin foco), nunca rechaza. */
+function copiar(texto, que) {
+  let p;
+  try { p = navigator.clipboard.writeText(texto); } catch { p = Promise.reject(); }
+  return p.then(() => aviso(`${que} copiado`), () => aviso("No se pudo copiar"));
+}
+
+/** Abre la hoja de compartir (Alejandro elige WhatsApp); sin hoja, copia. La app no manda nada sola. */
+function compartir(texto, que) {
+  if (!navigator.share) return copiar(texto, que);
+  return navigator.share({ text: texto }).catch((e) => { if (e?.name !== "AbortError") copiar(texto, que); });
+}
+
+const dosBotones = (texto, que) =>
+  h("div", { class: "oficina-compartir" },
+    h("button", { class: "boton", type: "button", onclick: () => compartir(texto, que) }, "Compartir"),
+    h("button", { class: "boton boton-claro", type: "button", onclick: () => copiar(texto, que) }, "Copiar"));
 
 const REGRESAR = ["M15 6l-6 6 6 6"];
 const ESTADO = {
@@ -284,7 +302,8 @@ export function panelOficina({ soloLectura = false } = {}) {
       filas.length ? h("ul", { class: "lista-equipos" }, filas) : h("p", { class: "texto-suave" }, "Ningún equipo dado de alta."),
       vigente
         ? h("div", { class: "oficina-codigo" }, h("small", {}, "Código para el equipo nuevo"), h("strong", {}, codigo.codigo),
-          h("small", {}, `Vence a las ${new Date(codigo.vence).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Mexico_City" })}. Escríbelo en la app de la oficina.`))
+          h("small", {}, `Vence a las ${new Date(codigo.vence).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Mexico_City" })}. Escríbelo en la app de la oficina.`),
+          dosBotones(mensajeCodigo(codigo.codigo, codigo.vence), "Código"))
         : null,
       h("button", { class: "boton boton-claro", type: "button", disabled: soloLectura || ocupado,
         onclick: () => hacer(async () => {
@@ -297,7 +316,13 @@ export function panelOficina({ soloLectura = false } = {}) {
   function pintar() {
     if (!aj) return cuerpo.replaceChildren(h("p", { class: "texto-suave" }, error ?? "Cargando…"));
     cuerpo.replaceChildren(
-      h("a", { class: "inicio-fila", href: "#/oficina" }, h("span", { class: "inicio-fila-textos" }, h("b", {}, "Revisar la quincena")), h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›")),
+      h("a", { class: "inicio-fila", href: "#/oficina" },
+        h("span", { class: "inicio-fila-textos" }, h("b", {}, aj.nombre), h("small", {}, "Ver cómo va todo: quincena, gastos y rentas")),
+        h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›")),
+      h("div", { class: "oficina-app" },
+        h("small", {}, "App de la oficina (para la administradora)"),
+        h("a", { href: URL_OFICINA, target: "_blank", rel: "noopener" }, URL_OFICINA),
+        dosBotones(mensajeLink(aj.admin_nombre), "Link")),
       ...formulario(),
       ...seccionEquipos().filter(Boolean),
       error ? h("p", { class: "texto-suave" }, error) : "");

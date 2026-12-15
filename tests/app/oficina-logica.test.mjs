@@ -98,3 +98,12 @@ test("ruta #/oficina: se abre desde el Inicio y marca la pestaña Inicio", () =>
   assert.deepEqual(analizar("#/oficina"), { nombre: "oficina", id: null });
   assert.equal(pestanaDeRuta("oficina"), "inicio");
 });
+
+test("mensajes para mandar a la administradora: link de la app y código con su hora", async () => {
+  const { URL_OFICINA, mensajeLink, mensajeCodigo } = await import("../../app/js/oficina-logica.js");
+  assert.equal(URL_OFICINA, "https://chasep-oficina.pages.dev/");
+  assert.equal(mensajeLink("Ana"), "Ana, esta es la app de la oficina: https://chasep-oficina.pages.dev/\nÁbrela en Safari y agrégala a tu pantalla de inicio (Compartir › Agregar a inicio).");
+  assert.equal(mensajeLink(""), "Esta es la app de la oficina: https://chasep-oficina.pages.dev/\nÁbrela en Safari y agrégala a tu pantalla de inicio (Compartir › Agregar a inicio).");
+  const vence = Date.parse("2026-12-15T03:12:00Z"); // 21:12 CDMX
+  assert.equal(mensajeCodigo("AB12-CD34", vence), "Tu código para dar de alta CHASEP Oficina: AB12-CD34\nVence a las 21:12. Ábrela aquí: https://chasep-oficina.pages.dev/");
+});

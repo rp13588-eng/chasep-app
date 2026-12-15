@@ -115,3 +115,19 @@ export function gruposRevision(q, cobros) {
   }
   return grupos;
 }
+
+/** La app de la administradora (Pages chasep-oficina). */
+export const URL_OFICINA = "https://chasep-oficina.pages.dev/";
+const COMO_ABRIR = "Ábrela en Safari y agrégala a tu pantalla de inicio (Compartir › Agregar a inicio).";
+
+/** Texto para mandarle el link de su app (Alejandro lo reenvía desde la hoja de compartir). */
+export function mensajeLink(nombre) {
+  const quien = String(nombre ?? "").trim();
+  return `${quien ? `${quien}, esta` : "Esta"} es la app de la oficina: ${URL_OFICINA}\n${COMO_ABRIR}`;
+}
+
+/** Texto con el código de alta y su hora de vencimiento (CDMX, 24 h). */
+export function mensajeCodigo(codigo, venceMs) {
+  const hora = new Date(venceMs).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Mexico_City" });
+  return `Tu código para dar de alta CHASEP Oficina: ${codigo}\nVence a las ${hora}. Ábrela aquí: ${URL_OFICINA}`;
+}
