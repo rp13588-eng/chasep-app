@@ -88,6 +88,8 @@ def payload(card_id: str, estado: Estado, miniatura_sha: Optional[str] = None) -
         "destinos": list(destinos) if destinos else None, "confirmacion": bool(d.get("confirmacion")),
         "variables": dict(d.get("variables") or {}), "reemplaza": list(d.get("reemplaza") or []),
     }
+    if d.get("acciones") is not None:  # Acciones Plaud; el Worker 0020 las guarda, sin el campo no las toca
+        cuerpo["acciones"] = list(d["acciones"])
     if miniatura_sha:
         cuerpo["miniatura"] = {"sha256": miniatura_sha}
     for campo in ("estado_inicial", "en_bandeja", "importado"):  # los pone la importación (6.1)

@@ -17,6 +17,7 @@ _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")  # el mismo que valida POS
 MAX_ARCHIVOS = 60
 MAX_TITULO = 200  # en unidades UTF-16, como String.length en el Worker
 MAX_LINK_BOTON = 40  # el mismo tope que valida POST /ingest
+MAX_ACCIONES = 30  # igual que el Worker (validar-ingest.ts)
 
 
 class MetaInvalido(ValueError):
@@ -37,6 +38,8 @@ class Meta:
     link_boton: Optional[str] = None     # texto del botón del link ("Ver grabación"); None = "Abrir dashboard"
     kpi: Optional[str] = None
     confirmacion: bool = False
+    # Acciones Plaud (migración 0020): la lista del meta en JSON, tal cual; None = no viene. El Worker la valida.
+    acciones_json: Optional[str] = None
 
 
 def _fecha(valor) -> datetime:
@@ -124,11 +127,16 @@ def _validar(crudo: bytes) -> Meta:
         confirmacion = False
     if not isinstance(confirmacion, bool):
         raise MetaInvalido("confirmacion inválido")
+    acciones = d.get("acciones")
+    if acciones is not None and (not isinstance(acciones, list) or len(acciones) > MAX_ACCIONES
+                                 or not all(isinstance(a, dict) for a in acciones)):
+        raise MetaInvalido("acciones inválido")
     return Meta(
         id=d["id"], tipo=d["tipo"], titulo=titulo, fecha=_fecha(d.get("fecha")), archivos=_archivos(d["archivos"]),
         destinos=_destinos(d.get("destinos")), pie=_texto_opcional(d, "pie"),
         texto_extra=_texto_opcional(d, "texto_extra"), link=_texto_opcional(d, "link"), kpi=_texto_opcional(d, "kpi"),
         link_boton=link_boton, confirmacion=confirmacion,
+        acciones_json=None if acciones is None else json.dumps(acciones, ensure_ascii=False),
     )
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import json
 import logging
 import os
 from datetime import datetime
@@ -289,6 +290,8 @@ def asignar_meta(listo: Listo, estado: Estado, ahora: float) -> Optional[str]:
         datos["pie"] = meta.pie
     if meta.texto_extra is not None:
         datos["texto_extra"] = meta.texto_extra
+    if meta.acciones_json is not None:  # sin el campo, las de antes se quedan (igual que en el Worker)
+        datos["acciones"] = json.loads(meta.acciones_json)
     estado.guardar_tarjeta(Tarjeta(meta.id, meta.tipo, None, min(tiempos), max(tiempos), str(listo.ruta), datos))
     _marcar(listo, estado, ahora, "listo", None, meta.id)
     estado.marcar_pendiente(meta.id, _envio_a_las(listo, ahora))

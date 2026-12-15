@@ -248,6 +248,9 @@ class TestPayload(PruebaEnvio):
         self.assertIsNone(p["link_boton"])  # null: "Abrir dashboard"
         con_boton = self.tarjeta("x-3", link="https://example.com/rec", link_boton="Ver grabación")
         self.assertEqual(payload(con_boton, self.estado)["link_boton"], "Ver grabación")
+        self.assertNotIn("acciones", p)  # sin acciones el campo no viaja: el Worker conserva las de antes
+        acc = [{"texto": "Lista VIP", "estado": "listo"}]
+        self.assertEqual(payload(self.tarjeta("x-4", acciones=acc), self.estado)["acciones"], acc)
         self.assertEqual(p["variables"], {"fecha": "9 de diciembre"})
         self.assertEqual(p["reemplaza"], ["viejo-1"])
         self.assertIsNone(payload(self.tarjeta("x-2"), self.estado)["pie"])  # null: el Worker usa la plantilla
