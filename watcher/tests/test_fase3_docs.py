@@ -96,7 +96,8 @@ class TestDocsFase3(PruebaWatcher):
 
     def test_cada_tarea_trae_un_solo_bloque_para_su_prompt(self):
         for d in documentos():
-            if d.name in ("LEEME.md", "skill-whatsapp-chrome.md", "portal.md", "portal-corte.md", "compras.md"):
+            if d.name in ("LEEME.md", "skill-whatsapp-chrome.md", "portal.md", "portal-corte.md", "compras.md", "bonos.md"):
+                # bonos.md (14-dic-2026) también es un bloque que se agrega: a CHASEP interno y al cierre de HyCite.
                 # portal.md no es de una tarea: es un bloque que se agrega a dos (portal-corte.md, unos cambios a
                 # CHASEP interno). El prompt de Compras es completo y lo lleva la sesión "dashboards": compras.md solo
                 # guarda el contrato de su tarjeta (pruebas, abajo).
