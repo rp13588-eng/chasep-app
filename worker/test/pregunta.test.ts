@@ -293,3 +293,31 @@ describe("organigrama y entregas", () => {
     expect(d.entregas.map((e) => e.nombre)).toEqual(["01 Global por subterritorio D13.png", "02 ALFA D13.png", "03 BETA D13.png", "Corte Budget D13 (PDF completo).pdf"]);
   });
 });
+
+describe("Mis avisos desde Pregúntale (15-dic-2026)", () => {
+  const AVISO = { pedido: true, concepto: "budget", por: "subterritorio", equipo: "alfa", condicion: "abajo", cifra: 70 };
+  const contestar = (aviso: unknown) =>
+    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Te armé el aviso.", fuentes: [], entregas: [], comparativo: SIN_COMP, aviso, sin_datos: false })));
+  beforeEach(async () => {
+    await env.DB.batch([env.DB.prepare("DELETE FROM hist_budget"), env.DB.prepare("INSERT INTO hist_budget (corte, fecha, sub, compras, meta) VALUES ('X', '2026-12-10', 'ALFA', 64, 100)")]);
+  });
+
+  it("arma el aviso con el nombre canónico, sin crearlo", async () => {
+    contestar(AVISO);
+    const d = await (await preguntar("avísame si alfa va abajo de 70% del budget")).json<{ aviso: unknown }>();
+    expect(d.aviso).toEqual({ concepto: "budget", por: "subterritorio", equipo: "ALFA", condicion: "abajo", cifra: 70 });
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM mis_avisos").first<{ n: number }>())!.n).toBe(0);
+  });
+  it("equipo que no existe: sin aviso y lo dice", async () => {
+    contestar({ ...AVISO, equipo: "ZETA" });
+    const d = await (await preguntar("avísame si zeta baja de 70")).json<{ aviso: unknown; respuesta: string }>();
+    expect(d.aviso).toBeNull();
+    expect(d.respuesta).toContain("No encontré a ZETA");
+  });
+  it("sin pedido (o sin el campo), aviso null", async () => {
+    contestar({ ...AVISO, pedido: false });
+    expect((await (await preguntar("hola")).json<{ aviso: unknown }>()).aviso).toBeNull();
+    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Hola.", fuentes: [], entregas: [], comparativo: SIN_COMP, sin_datos: false })));
+    expect((await (await preguntar("hola")).json<{ aviso: unknown }>()).aviso).toBeNull();
+  });
+});
