@@ -10,7 +10,7 @@ const dma = (f) => f.split("-").reverse().join("/");
 const pesosEnCampo = (c) => (c === null || c === undefined ? "" : String(c / 100));
 
 async function enviar(ruta, metodo, cuerpo, cerrar, texto) {
-  try { await pedir(ruta, { metodo, cuerpo }); cerrar(); aviso(texto); pantallaCatalogo(); } catch (e) { aviso(e.estado === 409 ? "Ese número ya existe" : textoError(e)); }
+  try { await pedir(ruta, { metodo, cuerpo }); cerrar(); aviso(texto); pantallaCatalogo(); } catch (e) { aviso(e.estado === 409 ? (e.cuerpo?.sucursal ? `Ya está dado de alta en ${e.cuerpo.sucursal}` : "Ese número ya existe") : textoError(e)); }
 }
 
 export async function pantallaCatalogo() {

@@ -31,7 +31,7 @@ const PENDIENTES_MS = 5 * 60000;
 async function cargarOficinas() {
   const { sucursales } = await pedir("/oficina/admin/sucursales");
   return Promise.all(sucursales.map((s) => (s.por_revisar || s.quitar_pendientes
-    ? pedir(`/oficina/admin/resumen?s=${s.id}`)
+    ? pedir(`/oficina/admin/resumen?s=${s.id}`).catch(() => ({ oficina: { id: s.id, nombre: s.nombre, admin_nombre: s.admin_nombre, ensayo: s.ensayo }, quincena: s.quincena, quitar_pendientes: s.quitar_pendientes }))
     : { oficina: { id: s.id, nombre: s.nombre, admin_nombre: s.admin_nombre, ensayo: s.ensayo }, quincena: s.quincena, quitar_pendientes: 0 })));
 }
 

@@ -241,6 +241,7 @@ export function panelOficina({ soloLectura = false } = {}) {
   const panel = h("section", { class: "panel panel-oficina", "aria-label": "Oficina" }, h("h2", { class: "seccion-titulo" }, "CHASEP Oficina"), cuerpo);
 
   async function cargar() {
+    const pedida = s;
     try {
       const [a, e, l, p] = await Promise.all([
         pedir(conSuc("/oficina/admin/ajustes", s)),
@@ -248,6 +249,7 @@ export function panelOficina({ soloLectura = false } = {}) {
         pedir("/oficina/admin/sucursales").catch(() => null),
         pedir("/oficina/admin/padron").catch(() => null),
       ]);
+      if (pedida !== s) return; // ya se cambió de sucursal: esta respuesta es de la otra
       aj = a;
       equipos = e.equipos;
       if (l) lista = l.sucursales;
@@ -287,11 +289,11 @@ export function panelOficina({ soloLectura = false } = {}) {
       if (aj.ensayo && !b.ensayo && !globalThis.confirm("Al apagar el ensayo se borra todo lo que se capturó para probar (quincenas, pagos y cargos). El catálogo se queda. ¿Apagarlo?")) return;
       ocupado = true;
       try {
-        aj = await pedir(conSuc("/oficina/admin/ajustes", s), { metodo: "PUT", cuerpo: b });
+        aj = await pedir(conSuc("/oficina/admin/ajustes", b.id), { metodo: "PUT", cuerpo: b });
         aviso("Ajustes de la oficina guardados");
       } catch (e) {
         msg.textContent = e instanceof ErrorApi && e.estado === 400
-          ? "Revisa los datos: nombre de 1 a 40 letras, correo válido, límite de 1 a 4 días y aviso de 2 a 10, mayor que el límite."
+          ? "Revisa los datos: nombre de 1 a 40 letras, correo válido, límite de 1 a 4 días, aviso de 2 a 10 (mayor que el límite) y rentas mayores que cero."
           : "No se pudo guardar.";
         msg.hidden = false;
       } finally {

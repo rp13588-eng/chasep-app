@@ -228,3 +228,22 @@ describe("ingreso adicional y carga por sucursal", () => {
     expect((await post("/ingest/oficina/cargar", conToken(), { ...h, sucursal: 99 })).status).toBe(404);
   });
 });
+
+describe("revisión final (15-dic-2026)", () => {
+  it("un distribuidor activo en otra sucursal no se da de alta otra vez (no paga renta doble)", async () => {
+    const b = conOficina((await altaOficina("111111")).token);
+    const z = conOficina((await altaOficina("222222", s2)).token, s2);
+    expect((await post("/oficina/distribuidores", b, { numero: "80001", nombre: "Uno", renta: 1000000 })).status).toBe(201);
+    const r = await post("/oficina/distribuidores", z, { numero: "80001", nombre: "Uno", renta: 1000000 });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ error: "en otra sucursal", sucursal: "Boulevares" });
+  });
+
+  it("la renta de DJ o de autorizado no puede quedar en cero", async () => {
+    const a = await json(pedirO("/oficina/admin/ajustes", { headers: alex }));
+    for (const malo of [{ renta_dj: 0 }, { renta_autorizado: 0 }]) {
+      const r = await pedirO("/oficina/admin/ajustes", { method: "PUT", headers: alex, body: JSON.stringify({ ...a, ...malo }) });
+      expect(r.status, JSON.stringify(malo)).toBe(400);
+    }
+  });
+});

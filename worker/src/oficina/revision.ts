@@ -162,7 +162,7 @@ revision.put("/oficina/admin/ajustes", exigirSesion, async (c) => {
     correo !== null && (correo === "" || correoValido(correo)) &&
     entero(n.dias_limite, 1, 4) && entero(n.dias_aviso, 2, 10) && (n.dias_aviso as number) > (n.dias_limite as number) &&
     entero(n.recargo, 0, 10_000_000) && entero(n.umbral_pct, 5, 200) && entero(n.caja_pct, 5, 90) &&
-    entero(n.renta_autorizado, 0, 100_000_000) && entero(n.renta_dj, 0, 100_000_000) &&
+    entero(n.renta_autorizado, 100, 100_000_000) && entero(n.renta_dj, 100, 100_000_000) &&
     typeof n.padron_clave === "string" && n.padron_clave.trim().length <= 40 &&
     [n.correo_activo, n.icloud_activo, n.ensayo].every((x) => typeof x === "boolean");
   if (!ok) return c.json({ error: "datos" }, 400);

@@ -56,5 +56,7 @@ export async function pedir(ruta, { metodo = "GET", cuerpo, sinSesion = false } 
     globalThis.dispatchEvent(new Event("oficina:sucursal"));
   }
   if (!r.ok) throw new ErrorApi(r.status, datos);
+  // Cambió de sucursal mientras esto venía en camino: la respuesta es de la otra y no se pinta (la promesa no se cumple).
+  if (!sinSesion && sucursal() !== s) return new Promise(() => {});
   return datos;
 }

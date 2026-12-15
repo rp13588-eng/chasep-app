@@ -126,6 +126,12 @@ catalogo.post("/oficina/distribuidores", exigirOficina, async (c) => {
   if (!nombre || nivel === null || renta === null || !fechaValida(alta)) return c.json({ error: "datos" }, 400);
   const repetido = await c.env.DB.prepare("SELECT id FROM oficina_distribuidores WHERE numero = ? AND sucursal = ? AND baja IS NULL").bind(numero, s).first();
   if (repetido) return c.json({ error: "numero repetido" }, 409);
+  // Activo en otra sucursal: darlo de alta aquí le cobraría dos rentas.
+  const otra = await c.env.DB
+    .prepare("SELECT a.nombre FROM oficina_distribuidores d JOIN oficina_ajustes a ON a.id = d.sucursal WHERE d.numero = ? AND d.sucursal <> ? AND d.baja IS NULL")
+    .bind(numero, s)
+    .first<{ nombre: string }>();
+  if (otra) return c.json({ error: "en otra sucursal", sucursal: otra.nombre }, 409);
   const f = await c.env.DB
     .prepare("INSERT INTO oficina_distribuidores (sucursal, numero, nombre, nivel, renta, alta) VALUES (?, ?, ?, ?, ?, ?) RETURNING id")
     .bind(s, numero, nombre, nivel, renta, alta)
