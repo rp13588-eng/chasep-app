@@ -106,7 +106,7 @@
 
 **Files:**
 - Create: `app/js/mis-avisos-logica.js`, `app/js/mis-avisos.js`
-- Modify: `app/js/rutas.js` (`mis-avisos` en `SIMPLES`), `app/js/app.js` (vista y título "Mis avisos"), `app/js/ajustes.js` (fila "Mis avisos ›" a `#/mis-avisos`), `app/js/inicio-logica.js` (`accesosInicio(resumenTipos, oficinas, pendientes, misAvisos = null)`), `app/js/inicio.js` (pide `GET /mis-avisos`, sin tumbar el Inicio si falla), `app/js/pregunta.js` (botón "Crear este aviso" que hace `POST /mis-avisos` con `aviso` y muestra "Aviso creado"), `app/css/app.css` si hace falta.
+- Modify: `app/js/rutas.js` (`mis-avisos` en `SIMPLES` y en `pestanaDeRuta` → "ajustes", junto a lo que ya hay, sin reemplazar), `app/sw.js` (agregar `mis-avisos.js` y `mis-avisos-logica.js` al precache), `app/js/app.js` (vista y título "Mis avisos"), `app/js/ajustes.js` (fila "Mis avisos ›" a `#/mis-avisos`), `app/js/inicio-logica.js` (`accesosInicio(resumenTipos, oficinas, pendientes, misAvisos = null)`), `app/js/inicio.js` (pide `GET /mis-avisos`, sin tumbar el Inicio si falla), `app/js/pregunta.js` (botón "Crear este aviso" que hace `POST /mis-avisos` con `aviso` y muestra "Aviso creado"), `app/css/app.css` si hace falta.
 - Test: `tests/app/mis-avisos-logica.test.mjs`, `tests/app/accesos-inicio.test.mjs`
 
 **Interfaces:**
