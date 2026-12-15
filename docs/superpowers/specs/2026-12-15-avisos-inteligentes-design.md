@@ -63,11 +63,12 @@ Si no es algo que la app pueda saber, responde `{ clase: "no", razon }` y no se 
 - Regla: el cuerpo de hoy.
 - Libre: `{ clase: "libre", texto, entendido }`.
 
-Pregúntale usa la misma salida (amplía su campo `aviso` con `clase` y `entendido`).
+Pregúntale usa la misma salida, dentro de su única llamada: se amplían su esquema y su prompt (su campo `aviso` suma `clase` y `entendido`), sin una llamada extra.
 
 ### 2. Vigilar los avisos libres
 - **Cuándo:** en el cron de 10 min, después de `revisarMisAvisos`, si hay avisos libres activos y no es silencio. Corre si se cumple una de dos:
-  - **Hay algo nuevo** desde la última revisión: una tarjeta creada o actualizada (sin importados ni privados), un correo marcado importante, una falta nueva ("No llegó"), o un cambio en Oficina (quincena enviada, aprobada, con ajuste o vencida).
+  - **Hay algo nuevo** desde la última revisión: una tarjeta creada o actualizada (sin importados ni privados), un correo marcado importante, una falta nueva ("No llegó"), un aviso libre creado o cambiado, o un cambio en Oficina (quincena enviada, aprobada, con ajuste, o vencida: pasó su límite sin enviar, calculado con sus fechas).
+  - **Oficina en ensayo no cuenta** (ni en LO NUEVO ni en OFICINA): nada de prueba debe llegar al iPhone.
   - **Revisión del día:** la primera corrida después de las 8:00 CDMX, aunque no haya nada nuevo. Sirve para los avisos que dependen de la fecha.
 
   En silencio (22:00–6:00) no revisa ni mueve el cursor de "lo nuevo", así que la primera corrida después del silencio ve todo lo que llegó.
@@ -86,11 +87,16 @@ Pregúntale usa la misma salida (amplía su campo `aviso` con `clase` y `entendi
   - Un aviso recién creado empieza en "no se cumple". Si ya se cumple, suena en la primera revisión; es lo que Alejandro esperaría ("avísame si…" y ya pasa).
 - **Fallos:**
   - Si Claude falla, se niega o se corta: no se mueve el cursor, no cambia ningún aviso y se reintenta en la siguiente corrida.
-  - Tope de 60 llamadas por día. Al llegar, se pausa hasta el día siguiente y la lista lo dice.
+  - Tope de 60 llamadas de vigilancia por día CDMX (no cuentan `/entender` ni Pregúntale). Al llegar, se pausa hasta el día siguiente y la lista lo dice.
   - Sin `ANTHROPIC_API_KEY` no hace nada y la lista dice "Sin Claude".
 
 ### 3. "No era esto"
-`PATCH /mis-avisos/:id { opinion: "no" }` sobre un aviso libre que ya avisó. Guarda el motivo rechazado en sus ejemplos (máximo 5 por aviso; el más viejo sale) y deja el aviso en "no se cumple". Claude recibe esos ejemplos como "Alejandro dijo que esto NO era lo que pidió".
+`PATCH /mis-avisos/:id { opinion: "no" }` sobre un aviso libre que ya avisó. Guarda el motivo rechazado en sus ejemplos (máximo 5 por aviso; el más viejo sale). Claude recibe esos ejemplos como "Alejandro dijo que esto NO era lo que pidió". *Llamada mía:* el aviso **no** vuelve a "no se cumple" en ese momento. Queda "callado": no puede volver a sonar hasta que una revisión diga primero que no se cumple y después otra diga que sí. Así el mismo hecho no suena dos veces aunque Claude insista.
+
+### 4. Crear, cambiar y apagar (llamadas mías)
+- **Crear** un aviso libre cuenta como "algo nuevo": se revisa en la siguiente corrida del cron (≤ 10 min, fuera del silencio).
+- **Cambiar** un aviso (regla o libre) vuelve a pasar por "¿De qué te aviso?" (`/entender`) con el texto actual ya escrito. Lo que salga reemplaza al aviso en el mismo `PATCH`, y puede pasar de regla a libre o al revés. Se borran `cumple`, `motivo`, `rechazos`, `ultimo_*` y `nota`.
+- **Apagar y prender** el switch conserva todo.
 
 ## Datos
 
