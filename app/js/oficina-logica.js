@@ -94,7 +94,9 @@ const fechaCorta = (f) => `${Number(f.slice(8, 10))} ${MESES[Number(f.slice(5, 7
 export function gruposRevision(q, cobros) {
   const grupos = GRUPOS.map((g) => {
     let filas;
-    if (g.clave === "sueldos") filas = q.nomina.map((p) => ({ nombre: p.nombre, monto: pesos(p.total), nota: notaNomina(p.ajustes) }));
+    if (q.historico && g.clave === "sueldos") filas = q.totales.sueldos ? [{ nombre: "Del histórico", monto: pesos(q.totales.sueldos), nota: "Sin detalle por persona" }] : [];
+    else if (q.historico && g.clave === "caja") filas = q.totales.caja ? [{ nombre: "Del histórico", monto: pesos(q.totales.caja), nota: "Sin movimientos" }] : [];
+    else if (g.clave === "sueldos") filas = q.nomina.map((p) => ({ nombre: p.nombre, monto: pesos(p.total), nota: notaNomina(p.ajustes) }));
     else if (g.clave === "caja") {
       filas = [...q.caja.movs]
         .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id)

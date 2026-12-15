@@ -124,3 +124,12 @@ test("la tarjeta del Inicio dice de qué sucursal es y abre la suya", () => {
   const r = { oficina: { id: 2, nombre: "Zentrika", ensayo: false }, quincena: null, quitar_pendientes: 1 };
   assert.deepEqual(tarjetaSuc(r), { titulo: "1 cargo por quitar", total: null, cambios: [], ensayo: false, quitar: 1, href: "#/oficina/2" });
 });
+
+test("una quincena del histórico: Sueldos y Caja chica dicen que vienen del histórico (no hay detalle por persona)", async () => {
+  const { gruposRevision: grupos } = await import("../../app/js/oficina-logica.js");
+  const q = { historico: true, nomina: [], gastos: [], caja: { movs: [] }, totales: { sueldos: 650000, fijos: 0, variables: 0, caja: 50000, imss: 0, impuestos: 0, honorarios: 0, total: 700000 } };
+  const g = grupos(q, null);
+  const sueldos = g.find((x) => x.clave === "sueldos");
+  assert.deepEqual(sueldos.filas, [{ nombre: "Del histórico", monto: "$6,500", nota: "Sin detalle por persona" }]);
+  assert.deepEqual(g.find((x) => x.clave === "caja").filas, [{ nombre: "Del histórico", monto: "$500", nota: "Sin movimientos" }]);
+});

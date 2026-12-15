@@ -247,3 +247,26 @@ describe("revisión final (15-dic-2026)", () => {
     }
   });
 });
+
+describe("quincenas del histórico (15-dic-2026)", () => {
+  it("se ven como se pagaron: totales cargados y sus gastos, aunque el fijo sea de la otra quincena; sin nómina inventada", async () => {
+    const h = {
+      sucursal: s2,
+      personas: [{ nombre: "Lucía", alta: "2026-01-01", sueldos: [{ desde: "2026-01-01", mensual: 1200000 }] }],
+      conceptos: [
+        { nombre: "Renta", bloque: "fijo", monto_fijo: 3000000, quincena: 2, alta: "2026-01-01" },
+        { nombre: "Luz", bloque: "variable", alta: "2026-01-01" },
+      ],
+      quincenas: [{ id: "2026-01-1", totales: { sueldos: 650000, fijos: 2800000, variables: 120000, caja: 50000 }, gastos: [{ concepto: "Renta", monto: 2800000, nota: null }, { concepto: "Luz", monto: 120000, nota: null }] }],
+    };
+    expect((await post("/ingest/oficina/cargar", conToken(), h)).status).toBe(200);
+    const { quincena: v } = await json<{ quincena: { historico: boolean; nomina: unknown[]; gastos: { nombre: string; monto: number }[]; totales: Record<string, number>; faltan: string[] } }>(
+      pedirO(`/oficina/admin/quincenas/2026-01-1?s=${s2}`, { headers: alex }),
+    );
+    expect(v.historico).toBe(true);
+    expect(v.nomina).toEqual([]);
+    expect(v.faltan).toEqual([]);
+    expect(v.gastos.map((g) => [g.nombre, g.monto])).toEqual([["Renta", 2800000], ["Luz", 120000]]);
+    expect(v.totales).toMatchObject({ sueldos: 650000, fijos: 2800000, variables: 120000, caja: 50000, imss: 0, total: 3620000 });
+  });
+});

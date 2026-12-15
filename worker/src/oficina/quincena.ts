@@ -36,6 +36,8 @@ export type VistaQuincena = {
   caja: ReturnType<typeof saldoCaja> & { inicial: number; movs: { id: number; tipo: "deposito" | "gasto"; concepto: string; monto: number; fecha: string }[] };
   faltan: string[];
   totales: Totales;
+  /** Cargada del histórico de los Sheets: totales tal como se pagaron, sin nómina por persona ni movimientos de caja. */
+  historico?: boolean;
 };
 
 const ID = /^(\d{4})-(0[1-9]|1[0-2])-([12])$/;
@@ -74,14 +76,16 @@ export async function armarQuincena(db: D1Database, id: string, aj: Ajustes): Pr
   await asegurarQuincena(db, id, aj);
   const s = aj.id;
   const guardada = await db
-    .prepare("SELECT estado, enviada_en, aprobada_en, foto_json FROM oficina_quincenas WHERE sucursal = ? AND id = ?")
+    .prepare("SELECT estado, ensayo, enviada_en, aprobada_en, foto_json, cargada, totales_json FROM oficina_quincenas WHERE sucursal = ? AND id = ?")
     .bind(s, id)
-    .first<{ estado: Estado; enviada_en: string | null; aprobada_en: string | null; foto_json: string | null }>();
+    .first<{ estado: Estado; ensayo: number; enviada_en: string | null; aprobada_en: string | null; foto_json: string | null; cargada: number; totales_json: string | null }>();
   // Enviada o aprobada: tal como se mandó, aunque después cambie el catálogo (bajas, sueldos o fijos con fecha pasada).
   if (guardada?.foto_json && (guardada.estado === "enviada" || guardada.estado === "aprobada")) {
     const foto = JSON.parse(guardada.foto_json) as VistaQuincena;
     return { ...foto, estado: guardada.estado, enviada_en: guardada.enviada_en, aprobada_en: guardada.aprobada_en, faltan: [] };
   }
+  // Del histórico: lo que se pagó (sus totales y sus gastos), no lo que el catálogo de hoy calcularía.
+  if (guardada?.cargada && guardada.totales_json) return vistaHistorica(db, id, aj, guardada);
   const q = fechasDeId(id, aj.dias_limite, aj.dias_aviso);
   const mes = id.slice(0, 7);
   const n = id.slice(8);
@@ -166,6 +170,33 @@ export async function armarQuincena(db: D1Database, id: string, aj: Ajustes): Pr
     caja: { ...resumenCaja, inicial: saldoInicial, movs },
     faltan,
     totales: { ...t, total: Object.values(t).reduce((a, b) => a + b, 0) },
+  };
+}
+
+async function vistaHistorica(
+  db: D1Database, id: string, aj: Ajustes,
+  g: { estado: Estado; ensayo: number; enviada_en: string | null; aprobada_en: string | null; totales_json: string | null },
+): Promise<VistaQuincena> {
+  const { results } = await db
+    .prepare("SELECT k.id, k.nombre, k.bloque, x.monto, x.nota FROM oficina_gastos x JOIN oficina_conceptos k ON k.id = x.concepto_id WHERE x.sucursal = ? AND x.quincena_id = ? ORDER BY x.id")
+    .bind(aj.id, id)
+    .all<{ id: number; nombre: string; bloque: Bloque; monto: number; nota: string | null }>();
+  const cargado = JSON.parse(g.totales_json!) as Partial<Totales>;
+  const t = { sueldos: 0, fijos: 0, variables: 0, caja: 0, imss: 0, impuestos: 0, honorarios: 0 };
+  for (const k of Object.keys(t) as (keyof typeof t)[]) t[k] = Number(cargado[k]) || 0;
+  return {
+    id,
+    fechas: fechasDeId(id, aj.dias_limite, aj.dias_aviso),
+    estado: g.estado,
+    ensayo: Boolean(g.ensayo),
+    enviada_en: g.enviada_en,
+    aprobada_en: g.aprobada_en,
+    nomina: [],
+    gastos: results.map((x) => ({ concepto_id: x.id, bloque: x.bloque, nombre: x.nombre, monto: x.monto, nota: x.nota, auto: false, previo: false, variacion: { promedio: null, pct: null, pideNota: false } })),
+    caja: { ...saldoCaja([], aj.caja_pct), inicial: 0, movs: [] },
+    faltan: [],
+    totales: { ...t, total: Object.values(t).reduce((a, b) => a + b, 0) },
+    historico: true,
   };
 }
 
