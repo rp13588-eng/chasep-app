@@ -258,6 +258,38 @@ describe("cuándo suena", () => {
     expect(loNuevo()).toMatch(/^Reporte .+: Tarjeta t1 · KPI ALFA 4\.º lugar$/);
   });
 
+  /** Suenan `n` avisos en la misma corrida; devuelve lo que regresó y lo que dice cada push. */
+  async function suenan(n: number) {
+    for (let i = 1; i <= n; i++) await libre(i);
+    await yaRevisado();
+    await tarjeta("t1", MEDIODIA - 1000);
+    contestar(...Array.from({ length: n }, (_, i) => ({ id: i + 1, cumple: true, motivo: `Pasó lo ${i + 1}` })));
+    const espia = vi.spyOn(TextEncoder.prototype, "encode");
+    const r = await revisarAvisosLibres(E, MEDIODIA);
+    const textos = espia.mock.calls.map(([t]) => t ?? "").filter((t) => t.startsWith('{"titulo"'));
+    espia.mockRestore();
+    const marcados = await env.DB.prepare("SELECT COUNT(*) AS n FROM mis_avisos WHERE cumple = 1 AND ultimo_aviso = ?").bind(iso(MEDIODIA)).first<{ n: number }>();
+    return { r, marcados: marcados!.n, avisos: textos.map((t) => JSON.parse(t) as { titulo: string; cuerpo: string; url: string; tag: string }) };
+  }
+
+  it("3 a la vez: un push cada uno", async () => {
+    const s = await suenan(3);
+    expect(s).toMatchObject({ r: 3, marcados: 3 });
+    expect(pushes).toBe(3);
+    expect(s.avisos.map((a) => [a.cuerpo, a.tag])).toEqual([1, 2, 3].map((i) => [`Pasó lo ${i}`, `mis-avisos-${i}`]));
+  });
+
+  it.each([
+    [4, "• Pasó lo 1\n• Pasó lo 2\n• Pasó lo 3\n• Pasó lo 4"],
+    [5, "• Pasó lo 1\n• Pasó lo 2\n• Pasó lo 3\n• Pasó lo 4\n• Pasó lo 5"],
+    [7, "• Pasó lo 1\n• Pasó lo 2\n• Pasó lo 3\n• Pasó lo 4\n• Pasó lo 5\n• y 2 más"],
+  ])("%i a la vez: un solo push con todos, y todos quedan marcados", async (n, cuerpo) => {
+    const s = await suenan(n);
+    expect(s).toMatchObject({ r: 1, marcados: n });
+    expect(pushes).toBe(1);
+    expect(s.avisos).toEqual([expect.objectContaining({ titulo: `🔔 ${n} avisos`, cuerpo, url: "#/mis-avisos", tag: "mis-avisos-varios" })]);
+  });
+
   it("sigue cumpliéndose: no suena dos veces", async () => {
     await libre(1);
     await yaRevisado();

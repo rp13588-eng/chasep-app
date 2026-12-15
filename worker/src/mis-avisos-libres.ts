@@ -40,6 +40,9 @@ const MAX_NUEVO = 40;
 const MAX_ATRAS_MS = 3 * 86_400_000;
 const MAX_MOTIVO = 120;
 const MAX_TITULO = 58;
+/** Hasta cuántos avisos que suenan a la vez llevan su propio push, y cuántos se listan cuando van juntos. */
+const MAX_SUELTOS = 3;
+const MAX_LISTADOS = 5;
 
 export type Estado = { cursor: string; huella_oficina: string; ultimo_dia: string; dia_llamadas: string; llamadas_hoy: number; novedad: boolean };
 
@@ -282,9 +285,13 @@ const CON_VEREDICTO = `FROM (SELECT json_extract(value, '$.id') AS id, json_extr
    WHERE mis_avisos.id = v.id AND mis_avisos.activo = 1 AND mis_avisos.clase = 'libre' AND mis_avisos.texto = v.texto AND mis_avisos.entendido = v.entendido`;
 const SUENA = "v.cumple = 1 AND mis_avisos.cumple = 0 AND mis_avisos.callado = 0";
 
+/** El cuerpo del push de varios: un motivo por línea, hasta 5. */
+const juntar = (motivos: string[]) =>
+  [...motivos.slice(0, MAX_LISTADOS), ...(motivos.length > MAX_LISTADOS ? [`y ${motivos.length - MAX_LISTADOS} más`] : [])].map((m) => `• ${m}`).join("\n");
+
 // ---------- Cron ----------
 
-/** Corre cada 10 min. Devuelve cuántos avisos sonaron. */
+/** Corre cada 10 min. Devuelve cuántos push mandó (varios avisos juntos cuentan como uno). */
 export async function revisarAvisosLibres(env: Cloudflare.Env, ahoraMs: number): Promise<number> {
   if (!claudeListo(env)) return 0;
   const db = env.DB;
@@ -353,11 +360,14 @@ export async function revisarAvisosLibres(env: Cloudflare.Env, ahoraMs: number):
 
   // Ya quedaron marcados: si un push falla, no se repite.
   if (!sonaron.length) return 0;
+  // RETURNING no promete orden.
+  sonaron.sort((a, b) => a.id - b.id);
+  // Cada push gasta consultas de D1 y una llamada por equipo: de 4 en adelante van juntos en uno.
+  const lista =
+    sonaron.length <= MAX_SUELTOS
+      ? sonaron.map((a) => ({ titulo: `🔔 ${recortar(a.entendido, MAX_TITULO)}`, cuerpo: a.motivo, tag: `mis-avisos-${a.id}` }))
+      : [{ titulo: `🔔 ${sonaron.length} avisos`, cuerpo: juntar(sonaron.map((a) => a.motivo)), tag: "mis-avisos-varios" }];
   const badge = await contarPorReenviar(db);
-  for (const a of sonaron) {
-    await enviarATodos(env, { titulo: `🔔 ${recortar(a.entendido, MAX_TITULO)}`, cuerpo: a.motivo, url: "#/mis-avisos", badge, tag: `mis-avisos-${a.id}` }).catch((e) =>
-      console.error("avisos libres push", e),
-    );
-  }
-  return sonaron.length;
+  for (const p of lista) await enviarATodos(env, { ...p, url: "#/mis-avisos", badge }).catch((e) => console.error("avisos libres push", e));
+  return lista.length;
 }
