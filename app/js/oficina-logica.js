@@ -35,6 +35,9 @@ export const LINEAS_AJUSTE = ["General", ...GRUPOS.map((g) => g.titulo)];
 
 const textoVariacion = (pct) => `${pct > 0 ? "+" : MENOS}${Math.abs(pct)} % sobre su promedio`;
 
+/** La revisión de una sucursal: la 1 (o sin sucursal) es #/oficina; las demás, #/oficina/<id>. */
+export const rutaOficina = (id) => (Number.isInteger(id) && id !== 1 ? `#/oficina/${id}` : "#/oficina");
+
 /** La tarjeta del Inicio: null si no hay quincena enviada ni cargos por quitar. */
 export function tarjetaOficina(r) {
   if (!r?.oficina) return null;
@@ -43,7 +46,8 @@ export function tarjetaOficina(r) {
   const quitar = r.quitar_pendientes ?? 0;
   if (!enviada && !quitar) return null;
   const textoQuitar = quitar === 1 ? "1 cargo por quitar" : `${quitar} cargos por quitar`;
-  if (!enviada) return { titulo: textoQuitar, total: null, cambios: [], ensayo: Boolean(r.oficina.ensayo), quitar, href: "#/oficina" };
+  const href = rutaOficina(r.oficina.id);
+  if (!enviada) return { titulo: textoQuitar, total: null, cambios: [], ensayo: Boolean(r.oficina.ensayo), quitar, href };
   const c = r.cambios ?? { totales: [], altas: [], bajas: [], variaciones: [] };
   const difs = c.totales
     .filter((t) => t.clave !== "total" && t.dif !== 0)
@@ -61,7 +65,7 @@ export function tarjetaOficina(r) {
     cambios,
     ensayo: Boolean(r.oficina.ensayo),
     quitar,
-    href: "#/oficina",
+    href,
   };
 }
 

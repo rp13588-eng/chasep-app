@@ -6,7 +6,7 @@ import { pedir, SinConexion, ErrorApi } from "./api.js";
 import { textoErrorCarga } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { mensajePanel, esqueleto } from "./lista.js";
-import { pesos, nombreQuincena, tarjetaOficina, gruposRevision, LINEAS_AJUSTE, URL_OFICINA, mensajeLink, mensajeCodigo } from "./oficina-logica.js";
+import { pesos, nombreQuincena, tarjetaOficina, gruposRevision, LINEAS_AJUSTE, URL_OFICINA, mensajeLink, mensajeCodigo, rutaOficina } from "./oficina-logica.js";
 
 /** Copia sin esperar; true o false (sin permiso, sin foco), nunca rechaza. */
 function copiar(texto, que) {
@@ -33,7 +33,17 @@ const ESTADO = {
   ajustes: "Pediste un ajuste: espera que la vuelva a mandar",
   aprobada: "Aprobada",
 };
-const TIPO_CARGO = { recargo: "Recargo", multa: "Multa", renta: "Renta" };
+const TIPO_CARGO = { recargo: "Recargo", multa: "Multa", renta: "Renta", adicional: "Adicional" };
+
+/** La ruta del Worker con la sucursal (`?s=`); la 1 va sin ella. */
+const conSuc = (ruta, s) => (s && s !== 1 ? `${ruta}${ruta.includes("?") ? "&" : "?"}s=${s}` : ruta);
+
+/** Con más de una sucursal, el selector de arriba (Boulevares | Zentrika). */
+function selectorSucursales(lista, actual, alElegir) {
+  if (!lista || lista.length < 2) return null;
+  return h("div", { class: "filtros oficina-sucursales", role: "group", "aria-label": "Sucursal" },
+    lista.map((x) => h("button", { class: "chip", type: "button", "aria-pressed": String(x.id === actual), onclick: () => alElegir(x.id) }, x.nombre)));
+}
 
 const fechaCorta = (iso) => (iso ? new Date(iso).toLocaleDateString("es-MX", { day: "numeric", month: "short", timeZone: "America/Mexico_City" }) : "");
 
@@ -42,7 +52,7 @@ export function tarjetaInicio(resumen) {
   const t = tarjetaOficina(resumen);
   if (!t) return null;
   return h("a", { class: "oficina-tarjeta", href: t.href },
-    h("span", { class: "oficina-tarjeta-cab" }, h("b", {}, "CHASEP Oficina"), t.ensayo ? h("span", { class: "oficina-ensayo-chip" }, "Ensayo") : null),
+    h("span", { class: "oficina-tarjeta-cab" }, h("b", {}, resumen.oficina?.nombre ? `Oficina ${resumen.oficina.nombre}` : "CHASEP Oficina"), t.ensayo ? h("span", { class: "oficina-ensayo-chip" }, "Ensayo") : null),
     h("span", { class: "oficina-tarjeta-titulo" }, t.titulo),
     t.total ? h("strong", { class: "oficina-tarjeta-total" }, t.total) : null,
     t.cambios.length ? h("ul", { class: "oficina-tarjeta-cambios" }, t.cambios.map((c) => h("li", {}, c))) : null,
@@ -54,13 +64,15 @@ export function tarjetaInicio(resumen) {
 export function filaFinanzas(resumen) {
   const t = tarjetaOficina(resumen);
   const sub = t ? t.titulo : resumen?.quincena ? `${nombreQuincena(resumen.quincena.id)} · ${ESTADO[resumen.quincena.estado] ?? ""}` : "Quincena y rentas de la oficina";
-  return h("a", { class: "inicio-fila inicio-financiero", href: "#/oficina" },
+  return h("a", { class: "inicio-fila inicio-financiero", href: rutaOficina(resumen?.oficina?.id) },
     h("span", { class: "inicio-fila-icono-fin", "aria-hidden": "true" }, "$"),
     h("span", { class: "inicio-fila-textos" }, h("b", {}, resumen?.oficina?.nombre ? `Oficina ${resumen.oficina.nombre}` : "CHASEP Oficina"), h("small", {}, sub)),
     h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›"));
 }
 
-export function vistaOficina({ soloLectura = false } = {}) {
+export function vistaOficina({ soloLectura = false, sucursal = null } = {}) {
+  const s = /^\d{1,6}$/.test(String(sucursal ?? "")) ? Number(sucursal) : 1;
+  let lista = null;
   let r = null;
   let cargos = [];
   let error = null;
@@ -78,9 +90,14 @@ export function vistaOficina({ soloLectura = false } = {}) {
 
   async function cargar() {
     try {
-      const [res, q] = await Promise.all([pedir("/oficina/admin/resumen"), pedir("/oficina/admin/quitar-pendientes")]);
+      const [res, q, l] = await Promise.all([
+        pedir(conSuc("/oficina/admin/resumen", s)),
+        pedir(conSuc("/oficina/admin/quitar-pendientes", s)),
+        pedir("/oficina/admin/sucursales").catch(() => null),
+      ]);
       r = res;
       cargos = q.cargos;
+      if (l) lista = l.sucursales;
       error = null;
       reintentos = 0;
     } catch (e) {
@@ -94,7 +111,7 @@ export function vistaOficina({ soloLectura = false } = {}) {
     ocupado = true;
     pintar();
     try {
-      await pedir(ruta, { metodo: "POST", cuerpo });
+      await pedir(conSuc(ruta, s), { metodo: "POST", cuerpo });
       aviso(textoOk);
       pidiendo = false;
     } catch (e) {
@@ -163,6 +180,7 @@ export function vistaOficina({ soloLectura = false } = {}) {
     const q = r.quincena;
     subtitulo.textContent = q ? `${r.oficina.nombre} · ${ESTADO[q.estado] ?? q.estado}${q.estado === "aprobada" && q.aprobada_en ? ` el ${fechaCorta(q.aprobada_en)}` : ""}` : r.oficina.nombre;
     const partes = [
+      selectorSucursales(lista, s, (id) => { location.hash = rutaOficina(id); }),
       r.oficina.ensayo ? h("p", { class: "oficina-banda-ensayo" }, "Modo ensayo: lo capturado se borra al apagarlo en Ajustes › Oficina.") : null,
       panelCargos(),
     ];
@@ -210,6 +228,9 @@ function interruptor(texto, activo, alCambiar, desactivado) {
 
 /** El panel se crea una vez; Ajustes lo vuelve a poner en cada repintado. */
 export function panelOficina({ soloLectura = false } = {}) {
+  let s = 1; // la sucursal que se está ajustando
+  let lista = null; // todas las sucursales
+  let padron = null; // GET /oficina/admin/padron
   let aj = null;
   let equipos = null;
   let codigo = null; // { codigo, vence }
@@ -221,9 +242,16 @@ export function panelOficina({ soloLectura = false } = {}) {
 
   async function cargar() {
     try {
-      const [a, e] = await Promise.all([pedir("/oficina/admin/ajustes"), pedir("/oficina/admin/equipos")]);
+      const [a, e, l, p] = await Promise.all([
+        pedir(conSuc("/oficina/admin/ajustes", s)),
+        pedir("/oficina/admin/equipos"),
+        pedir("/oficina/admin/sucursales").catch(() => null),
+        pedir("/oficina/admin/padron").catch(() => null),
+      ]);
       aj = a;
       equipos = e.equipos;
+      if (l) lista = l.sucursales;
+      padron = p;
       error = null;
     } catch (e) {
       error = e instanceof SinConexion ? "Sin conexión." : "No se pudieron cargar los ajustes de la oficina.";
@@ -250,6 +278,8 @@ export function panelOficina({ soloLectura = false } = {}) {
     const msg = h("p", { class: "mensaje-error", role: "alert", hidden: true });
     const texto = (etiqueta, clave, extra = {}) => h("label", { class: "campo" }, etiqueta,
       h("input", { class: "entrada", value: b[clave] ?? "", disabled: soloLectura, ...extra, oninput: (ev) => { b[clave] = ev.target.value; } }));
+    const dinero = (etiqueta, clave) => h("label", { class: "campo" }, etiqueta,
+      h("input", { class: "entrada", type: "number", inputmode: "decimal", min: 0, step: 100, value: b[clave] / 100, disabled: soloLectura, oninput: (ev) => { b[clave] = Math.round(Number(ev.target.value) * 100); } }));
     const numero = (etiqueta, clave, min, max) => h("label", { class: "campo" }, etiqueta,
       h("input", { class: "entrada", type: "number", inputmode: "numeric", min, max, value: b[clave], disabled: soloLectura, oninput: (ev) => { b[clave] = Number(ev.target.value); } }));
     const guardar = async () => {
@@ -257,7 +287,7 @@ export function panelOficina({ soloLectura = false } = {}) {
       if (aj.ensayo && !b.ensayo && !globalThis.confirm("Al apagar el ensayo se borra todo lo que se capturó para probar (quincenas, pagos y cargos). El catálogo se queda. ¿Apagarlo?")) return;
       ocupado = true;
       try {
-        aj = await pedir("/oficina/admin/ajustes", { metodo: "PUT", cuerpo: b });
+        aj = await pedir(conSuc("/oficina/admin/ajustes", s), { metodo: "PUT", cuerpo: b });
         aviso("Ajustes de la oficina guardados");
       } catch (e) {
         msg.textContent = e instanceof ErrorApi && e.estado === 400
@@ -276,6 +306,10 @@ export function panelOficina({ soloLectura = false } = {}) {
       h("div", { class: "filas-hora" },
         numero("Fecha límite (días antes del pago)", "dias_limite", 1, 4),
         numero("Aviso (días antes del pago)", "dias_aviso", 2, 10)),
+      h("div", { class: "filas-hora" },
+        dinero("Renta distribuidor autorizado", "renta_autorizado"),
+        dinero("Renta DJ", "renta_dj")),
+      texto("Cómo la llama el archivo de distribuidores", "padron_clave", { maxlength: 40, placeholder: "Columna SUCURSAL, p. ej. BOULEVARES" }),
       interruptor("Avisarle también por correo", b.correo_activo, (v) => { b.correo_activo = v; }, soloLectura),
       interruptor("Recordatorio en mis Recordatorios de iCloud", b.icloud_activo, (v) => { b.icloud_activo = v; }, soloLectura),
       interruptor("Modo ensayo", b.ensayo, (v) => { b.ensayo = v; }, soloLectura),
@@ -286,8 +320,9 @@ export function panelOficina({ soloLectura = false } = {}) {
   }
 
   function seccionEquipos() {
+    const nombreSuc = (id) => lista?.find((x) => x.id === id)?.nombre ?? `Sucursal ${id}`;
     const filas = (equipos ?? []).map((e) => h("li", { class: "fila-equipo" },
-      h("span", { class: "equipo-nombre" }, `${e.nombre}${e.bloqueado ? " · bloqueado" : ""}${e.ultimo_uso ? ` · ${fechaCorta(e.ultimo_uso)}` : ""}`),
+      h("span", { class: "equipo-nombre" }, `${e.nombre}${(lista?.length ?? 0) > 1 && e.sucursales?.length ? ` · ${e.sucursales.map(nombreSuc).join(" y ")}` : ""}${e.bloqueado ? " · bloqueado" : ""}${e.ultimo_uso ? ` · ${fechaCorta(e.ultimo_uso)}` : ""}`),
       h("span", { class: "oficina-cargo-botones" },
         e.bloqueado ? h("button", { class: "boton boton-chico", type: "button", disabled: soloLectura || ocupado,
           onclick: () => hacer(() => pedir(`/oficina/admin/equipos/${encodeURIComponent(e.id)}/desbloquear`, { metodo: "POST" }), `Desbloqueaste ${e.nombre}`, "No se pudo desbloquear") }, "Desbloquear") : null,
@@ -301,22 +336,61 @@ export function panelOficina({ soloLectura = false } = {}) {
       h("h3", { class: "oficina-subtitulo" }, "Equipos de la oficina"),
       filas.length ? h("ul", { class: "lista-equipos" }, filas) : h("p", { class: "texto-suave" }, "Ningún equipo dado de alta."),
       vigente
-        ? h("div", { class: "oficina-codigo" }, h("small", {}, "Código para el equipo nuevo"), h("strong", {}, codigo.codigo),
+        ? h("div", { class: "oficina-codigo" }, h("small", {}, `Código para un equipo de ${codigo.nombre}`), h("strong", {}, codigo.codigo),
           h("small", {}, `Vence a las ${new Date(codigo.vence).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Mexico_City" })}. Escríbelo en la app de la oficina.`),
           dosBotones(mensajeCodigo(codigo.codigo, codigo.vence), "Código"))
         : null,
       h("button", { class: "boton boton-claro", type: "button", disabled: soloLectura || ocupado,
         onclick: () => hacer(async () => {
-          const c = await pedir("/oficina/admin/codigo", { metodo: "POST" });
-          codigo = { codigo: c.codigo, vence: Date.now() + c.vence_min * 60000 };
-        }, null, "No se pudo crear el código") }, vigente ? "Otro código" : "Código para equipo nuevo"),
+          const c = await pedir(conSuc("/oficina/admin/codigo", s), { metodo: "POST" });
+          codigo = { codigo: c.codigo, vence: Date.now() + c.vence_min * 60000, nombre: aj.nombre };
+        }, null, "No se pudo crear el código") }, vigente ? "Otro código" : `Código para un equipo de ${aj.nombre}`),
+      h("p", { class: "ayuda-pie" }, "Si ella ya tiene la app de otra sucursal, escribe el código en Catálogo › Agregar otra sucursal: se queda con su PIN."),
     ];
+  }
+
+  /** El archivo de distribuidores de Drive: de dónde salen nombre, nivel y renta al dar de alta por número. */
+  function seccionPadron() {
+    const est = padron?.estado;
+    const link = h("input", { class: "entrada", placeholder: "Link del archivo de Google Sheets", disabled: soloLectura, "aria-label": "Link del archivo de distribuidores" });
+    const estado = !padron
+      ? "Sin datos del archivo."
+      : !padron.permiso && !padron.n
+        ? "Falta el permiso de Google para leer hojas: reconecta Google en Ajustes › Correo."
+        : est?.error === "sin_archivo"
+          ? "Falta poner el link del archivo."
+          : est?.error
+            ? `${padron.n} distribuidores. La última lectura falló (${est.error === "sin_permiso" ? "sin permiso para leer hojas" : est.error}).`
+            : `${padron.n} distribuidores · leído ${est ? fechaCorta(est.fecha) : ""}`;
+    return [
+      h("h3", { class: "oficina-subtitulo" }, "Archivo de distribuidores"),
+      h("p", { class: "texto-suave" }, estado),
+      padron?.archivo ? null : link,
+      h("div", { class: "oficina-botones" },
+        padron?.archivo ? null : h("button", { class: "boton boton-claro", type: "button", disabled: soloLectura || ocupado,
+          onclick: () => link.value.trim() && hacer(() => pedir("/oficina/admin/padron", { metodo: "PUT", cuerpo: { archivo: link.value.trim() } }), "Archivo guardado", "Ese link no parece de Google Sheets") }, "Guardar link"),
+        h("button", { class: "boton boton-claro", type: "button", disabled: soloLectura || ocupado || !padron?.archivo,
+          onclick: () => hacer(() => pedir("/oficina/admin/padron/actualizar", { metodo: "POST" }), "Archivo leído", "No se pudo leer el archivo") }, "Leer ahora")),
+    ];
+  }
+
+  function cabeceraSucursales() {
+    const agregar = h("button", { class: "boton boton-claro boton-chico", type: "button", disabled: soloLectura || ocupado,
+      onclick: () => {
+        const nombre = globalThis.prompt("Nombre de la sucursal nueva");
+        if (!nombre?.trim()) return;
+        hacer(async () => { s = (await pedir("/oficina/admin/sucursales", { metodo: "POST", cuerpo: { nombre: nombre.trim() } })).id; codigo = null; }, `Agregaste ${nombre.trim()} (en ensayo)`, "No se pudo agregar");
+      } }, "Agregar sucursal");
+    return h("div", { class: "oficina-sucursales-cab" },
+      selectorSucursales(lista, s, (id) => { s = id; codigo = null; aj = null; pintar(); cargar(); }),
+      agregar);
   }
 
   function pintar() {
     if (!aj) return cuerpo.replaceChildren(h("p", { class: "texto-suave" }, error ?? "Cargando…"));
     cuerpo.replaceChildren(
-      h("a", { class: "inicio-fila", href: "#/oficina" },
+      cabeceraSucursales(),
+      h("a", { class: "inicio-fila", href: rutaOficina(s) },
         h("span", { class: "inicio-fila-textos" }, h("b", {}, aj.nombre), h("small", {}, "Ver cómo va todo: quincena, gastos y rentas")),
         h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›")),
       h("div", { class: "oficina-app" },
@@ -325,6 +399,7 @@ export function panelOficina({ soloLectura = false } = {}) {
         dosBotones(mensajeLink(aj.admin_nombre), "Link")),
       ...formulario(),
       ...seccionEquipos().filter(Boolean),
+      ...seccionPadron().filter(Boolean),
       error ? h("p", { class: "texto-suave" }, error) : "");
   }
 

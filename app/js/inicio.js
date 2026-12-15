@@ -24,6 +24,17 @@ const NOMBRE = "Alejandro";
 // Pendientes revisa el correo en Gmail (varias llamadas): en el inicio basta cada 5 min, no en cada recarga de 60 s.
 const PENDIENTES_MS = 5 * 60000;
 
+/**
+ * CHASEP Oficina en el Inicio: la lista de sucursales y, de las que tienen algo que revisar, su resumen completo (para la
+ * tarjeta con los cambios). Las demás van con lo que trae la lista (para su fila en Finanzas).
+ */
+async function cargarOficinas() {
+  const { sucursales } = await pedir("/oficina/admin/sucursales");
+  return Promise.all(sucursales.map((s) => (s.por_revisar || s.quitar_pendientes
+    ? pedir(`/oficina/admin/resumen?s=${s.id}`)
+    : { oficina: { id: s.id, nombre: s.nombre, admin_nombre: s.admin_nombre, ensayo: s.ensayo }, quincena: s.quincena, quitar_pendientes: 0 })));
+}
+
 export function vistaInicio() {
   let resumen = null;
   let tipos = null;
@@ -33,7 +44,7 @@ export function vistaInicio() {
   let cardsEquipo = null; // las últimas de TMR y Bootcamp, para sus secciones
   let actualizado = null; // hora de la última carga buena
   let pendientes = null; // { abiertos, hoy } de GET /pendientes
-  let oficina = null; // GET /oficina/admin/resumen (CHASEP Oficina)
+  let oficina = null; // CHASEP Oficina: un resumen por sucursal (cargarOficinas)
   let pendientesEn = 0;
   let error = null;
   let reintentos = 0;
@@ -90,7 +101,7 @@ export function vistaInicio() {
         Date.now() - pendientesEn > PENDIENTES_MS ? pedir("/pendientes").catch(() => null) : null,
         pedir("/inicio/ventas").catch(() => null),
         pedir(`/cards?vista=historial&tipo=${[...TIPOS_TMR, ...TIPOS_BOOTCAMP].join(",")}&limite=30`).catch(() => null),
-        pedir("/oficina/admin/resumen").catch(() => null),
+        cargarOficinas().catch(() => null),
       ]);
       if (t !== turno) return;
       resumen = Array.isArray(res.tipos) ? res.tipos : [];
@@ -236,7 +247,7 @@ export function vistaInicio() {
       ...(bloques.length ? bloques.map(bloqueVentas) : propio ? [propio] : [bloqueKpi(kpiDeTema(t.id, cardsKpi))]),
       t.id === "finanzas" ? accesoFinanciero() : null,
       t.id === "equipo" ? accesoLideres() : null,
-      t.id === "finanzas" && oficina ? filaFinanzas(oficina) : null,
+      ...(t.id === "finanzas" && oficina ? oficina.map(filaFinanzas) : []),
       t.filas.length
         ? h("div", { class: "inicio-filas" }, t.filas.map((f) => filaReporte(f, ahora)))
         : h("p", { class: "inicio-vacio" }, "Nada en la bandeja por ahora."));
@@ -282,9 +293,9 @@ export function vistaInicio() {
       return;
     }
     hoy.replaceChildren(...dibujarHoy());
-    const tarjeta = oficina ? tarjetaInicio(oficina) : null;
-    oficinaEl.replaceChildren(...(tarjeta ? [tarjeta] : []));
-    oficinaEl.hidden = !tarjeta;
+    const tarjetas = (oficina ?? []).map(tarjetaInicio).filter(Boolean);
+    oficinaEl.replaceChildren(...tarjetas);
+    oficinaEl.hidden = !tarjetas.length;
     const porId = new Map(temasInicio(resumen, tipos).map((t) => [t.id, t]));
     temas.replaceChildren(...ORDEN.map((id) => (id === "correo" ? temaCorreo(ahora) : porId.has(id) ? temaReportes(porId.get(id), ahora) : null)).filter(Boolean));
   }

@@ -1182,3 +1182,8 @@ a.pendiente-textos b { color: var(--navy); }
 .oficina-app a { color: var(--azul, #1f4fd1); word-break: break-all; }
 .oficina-compartir { display: flex; gap: 8px; margin-top: 6px; }
 .oficina-compartir .boton { flex: 1; }
+
+/* CHASEP Oficina con sucursales (15-dic-2026) */
+.oficina-sucursales { margin-bottom: 4px; }
+.oficina-sucursales-cab { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-bottom: 4px; }
+.oficina-sucursales-cab > .boton-chico { align-self: flex-start; }

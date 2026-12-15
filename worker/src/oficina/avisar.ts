@@ -40,7 +40,7 @@ export async function sucursales(db: D1Database): Promise<Ajustes[]> {
 /** Clave de una sola vez (oficina_hechos, cola, recordatorios): la sucursal 1 conserva las de antes de las sucursales. */
 export const claveSuc = (s: number, clave: string) => (s === 1 ? clave : `s${s}:${clave}`);
 /** La ruta de revisión de una sucursal en la app de Alejandro. */
-export const rutaOficina = (s: number) => (s === 1 ? "#/oficina" : `#/oficina?s=${s}`);
+export const rutaOficina = (s: number) => (s === 1 ? "#/oficina" : `#/oficina/${s}`);
 
 /** Aviso a Alejandro. `clave` evita repetir el mismo aviso en la cola. */
 export async function avisarAlex(env: Cloudflare.Env, clave: string, titulo: string, cuerpo: string, ahoraMs = Date.now(), s = 1): Promise<{ enviados: number; encolado?: boolean }> {
@@ -78,7 +78,7 @@ export async function avisarElla(env: Cloudflare.Env, titulo: string, cuerpo: st
   let enviados = 0;
   for (const sus of results) {
     try {
-      const status = await enviarPush(sus, { titulo, cuerpo, url: s === 1 ? "#/" : `#/?s=${s}`, badge: 0, tag: `oficina-${s}` }, env);
+      const status = await enviarPush(sus, { titulo, cuerpo, url: "#/", badge: 0, tag: `oficina-${s}` }, env);
       if (status >= 200 && status < 300) enviados++;
       else if (status === 404 || status === 410) await env.DB.prepare("DELETE FROM oficina_suscripciones WHERE endpoint = ?").bind(sus.endpoint).run();
     } catch (e) {

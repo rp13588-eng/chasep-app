@@ -107,3 +107,20 @@ test("mensajes para mandar a la administradora: link de la app y código con su 
   const vence = Date.parse("2026-12-15T03:12:00Z"); // 21:12 CDMX
   assert.equal(mensajeCodigo("AB12-CD34", vence), "Tu código para dar de alta CHASEP Oficina: AB12-CD34\nVence a las 21:12. Ábrela aquí: https://chasep-oficina.pages.dev/");
 });
+
+// --- Sucursales (15-dic-2026) ---
+import { analizar as analizarRuta } from "../../app/js/rutas.js";
+import { rutaOficina, tarjetaOficina as tarjetaSuc } from "../../app/js/oficina-logica.js";
+
+test("la ruta de la oficina lleva la sucursal; la 1 queda como #/oficina", () => {
+  assert.deepEqual(analizarRuta("#/oficina/2"), { nombre: "oficina", id: "2" });
+  assert.deepEqual(analizarRuta("#/oficina"), { nombre: "oficina", id: null });
+  assert.equal(rutaOficina(1), "#/oficina");
+  assert.equal(rutaOficina(2), "#/oficina/2");
+  assert.equal(rutaOficina(undefined), "#/oficina");
+});
+
+test("la tarjeta del Inicio dice de qué sucursal es y abre la suya", () => {
+  const r = { oficina: { id: 2, nombre: "Zentrika", ensayo: false }, quincena: null, quitar_pendientes: 1 };
+  assert.deepEqual(tarjetaSuc(r), { titulo: "1 cargo por quitar", total: null, cambios: [], ensayo: false, quitar: 1, href: "#/oficina/2" });
+});

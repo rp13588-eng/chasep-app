@@ -1,11 +1,11 @@
-// Rutas por hash: #/inicio (por defecto, 13-dic-2026), #/resumen (el de las 6:00), #/pendientes, #/bandeja, #/tarjeta/<id>, #/reporte/<grupo>, #/correo, #/correo/<id del correo>, #/historial, #/estado, #/ajustes, #/financiero (Parámetros financieros), #/lideres, #/oficina (CHASEP Oficina), #/bloqueo y #/alta.
+// Rutas por hash: #/inicio (por defecto, 13-dic-2026), #/resumen (el de las 6:00), #/pendientes, #/bandeja, #/tarjeta/<id>, #/reporte/<grupo>, #/correo, #/correo/<id del correo>, #/historial, #/estado, #/ajustes, #/financiero (Parámetros financieros), #/lideres, #/oficina y #/oficina/<sucursal> (CHASEP Oficina), #/bloqueo y #/alta.
 const SIMPLES = new Set(["inicio", "resumen", "pendientes", "bandeja", "correo", "historial", "estado", "ajustes", "financiero", "lideres", "oficina", "bloqueo", "alta"]);
 
 /** "#/tarjeta/abc" -> { nombre: "tarjeta", id: "abc" }. Lo desconocido cae en el inicio. */
 export function analizar(hash) {
   const partes = String(hash ?? "").replace(/^#\/?/, "").split("/").filter(Boolean);
   const [nombre, id] = partes;
-  if ((nombre === "tarjeta" || nombre === "reporte" || nombre === "correo") && id) {
+  if ((nombre === "tarjeta" || nombre === "reporte" || nombre === "correo" || nombre === "oficina") && id) {
     try { return { nombre, id: decodeURIComponent(id) }; } catch { /* id mal codificado */ }
   }
   if (SIMPLES.has(nombre)) return { nombre, id: null };

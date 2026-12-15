@@ -1,5 +1,5 @@
 // Catálogo: personas (sueldo mensual), conceptos de gasto y distribuidores. Nada se borra: las bajas llevan fecha.
-import { cerrarSesion, pedir } from "./api.js";
+import { cerrarSesion, equipo, guardarSucursal, pedir } from "./api.js";
 import { activarAvisos, puedeActivarAvisos } from "./avisos.js";
 import { aCentavos, formatoPesos } from "./logica.js";
 import { aviso, campo, h, hoja, textoError, pintar } from "./ui.js";
@@ -16,7 +16,10 @@ async function enviar(ruta, metodo, cuerpo, cerrar, texto) {
 export async function pantallaCatalogo() {
   pintar(h("div", { class: "carga" }, h("p", null, "Cargando…")));
   let c;
-  try { c = await pedir("/oficina/catalogo"); } catch (e) { return pintar(h("div", { class: "card centro" }, h("p", null, textoError(e)), h("button", { class: "btn plata", onclick: pantallaCatalogo }, "Reintentar"))); }
+  let padron = null;
+  try {
+    [c, padron] = await Promise.all([pedir("/oficina/catalogo"), pedir("/oficina/padron").catch(() => null)]);
+  } catch (e) { return pintar(h("div", { class: "card centro" }, h("p", null, textoError(e)), h("button", { class: "btn plata", onclick: pantallaCatalogo }, "Reintentar"))); }
   const activo = (x) => !x.baja || x.baja >= hoy();
   pintar(
     h("h2", { class: "t" }, "Catálogo"),
@@ -36,6 +39,8 @@ export async function pantallaCatalogo() {
         h("div", null, h("div", { class: `n${activo(d) ? "" : " apagado"}` }, `${d.numero} · ${d.nombre}`), h("div", { class: "d" }, d.baja ? `Baja el ${dma(d.baja)}` : `Desde ${dma(d.alta)}`)),
         h("div", { class: "m num" }, `${formatoPesos(d.renta)}/mes`))),
       h("button", { class: "btn plata", onclick: () => hojaDistribuidor(null) }, "Agregar distribuidor")),
+    tarjetaPadron(padron),
+    h("button", { class: "btn plata", onclick: hojaOtraSucursal }, "Agregar otra sucursal"),
     puedeActivarAvisos() ? h("button", { class: "btn plata", onclick: activarAvisos }, "Activar avisos en este equipo") : null,
     h("button", { class: "btn rojo", onclick: async () => { try { await pedir("/oficina/salir", { metodo: "POST" }); } catch { /* sin red: igual se cierra aquí */ } cerrarSesion(); location.hash = "#/"; location.reload(); } }, "Salir"),
   );
@@ -90,18 +95,63 @@ function hojaConcepto(k) {
   pintarChips();
 }
 
-function hojaDistribuidor(d) {
-  const numero = h("input", { inputmode: "numeric", maxlength: 20, value: d?.numero ?? "" });
-  const nombre = h("input", { maxlength: 80, value: d?.nombre ?? "" });
-  const renta = h("input", { inputmode: "decimal", value: pesosEnCampo(d?.renta), placeholder: "$0" });
+/** Lo que dice el archivo de distribuidores: los de esta sucursal sin dar de alta y los que hay que revisar. */
+function tarjetaPadron(p) {
+  if (!p || (!p.faltan.length && !p.revisar.length)) return null;
+  return h("div", { class: "card" }, h("h3", null, "Archivo de distribuidores"),
+    p.faltan.length ? h("p", { class: "sub" }, "En el archivo, de esta sucursal, y aún no dados de alta:") : null,
+    p.faltan.slice(0, 15).map((f) => h("button", { class: "fila", type: "button", onclick: () => hojaDistribuidor(null, f) },
+      h("div", null, h("div", { class: "n" }, `${f.numero} · ${f.nombre}`), h("div", { class: "d" }, `${f.nivel || "Sin nivel"} · Agregar`)),
+      h("div", { class: "m num" }, `${formatoPesos(f.renta)}/mes`))),
+    p.faltan.length > 15 ? h("p", { class: "sub" }, `Y ${p.faltan.length - 15} más: agrégalos con su número.`) : null,
+    p.revisar.length ? h("p", { class: "sub" }, "Dados de alta aquí, pero el archivo dice otra cosa:") : null,
+    p.revisar.map((r) => h("div", { class: "fila" }, h("div", null, h("div", { class: "n" }, `${r.numero} · ${r.nombre}`), h("div", { class: "d" }, r.motivo)))));
+}
+
+/** Otra sucursal en este mismo equipo: el código que le da Alejandro; se queda con su PIN. */
+function hojaOtraSucursal() {
+  const codigo = h("input", { maxlength: 12, autocapitalize: "characters", placeholder: "XXXX-XXXX" });
+  const cerrar = hoja("Agregar otra sucursal", h("p", { class: "sub" }, "Escribe el código que te dio Alejandro. Entras con el mismo PIN y cambias de sucursal arriba."), campo("Código", codigo),
+    h("button", { class: "btn", onclick: async (ev) => {
+      const e = equipo();
+      if (!codigo.value.trim() || !e) return aviso("Escribe el código");
+      ev.target.disabled = true;
+      try {
+        const r = await pedir("/oficina/alta", { metodo: "POST", sinSesion: true, cuerpo: { codigo: codigo.value.trim().toUpperCase(), equipo: e.equipo, secreto: e.secreto } });
+        cerrar();
+        guardarSucursal(r.sucursal);
+        aviso("Sucursal agregada");
+        globalThis.dispatchEvent(new Event("oficina:sucursales"));
+      } catch (err) { ev.target.disabled = false; aviso(err.estado === 401 ? "Ese código no sirve o ya venció" : textoError(err)); }
+    } }, "Agregar"));
+}
+
+function hojaDistribuidor(d, delArchivo = null) {
+  const numero = h("input", { inputmode: "numeric", maxlength: 20, value: d?.numero ?? delArchivo?.numero ?? "" });
+  const nombre = h("input", { maxlength: 80, value: d?.nombre ?? delArchivo?.nombre ?? "" });
+  const renta = h("input", { inputmode: "decimal", value: pesosEnCampo(d?.renta ?? delArchivo?.renta), placeholder: "$0" });
+  let nivel = d?.nivel ?? delArchivo?.nivel ?? "";
+  const info = h("p", { class: "sub" }, nivel ? `Nivel ${nivel}` : "Escribe el número: si está en el archivo de distribuidores, se llenan nombre y renta (DJ $9,000 · autorizado $10,000).");
+  // Al escribir el número se busca en el archivo; lo que encuentra se puede corregir antes de guardar.
+  if (!d) numero.addEventListener("change", async () => {
+    const n = numero.value.trim();
+    if (!/^\d{1,10}$/.test(n)) return;
+    try {
+      const p = await pedir(`/oficina/padron/${n}`);
+      nombre.value = p.nombre;
+      renta.value = pesosEnCampo(p.renta);
+      nivel = p.nivel;
+      info.textContent = `Del archivo: nivel ${p.nivel || "sin nivel"}${p.otra_sucursal ? ` · ojo: el archivo lo tiene en ${p.sucursal || "otra sucursal"}` : ""}.`;
+    } catch (e) { info.textContent = e.estado === 404 ? "No está en el archivo: escribe nombre y renta." : "No pude revisar el archivo; escribe nombre y renta."; }
+  });
   const alta = h("input", { type: "date", value: hoy() });
   const cerrar = hoja(d ? `${d.numero} · ${d.nombre}` : "Distribuidor nuevo",
-    d ? null : campo("Número de distribuidor", numero), campo("Nombre", nombre), campo("Renta mensual", renta), d ? null : campo("Desde", alta),
+    d ? null : campo("Número de distribuidor", numero), info, campo("Nombre", nombre), campo("Renta mensual", renta), d ? null : campo("Desde", alta),
     h("button", { class: "btn", onclick: () => {
       const r = aCentavos(renta.value);
       if (!nombre.value.trim() || !r || (!d && !numero.value.trim())) return aviso("Completa los datos");
       if (d) enviar(`/oficina/distribuidores/${d.id}`, "PATCH", { nombre: nombre.value.trim(), renta: r }, cerrar, "Guardado");
-      else enviar("/oficina/distribuidores", "POST", { numero: numero.value.trim(), nombre: nombre.value.trim(), renta: r, alta: alta.value }, cerrar, "Distribuidor agregado");
+      else enviar("/oficina/distribuidores", "POST", { numero: numero.value.trim(), nombre: nombre.value.trim(), nivel, renta: r, alta: alta.value }, cerrar, "Distribuidor agregado");
     } }, d ? "Guardar" : "Agregar"),
     d ? h("button", { class: d.baja ? "btn plata" : "btn rojo", onclick: () => enviar(`/oficina/distribuidores/${d.id}`, "PATCH", { baja: d.baja ? null : hoy() }, cerrar, d.baja ? "Reactivado" : "Dado de baja") }, d.baja ? "Reactivar" : "Dar de baja") : null);
 }

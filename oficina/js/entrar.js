@@ -1,5 +1,5 @@
 // Alta del equipo (con el código que le da Alejandro) y entrada con PIN de 6 dígitos.
-import { equipo, guardarEquipo, guardarToken, olvidarEquipo, pedir } from "./api.js";
+import { equipo, guardarEquipo, guardarSucursal, guardarToken, olvidarEquipo, pedir } from "./api.js";
 import { estadoPinLocal } from "./logica.js";
 import { aviso, campo, h, textoError, pintar } from "./ui.js";
 
@@ -20,6 +20,7 @@ export function pantallaAlta(listo) {
     try {
       const r = await pedir("/oficina/alta", { metodo: "POST", sinSesion: true, cuerpo: { codigo: codigo.value.trim().toUpperCase(), nombre: nombre.value.trim(), pin: pin.value } });
       guardarEquipo(r);
+      if (Number.isInteger(r.sucursal)) guardarSucursal(r.sucursal);
       guardarToken(r.token);
       listo();
     } catch (e) {

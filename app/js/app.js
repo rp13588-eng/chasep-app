@@ -99,7 +99,7 @@ function crearVista(ruta) {
   if (ruta.nombre === "estado") return vistaEstado({ soloLectura });
   if (ruta.nombre === "financiero") return vistaFinanciero();
   if (ruta.nombre === "lideres") return vistaLideres({ soloLectura });
-  if (ruta.nombre === "oficina") return vistaOficina({ soloLectura });
+  if (ruta.nombre === "oficina") return vistaOficina({ soloLectura, sucursal: ruta.id });
   return vistaAjustes({ soloLectura });
 }
 

@@ -65,6 +65,7 @@ h2.t { font-family: var(--fuente-titulo); font-size: 28px; color: var(--navy); m
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
 .chip { font-size: 13px; font-weight: 600; border: 1px solid var(--plata-claro); border-radius: 999px; padding: 6px 12px; color: var(--navy); background: #fff; cursor: pointer; }
 .chip[aria-pressed="true"] { background: var(--azul); border-color: var(--azul); color: #fff; }
+.sucursales { justify-content: center; margin: 0; padding: calc(env(safe-area-inset-top) + 10px) 16px 0; }
 .nota { font-size: 12.5px; background: var(--azul-tinte); color: var(--azul-etiqueta-texto); border-radius: 12px; padding: 9px 11px; margin: 8px 0; line-height: 1.4; }
 .nota.ambar { background: #F7EEDD; color: #7A4F10; }
 .nota.rojo { background: #FBE7E7; color: #A12A2A; }

@@ -1,4 +1,4 @@
-import { API, CLAVE_EQUIPO, CLAVE_SESION } from "./config.js";
+import { API, CLAVE_EQUIPO, CLAVE_SESION, CLAVE_SUCURSAL } from "./config.js";
 
 export class SinConexion extends Error {
   constructor() { super("Sin conexión, intenta de nuevo"); this.name = "SinConexion"; }
@@ -21,6 +21,8 @@ export const olvidarEquipo = () => localStorage.removeItem(CLAVE_EQUIPO);
 export const token = () => sessionStorage.getItem(CLAVE_SESION);
 export const guardarToken = (t) => sessionStorage.setItem(CLAVE_SESION, t);
 export const cerrarSesion = () => sessionStorage.removeItem(CLAVE_SESION);
+export const sucursal = () => leer(localStorage, CLAVE_SUCURSAL);
+export const guardarSucursal = (id) => localStorage.setItem(CLAVE_SUCURSAL, JSON.stringify(id));
 
 const limite = (ms) => (typeof globalThis.AbortSignal?.timeout === "function" ? AbortSignal.timeout(ms) : undefined);
 
@@ -29,6 +31,8 @@ export async function pedir(ruta, { metodo = "GET", cuerpo, sinSesion = false } 
   const headers = {};
   const t = token();
   if (t && !sinSesion) headers.Authorization = `Bearer ${t}`;
+  const s = sucursal();
+  if (Number.isInteger(s) && !sinSesion) headers["X-Sucursal"] = String(s);
   const op = { method: metodo, headers, signal: limite(10000) };
   if (cuerpo !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -45,6 +49,11 @@ export async function pedir(ruta, { metodo = "GET", cuerpo, sinSesion = false } 
   if (r.status === 401 && t && !sinSesion) {
     cerrarSesion();
     globalThis.dispatchEvent(new Event("oficina:bloquear"));
+  }
+  // Una sucursal que este equipo ya no tiene: se olvida y la app vuelve a la primera.
+  if (r.status === 403 && datos?.error === "sucursal" && Number.isInteger(s)) {
+    localStorage.removeItem(CLAVE_SUCURSAL);
+    globalThis.dispatchEvent(new Event("oficina:sucursal"));
   }
   if (!r.ok) throw new ErrorApi(r.status, datos);
   return datos;
