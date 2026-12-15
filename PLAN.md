@@ -591,12 +591,13 @@ Sección nueva con los indicadores de HyCite Servicios Financieros (financiamien
 
 ## Fila (14-dic-2026; cada una con maqueta primero y sin publicar hasta su OK)
 1. [x] "Entrar al portal" también saca el corte (rama `portal-corte`, commit 9825686; falta publicar y que Workflow aplique `docs/fase-3/portal-corte.md`).
-2. [ ] Líderes: una tarjeta por subterritorio (budget, compras del portal, financiero) y "Preparar mensaje". Los nombres de `hist_sub` y `hist_budget` no coinciden (HL AVANTRA / AVANTRA, HL IMPACT / H IMPACT, HL VENTURE / VENTURES, CYCLICO / CICLYCO, JONPHILIP / JOHN PHILIP): va con una tabla que los junta. Los líderes de cada uno, fuera del repo.
-3. [ ] Correo: al tocar Enviar en una respuesta sale sin pedir confirmación y la app regresa sola a la bandeja; el respondido ya no queda en ella.
+2. [ ] Líderes: una tarjeta por subterritorio (budget, compras del portal, financiero) y "Preparar mensaje". Los nombres de `hist_sub` y `hist_budget` no coinciden (HL AVANTRA / AVANTRA, HL IMPACT / H IMPACT, HL VENTURE / VENTURES, CYCLICO / CICLYCO, JONPHILIP / JOHN PHILIP): va con una tabla que los junta. Los líderes de cada uno, fuera del repo. "Preparar mensaje" adjunta, si él quiere, la imagen y el PDF del último corte y una imagen de la tarjeta del líder (hoja de compartir).
+3. [ ] Correo: al tocar Enviar en una respuesta sale sin pedir confirmación (Para y Cc a la vista, 5 s para Deshacer) y la app regresa sola a la bandeja; el respondido ya no queda en ella. La respuesta puede llevar fotos o PDF del equipo.
 4. [ ] Inicio: las tarjetas de tema en dos columnas parejas, sin huecos.
 5. [ ] Recordatorios de iCloud: tarjeta nueva; los vencidos salen en Pendientes del día y se palomean ahí; lo que agregue sale en "Por venir" (próximos 3 días).
 6. [ ] Avisos que configura él ("avísame si <sub> va abajo de 70 % del budget"): ver, cambiar y quitar.
 7. [ ] Pregúntale a Claude: comparar fechas de cualquier concepto, mes y equipo.
+8. [ ] "CHASEP Oficina" (proyecto nuevo, 14-dic): PWA aparte con PIN para la administradora, en el mismo Worker. Captura por oficina de quincena, gastos, ingresos y pagos de distribuidores; altas y bajas de personas y conceptos; aviso 5 días antes del pago; revisión y ajustes en la app de Alejandro. Propuesta enviada; faltan sus respuestas antes de la maqueta.
 
 ## Terminado cuando
 
