@@ -12,6 +12,7 @@ import { revisarFaltas } from "./notificar";
 import { historico } from "./historico";
 import { inicioVentas } from "./inicio-ventas";
 import { financiero, revisarFinanciero } from "./financiero";
+import { lideres } from "./lideres";
 import { encabezados } from "./encabezados";
 import { pendientes } from "./pendientes";
 import { pregunta } from "./pregunta";
@@ -53,6 +54,7 @@ app.route("/", pendientes);
 app.route("/", inicioVentas);
 app.route("/", encabezados);
 app.route("/", financiero);
+app.route("/", lideres);
 
 /** Lo que hace cada disparo del cron. Una falla al revisar las faltas, al recordar el portal, al clasificar el correo o al explicar un reporte no detiene el resumen. */
 export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise<void> {

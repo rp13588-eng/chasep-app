@@ -1106,3 +1106,27 @@ a.pendiente-textos b { color: var(--navy); }
 .fin-explica .enc-tit { color: #FFFFFF; }
 .fin-explica p:last-child { margin: 0; font-size: 12px; line-height: 1.45; }
 .fin-vistas .chip { flex: 1 1 auto; padding: 0 6px; font-size: 12.5px; }
+
+/* Líderes (#/lideres, 14-dic-2026): una fila por subterritorio; al tocarla, su ficha con el mensaje. */
+.lideres-contenido { display: flex; flex-direction: column; gap: 14px; }
+.lideres-lista { display: flex; flex-direction: column; gap: 10px; }
+.lider { background: var(--panel); border-radius: 20px; box-shadow: 0 1px 2px rgba(var(--sombra-rgb), 0.04), 0 8px 24px rgba(var(--sombra-rgb), 0.05); overflow: hidden; }
+.lider-cabeza { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; width: 100%; padding: 14px 16px 12px; border: 0;
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lider-nombres { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lider-nombres b { font-family: var(--fuente-titulo); font-size: 17px; font-weight: 600; color: var(--navy); }
+.lider-nombres small { font-size: 12.5px; color: var(--plata); overflow-wrap: anywhere; }
+.chip-estado { align-self: start; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.chip-estado.si { color: var(--verde); background: color-mix(in srgb, var(--verde) 14%, transparent); }
+.chip-estado.medio { color: var(--ambar); background: color-mix(in srgb, var(--ambar) 14%, transparent); }
+.chip-estado.no { color: var(--rojo); background: color-mix(in srgb, var(--rojo) 12%, transparent); }
+.lider-cifras { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--plata); }
+.lider-cifras .num { color: var(--navy); font-variant-numeric: tabular-nums; }
+.lider-barra { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--linea); overflow: hidden; }
+.lider-barra i { display: block; height: 100%; border-radius: 3px; background: var(--azul); }
+.lider-barra.si i { background: var(--verde); }
+.lider-barra.no i { background: var(--azul); }
+.lider-ficha { display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px; border-top: 1px solid var(--linea); padding-top: 12px; }
+.lider-mensaje { width: 100%; min-height: 180px; padding: 12px; border-radius: 14px; border: 1px solid var(--linea); background: var(--fondo);
+  color: inherit; font: inherit; font-size: 15px; line-height: 1.45; resize: vertical; }
+.lideres-editar { display: flex; flex-direction: column; gap: 10px; }

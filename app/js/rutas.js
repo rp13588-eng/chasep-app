@@ -1,5 +1,5 @@
-// Rutas por hash: #/inicio (por defecto, 13-dic-2026), #/resumen (el de las 6:00), #/pendientes, #/bandeja, #/tarjeta/<id>, #/reporte/<grupo>, #/correo, #/correo/<id del correo>, #/historial, #/estado, #/ajustes, #/financiero (Parámetros financieros), #/bloqueo y #/alta.
-const SIMPLES = new Set(["inicio", "resumen", "pendientes", "bandeja", "correo", "historial", "estado", "ajustes", "financiero", "bloqueo", "alta"]);
+// Rutas por hash: #/inicio (por defecto, 13-dic-2026), #/resumen (el de las 6:00), #/pendientes, #/bandeja, #/tarjeta/<id>, #/reporte/<grupo>, #/correo, #/correo/<id del correo>, #/historial, #/estado, #/ajustes, #/financiero (Parámetros financieros), #/lideres, #/bloqueo y #/alta.
+const SIMPLES = new Set(["inicio", "resumen", "pendientes", "bandeja", "correo", "historial", "estado", "ajustes", "financiero", "lideres", "bloqueo", "alta"]);
 
 /** "#/tarjeta/abc" -> { nombre: "tarjeta", id: "abc" }. Lo desconocido cae en el inicio. */
 export function analizar(hash) {
