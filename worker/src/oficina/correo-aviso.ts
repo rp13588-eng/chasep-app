@@ -14,11 +14,12 @@ const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "
 const dia = (f: string) => DIAS[new Date(`${f}T12:00:00Z`).getUTCDay()];
 const largo = (f: string) => `${dia(f)} ${+f.slice(8, 10)} de ${MESES[+f.slice(5, 7) - 1]}`;
 
-export function textoAviso(d: { admin_nombre: string; quincena: string; pago: string; limite: string }): { asunto: string; texto: string } {
+export function textoAviso(d: { admin_nombre: string; quincena: string; pago: string; limite: string }): { asunto: string; texto: string; push: string } {
   const q = nombreQuincena(d.quincena).replace(" quincena", "");
   return {
     asunto: `Quincena ${q} · se paga el ${dia(d.pago)} ${+d.pago.slice(8, 10)}`,
     texto: `Hola, ${d.admin_nombre || "buen día"}. La quincena se paga el ${largo(d.pago)}. Mándala en CHASEP Oficina antes del ${largo(d.limite)}: ${URL_APP}`,
+    push: `Mándala antes del ${largo(d.limite)}.`,
   };
 }
 
