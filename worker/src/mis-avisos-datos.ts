@@ -11,6 +11,8 @@ export type Lectura = { dato: string | null; etiqueta: string | null; valor: num
 export type Equipo = { por: Por; equipo: string };
 
 export const CONCEPTOS: Concepto[] = ["budget", "ritmo", "compras", "financiamiento"];
+/** Las cuatro cifras que se pueden vigilar, como se las explicamos a Claude (Pregúntale y Entender el aviso). */
+export const DEFINICION_CIFRAS = `budget = % de compras contra la meta del corte; ritmo = % de lo que debería llevar a la fecha del corte, 100 = va al ritmo, úsalo si dice "ritmo" o "lo que debería llevar"; compras = % de crecimiento contra el mismo mes del año anterior; financiamiento = % de órdenes financiadas`;
 const REDES_COMPRAS = ["CHASEP GLOBAL", "CHASEP", "MEJAB"];
 const un = (x: number) => Math.round(x * 10) / 10;
 const sinDato = (existe: boolean) => ({ dato: null, etiqueta: null, valor: null, existe });

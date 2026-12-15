@@ -53,6 +53,15 @@ export async function fetchClaudeSimulado(entrada: RequestInfo | URL, init?: Req
     const lineas = [`El reporte dice: ${kpis[0]}.`, ...(kpis[1] ? [`En el corte anterior: ${kpis[1]}.`] : [])];
     return mensajeClaude(JSON.stringify({ explicable: true, lineas, cifras: kpis }));
   }
+  // Entender el aviso: regla de budget si dice "si <EQUIPO> … abajo de N % del budget"; "clima" no se puede; lo demás es libre.
+  if (cuerpo.system?.startsWith("Entiendes avisos")) {
+    const pedido = /<aviso>\n([\s\S]*?)\n<\/aviso>/.exec(texto)?.[1] ?? "";
+    const base = { concepto: "budget", por: "subterritorio", equipo: "", condicion: "abajo", cifra: 0, texto: "", entendido: "", razon: "" };
+    const regla = /\bsi ([\p{L}\d]+) .*abajo de (\d+) ?% del budget/iu.exec(pedido);
+    if (regla) return mensajeClaude(JSON.stringify({ ...base, clase: "regla", equipo: regla[1].toUpperCase(), cifra: Number(regla[2]) }));
+    if (/clima/i.test(pedido)) return mensajeClaude(JSON.stringify({ ...base, clase: "no", razon: "Eso no está en tus reportes." }));
+    return mensajeClaude(JSON.stringify({ ...base, clase: "libre", texto: pedido, entendido: `Te aviso: ${pedido}` }));
+  }
   // Resumen de las 6:00: una línea por reporte con su KPI (budget → budget, CHASEP interno → mes, HyCite → hycite).
   if (cuerpo.system?.startsWith("Escribes la sección de Ventas")) {
     const temas: Record<string, string> = { "Reporte de budget": "budget", "Reporte CHASEP interno": "mes", "Reporte HyCite": "hycite" };

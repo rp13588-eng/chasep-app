@@ -6,6 +6,7 @@ import { leerConfig } from "./config";
 import { contarPorReenviar, enviarATodos } from "./notificar";
 import { enSilencio } from "./silencio";
 import { canonico, CONCEPTOS, cumple, equiposDe, leerValor, nuevaCache, type Concepto, type Por } from "./mis-avisos-datos";
+import { misAvisosEntender } from "./mis-avisos-entender";
 import { marcarNovedad } from "./mis-avisos-libres";
 import { ahoraISO } from "./util";
 
@@ -31,6 +32,7 @@ const ID_LIBRE = ["libre", "", "", "", 0] as const;
 const leer = (db: D1Database, id: number) => db.prepare("SELECT * FROM mis_avisos WHERE id = ?").bind(id).first<Fila>();
 
 export const misAvisos = new Hono<{ Bindings: Cloudflare.Env }>();
+misAvisos.route("/", misAvisosEntender);
 
 misAvisos.get("/mis-avisos", exigirSesion, async (c) => {
   const { results } = await c.env.DB.prepare("SELECT * FROM mis_avisos ORDER BY id").all<Fila>();
