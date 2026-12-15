@@ -7,7 +7,7 @@ import { contarPorReenviar, enviarATodos } from "./notificar";
 import { enSilencio } from "./silencio";
 import { canonico, CONCEPTOS, cumple, equiposDe, leerValor, nuevaCache, type Concepto, type Por } from "./mis-avisos-datos";
 import { misAvisosEntender } from "./mis-avisos-entender";
-import { marcarNovedad } from "./mis-avisos-libres";
+import { marcarNovedad, vigilancia } from "./mis-avisos-libres";
 import { ahoraISO } from "./util";
 
 export const MAX_AVISOS = 50;
@@ -42,7 +42,7 @@ misAvisos.get("/mis-avisos", exigirSesion, async (c) => {
     const { existe: _, ...actual } = await leerValor(c.env, f.concepto as Concepto, f.por, f.equipo, cache);
     return { ...salida(f), actual };
   }));
-  return c.json({ avisos });
+  return c.json({ avisos, vigilancia: await vigilancia(c.env, Date.now()) });
 });
 
 misAvisos.get("/mis-avisos/equipos", exigirSesion, async (c) => {

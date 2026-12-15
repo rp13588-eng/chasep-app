@@ -14,6 +14,7 @@ import { inicioVentas } from "./inicio-ventas";
 import { financiero, revisarFinanciero } from "./financiero";
 import { lideres } from "./lideres";
 import { misAvisos, revisarMisAvisos } from "./mis-avisos";
+import { revisarAvisosLibres } from "./mis-avisos-libres";
 import { minutas } from "./minutas";
 import { encabezados } from "./encabezados";
 import { pendientes } from "./pendientes";
@@ -77,7 +78,10 @@ export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise
   await revisarFinanciero(env, programadoMs).catch((e) => console.error("financiero", e));
   await revisarOficina(env, programadoMs).catch((e) => console.error("oficina", e));
   await revisarMisAvisos(env, programadoMs).catch((e) => console.error("mis avisos", e));
-  if (new Date(programadoMs).getUTCMinutes() === 0) await resumenDeLas6(env, programadoMs);
+  const resumen6 = new Date(programadoMs).getUTCMinutes() === 0 ? await resumenDeLas6(env, programadoMs) : null;
+  // Los avisos libres no corren en la vuelta en que sale el resumen: las dos cosas juntas se pasan del límite de consultas
+  // y llamadas por invocación del plan gratis. Lo de la noche lo ve la vuelta de las 6:10 (el cursor no se movió).
+  if (!resumen6) await revisarAvisosLibres(env, programadoMs).catch((e) => console.error("avisos libres", e));
 }
 
 export default {

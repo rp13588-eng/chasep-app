@@ -62,6 +62,8 @@ export async function fetchClaudeSimulado(entrada: RequestInfo | URL, init?: Req
     if (/clima/i.test(pedido)) return mensajeClaude(JSON.stringify({ ...base, clase: "no", razon: "Eso no está en tus reportes." }));
     return mensajeClaude(JSON.stringify({ ...base, clase: "libre", texto: pedido, entendido: `Te aviso: ${pedido}` }));
   }
+  // Avisos libres: ningún veredicto; las pruebas que necesitan uno fuerzan la respuesta.
+  if (cuerpo.system?.startsWith("Vigilas avisos")) return mensajeClaude(JSON.stringify({ avisos: [] }));
   // Resumen de las 6:00: una línea por reporte con su KPI (budget → budget, CHASEP interno → mes, HyCite → hycite).
   if (cuerpo.system?.startsWith("Escribes la sección de Ventas")) {
     const temas: Record<string, string> = { "Reporte de budget": "budget", "Reporte CHASEP interno": "mes", "Reporte HyCite": "hycite" };
