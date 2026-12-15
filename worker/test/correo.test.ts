@@ -87,7 +87,7 @@ describe("conectar Gmail", () => {
     const r = await pedirCon(REAL, "/correo/conectar", { method: "POST" });
     const url = new URL(((await r.json()) as { url: string }).url);
     expect(url.origin + url.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
-    expect(url.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly");
+    expect(url.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/spreadsheets.readonly");
     expect(url.searchParams.get("access_type")).toBe("offline");
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("redirect_uri")).toBe("https://worker.prueba/correo/oauth/callback");

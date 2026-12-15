@@ -143,7 +143,7 @@ export async function fetchSimulado(url: string, init?: RequestInit): Promise<Re
         access_token: ACCESO,
         expires_in: 3600,
         refresh_token: PERMISO,
-        scope: "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly",
+        scope: "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/spreadsheets.readonly",
       });
     }
     return json({ access_token: ACCESO, expires_in: 3600 });

@@ -10,7 +10,7 @@ import type { MiddlewareHandler } from "hono";
 import { aISO, exigirSesion, generarCodigo } from "../auth";
 import { aBase64Url, deBase64Url, igualesSeguro, sha256Hex, tokenAleatorio } from "../util";
 
-export type AmbienteOficina = { Bindings: Cloudflare.Env; Variables: { equipoOficina: string } };
+export type AmbienteOficina = { Bindings: Cloudflare.Env; Variables: { equipoOficina: string; sucursal: number } };
 
 const MS_CODIGO = 15 * 60_000;
 const MS_SESION = 12 * 3_600_000;
@@ -29,11 +29,11 @@ async function hashPin(pin: string, sal: Uint8Array<ArrayBuffer>): Promise<strin
 }
 
 /** Genera y guarda un código de alta (formato XXXX-XXXX, como el de los equipos de Alejandro). */
-export async function crearCodigoOficina(db: D1Database): Promise<string> {
+export async function crearCodigoOficina(db: D1Database, sucursal = 1): Promise<string> {
   const codigo = generarCodigo();
   await db.batch([
     db.prepare("DELETE FROM oficina_codigos WHERE vence <= ?").bind(aISO(Date.now())),
-    db.prepare("INSERT INTO oficina_codigos (hash, vence) VALUES (?, ?)").bind(await hashCodigo(codigo), aISO(Date.now() + MS_CODIGO)),
+    db.prepare("INSERT INTO oficina_codigos (hash, vence, sucursal) VALUES (?, ?, ?)").bind(await hashCodigo(codigo), aISO(Date.now() + MS_CODIGO), sucursal),
   ]);
   return codigo;
 }
@@ -57,12 +57,25 @@ export const exigirOficina: MiddlewareHandler<AmbienteOficina> = async (c, next)
       .bind(await sha256Hex(m[1]), aISO(Date.now()))
       .first<{ equipo_id: string }>();
     if (fila) {
+      // La sucursal la dice X-Sucursal; sin él, la primera del equipo. Una que el equipo no tiene: 403.
+      const { results } = await c.env.DB.prepare("SELECT sucursal FROM oficina_equipo_sucursales WHERE equipo_id = ? ORDER BY sucursal").bind(fila.equipo_id).all<{ sucursal: number }>();
+      const pedida = c.req.header("X-Sucursal");
+      const s = pedida === undefined ? results[0]?.sucursal : /^\d{1,6}$/.test(pedida) ? Number(pedida) : NaN;
+      if (s === undefined || !results.some((r) => r.sucursal === s)) return c.json({ error: "sucursal" }, 403);
       c.set("equipoOficina", fila.equipo_id);
+      c.set("sucursal", s);
       return next();
     }
   }
   return c.json({ error: "sesion" }, 401);
 };
+
+/** La sucursal de una ruta de Alejandro (`?s=`, 1 si no viene); null si no existe. */
+export async function sucursalAdmin(db: D1Database, valor: string | undefined): Promise<number | null> {
+  const s = valor === undefined || valor === "" ? 1 : /^\d{1,6}$/.test(valor) ? Number(valor) : null;
+  if (s === null) return null;
+  return (await db.prepare("SELECT id FROM oficina_ajustes WHERE id = ?").bind(s).first()) ? s : null;
+}
 
 const leer = async (req: Request): Promise<Record<string, unknown> | null> => {
   try {
@@ -80,18 +93,34 @@ acceso.post("/oficina/alta", async (c) => {
   const codigo = typeof b?.codigo === "string" ? b.codigo : "";
   const nombre = typeof b?.nombre === "string" ? b.nombre.trim() : "";
   const pin = typeof b?.pin === "string" ? b.pin : "";
-  if (!codigo || !nombre || nombre.length > 40 || !PIN.test(pin)) return c.json({ error: "datos" }, 400);
+  // Un equipo ya dado de alta que agrega otra sucursal manda su equipo y secreto: se queda con su PIN y no pide nombre.
+  const yaEquipo = typeof b?.equipo === "string" ? b.equipo : "";
+  const yaSecreto = typeof b?.secreto === "string" ? b.secreto : "";
+  if (!codigo || (yaEquipo ? !yaSecreto : !nombre || nombre.length > 40 || !PIN.test(pin))) return c.json({ error: "datos" }, 400);
+  if (yaEquipo) {
+    const e = await c.env.DB.prepare("SELECT secreto_hash FROM oficina_equipos WHERE id = ? AND revocado = 0").bind(yaEquipo).first<{ secreto_hash: string }>();
+    if (!e || !(await igualesSeguro(await sha256Hex(yaSecreto), e.secreto_hash))) return c.json({ error: "equipo" }, 401);
+  }
   // DELETE … RETURNING es atómico: de dos altas simultáneas con el mismo código, solo una recibe la fila.
-  const usado = await c.env.DB.prepare("DELETE FROM oficina_codigos WHERE hash = ? AND vence > ? RETURNING hash").bind(await hashCodigo(codigo), aISO(Date.now())).first();
+  const usado = await c.env.DB
+    .prepare("DELETE FROM oficina_codigos WHERE hash = ? AND vence > ? RETURNING sucursal")
+    .bind(await hashCodigo(codigo), aISO(Date.now()))
+    .first<{ sucursal: number }>();
   if (!usado) return c.json({ error: "codigo" }, 401);
+  if (yaEquipo) {
+    await c.env.DB.prepare("INSERT OR IGNORE INTO oficina_equipo_sucursales (equipo_id, sucursal) VALUES (?, ?)").bind(yaEquipo, usado.sucursal).run();
+    return c.json({ equipo: yaEquipo, sucursal: usado.sucursal }, 201);
+  }
   const equipo = crypto.randomUUID();
   const secreto = tokenAleatorio(32);
   const sal = crypto.getRandomValues(new Uint8Array(16));
-  await c.env.DB
-    .prepare("INSERT INTO oficina_equipos (id, nombre, secreto_hash, pin_hash, pin_sal, creado) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(equipo, nombre, await sha256Hex(secreto), await hashPin(pin, sal), aBase64Url(sal), aISO(Date.now()))
-    .run();
-  return c.json({ equipo, secreto, token: await nuevaSesion(c.env.DB, equipo) }, 201);
+  await c.env.DB.batch([
+    c.env.DB
+      .prepare("INSERT INTO oficina_equipos (id, nombre, secreto_hash, pin_hash, pin_sal, creado) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(equipo, nombre, await sha256Hex(secreto), await hashPin(pin, sal), aBase64Url(sal), aISO(Date.now())),
+    c.env.DB.prepare("INSERT INTO oficina_equipo_sucursales (equipo_id, sucursal) VALUES (?, ?)").bind(equipo, usado.sucursal),
+  ]);
+  return c.json({ equipo, secreto, sucursal: usado.sucursal, token: await nuevaSesion(c.env.DB, equipo) }, 201);
 });
 
 acceso.post("/oficina/entrar", async (c) => {
@@ -119,6 +148,15 @@ acceso.post("/oficina/entrar", async (c) => {
   return c.json({ token: await nuevaSesion(c.env.DB, equipo) });
 });
 
+/** Las sucursales de este equipo (para el selector de su app). */
+acceso.get("/oficina/sucursales", exigirOficina, async (c) => {
+  const { results } = await c.env.DB
+    .prepare("SELECT a.id, a.nombre FROM oficina_equipo_sucursales e JOIN oficina_ajustes a ON a.id = e.sucursal WHERE e.equipo_id = ? ORDER BY a.id")
+    .bind(c.get("equipoOficina"))
+    .all<{ id: number; nombre: string }>();
+  return c.json({ sucursales: results, actual: c.get("sucursal") });
+});
+
 acceso.post("/oficina/salir", exigirOficina, async (c) => {
   const m = /^Bearer (.+)$/.exec(c.req.header("Authorization") ?? "");
   if (m) await c.env.DB.prepare("DELETE FROM oficina_sesiones WHERE token_hash = ?").bind(await sha256Hex(m[1])).run();
@@ -131,14 +169,24 @@ export type AmbienteAdmin = { Bindings: Cloudflare.Env; Variables: { sesionHash:
 export const accesoAdmin = new Hono<AmbienteAdmin>();
 
 accesoAdmin.post("/oficina/admin/codigo", exigirSesion, async (c) => {
-  return c.json({ codigo: await crearCodigoOficina(c.env.DB), vence_min: MS_CODIGO / 60_000 });
+  const s = await sucursalAdmin(c.env.DB, c.req.query("s"));
+  if (s === null) return c.json({ error: "sucursal" }, 404);
+  return c.json({ codigo: await crearCodigoOficina(c.env.DB, s), vence_min: MS_CODIGO / 60_000, sucursal: s });
 });
 
 accesoAdmin.get("/oficina/admin/equipos", exigirSesion, async (c) => {
-  const { results } = await c.env.DB
-    .prepare("SELECT id, nombre, intentos, bloqueado, creado, ultimo_uso FROM oficina_equipos WHERE revocado = 0 ORDER BY creado")
-    .all<{ id: string; nombre: string; intentos: number; bloqueado: number; creado: string; ultimo_uso: string | null }>();
-  return c.json({ equipos: results.map((e) => ({ ...e, bloqueado: Boolean(e.bloqueado) })) });
+  const [eq, su] = await c.env.DB.batch([
+    c.env.DB.prepare("SELECT id, nombre, intentos, bloqueado, creado, ultimo_uso FROM oficina_equipos WHERE revocado = 0 ORDER BY creado"),
+    c.env.DB.prepare("SELECT equipo_id, sucursal FROM oficina_equipo_sucursales ORDER BY sucursal"),
+  ]);
+  const suyas = su.results as { equipo_id: string; sucursal: number }[];
+  return c.json({
+    equipos: (eq.results as { id: string; nombre: string; intentos: number; bloqueado: number; creado: string; ultimo_uso: string | null }[]).map((e) => ({
+      ...e,
+      bloqueado: Boolean(e.bloqueado),
+      sucursales: suyas.filter((x) => x.equipo_id === e.id).map((x) => x.sucursal),
+    })),
+  });
 });
 
 accesoAdmin.post("/oficina/admin/equipos/:id/desbloquear", exigirSesion, async (c) => {
@@ -152,6 +200,7 @@ accesoAdmin.delete("/oficina/admin/equipos/:id", exigirSesion, async (c) => {
     c.env.DB.prepare("UPDATE oficina_equipos SET revocado = 1 WHERE id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM oficina_sesiones WHERE equipo_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM oficina_suscripciones WHERE equipo_id = ?").bind(id),
+    c.env.DB.prepare("DELETE FROM oficina_equipo_sucursales WHERE equipo_id = ?").bind(id),
   ]);
   return c.body(null, 204);
 });

@@ -8,7 +8,7 @@ export type Cargo = {
   id: number;
   distribuidor_id: number;
   mes: string;
-  tipo: "renta" | "recargo" | "multa";
+  tipo: "renta" | "recargo" | "multa" | "adicional";
   monto: number;
   motivo: string | null;
   mes_origen: string | null;

@@ -91,29 +91,33 @@ export function leerHistorico(b: Record<string, unknown>): Historico | null {
 export const carga = new Hono<{ Bindings: Cloudflare.Env }>();
 
 carga.post("/ingest/oficina/cargar", exigirIngest, async (c) => {
-  const h = leerHistorico(await cuerpo(c.req.raw));
+  const b = await cuerpo(c.req.raw);
+  const h = leerHistorico(b);
   if (!h) return c.json({ error: "datos" }, 400);
   const db = c.env.DB;
+  // La sucursal a la que va (1 si no se dice); tiene que existir.
+  const s = b.sucursal === undefined ? 1 : Number.isSafeInteger(b.sucursal) ? (b.sucursal as number) : 0;
+  if (!(await db.prepare("SELECT id FROM oficina_ajustes WHERE id = ?").bind(s).first())) return c.json({ error: "sucursal" }, 404);
   const real = await db
     .prepare(
-      `SELECT id FROM oficina_quincenas q WHERE ensayo = 0 AND cargada = 0 AND (estado <> 'borrador'
-         OR EXISTS (SELECT 1 FROM oficina_nomina WHERE quincena_id = q.id) OR EXISTS (SELECT 1 FROM oficina_gastos WHERE quincena_id = q.id)
-         OR EXISTS (SELECT 1 FROM oficina_caja WHERE quincena_id = q.id)) LIMIT 1`,
-    ).first<{ id: string }>();
+      `SELECT id FROM oficina_quincenas q WHERE sucursal = ?1 AND ensayo = 0 AND cargada = 0 AND (estado <> 'borrador'
+         OR EXISTS (SELECT 1 FROM oficina_nomina WHERE sucursal = ?1 AND quincena_id = q.id) OR EXISTS (SELECT 1 FROM oficina_gastos WHERE sucursal = ?1 AND quincena_id = q.id)
+         OR EXISTS (SELECT 1 FROM oficina_caja WHERE sucursal = ?1 AND quincena_id = q.id)) LIMIT 1`,
+    ).bind(s).first<{ id: string }>();
   if (real) return c.json({ error: "ya hay quincenas capturadas en la app", quincena: real.id }, 409);
   if (h.quincenas.length) {
     const { results } = await db
-      .prepare(`SELECT id FROM oficina_quincenas WHERE ensayo = 1 AND id IN (${h.quincenas.map(() => "?").join(",")}) ORDER BY id`)
-      .bind(...h.quincenas.map((q) => q.id))
+      .prepare(`SELECT id FROM oficina_quincenas WHERE sucursal = ? AND ensayo = 1 AND id IN (${h.quincenas.map(() => "?").join(",")}) ORDER BY id`)
+      .bind(s, ...h.quincenas.map((q) => q.id))
       .all<{ id: string }>();
     if (results.length) return c.json({ error: "choca con quincenas de ensayo: apaga el ensayo primero", choca: results.map((r) => r.id) }, 409);
   }
 
   const cuenta = { personas: 0, sueldos: 0, conceptos: 0, quincenas: 0, gastos: 0 };
   for (const p of h.personas) {
-    let fila = await db.prepare("SELECT id FROM oficina_personas WHERE nombre = ? ORDER BY id LIMIT 1").bind(p.nombre).first<{ id: number }>();
+    let fila = await db.prepare("SELECT id FROM oficina_personas WHERE sucursal = ? AND nombre = ? ORDER BY id LIMIT 1").bind(s, p.nombre).first<{ id: number }>();
     if (!fila) {
-      const r = await db.prepare("INSERT INTO oficina_personas (nombre, alta, baja) VALUES (?, ?, ?)").bind(p.nombre, p.alta, p.baja).run();
+      const r = await db.prepare("INSERT INTO oficina_personas (sucursal, nombre, alta, baja) VALUES (?, ?, ?, ?)").bind(s, p.nombre, p.alta, p.baja).run();
       fila = { id: r.meta.last_row_id as number };
       cuenta.personas++;
     }
@@ -124,28 +128,30 @@ carga.post("/ingest/oficina/cargar", exigirIngest, async (c) => {
   }
   const idConcepto = new Map<string, number>();
   for (const k of h.conceptos) {
-    let fila = await db.prepare("SELECT id FROM oficina_conceptos WHERE nombre = ? AND bloque = ? ORDER BY id LIMIT 1").bind(k.nombre, k.bloque).first<{ id: number }>();
+    let fila = await db.prepare("SELECT id FROM oficina_conceptos WHERE sucursal = ? AND nombre = ? AND bloque = ? ORDER BY id LIMIT 1").bind(s, k.nombre, k.bloque).first<{ id: number }>();
     if (!fila) {
       const r = await db
-        .prepare("INSERT INTO oficina_conceptos (nombre, bloque, monto_fijo, quincena, alta, baja) VALUES (?, ?, ?, ?, ?, ?)")
-        .bind(k.nombre, k.bloque, k.monto_fijo, k.quincena, k.alta, k.baja)
+        .prepare("INSERT INTO oficina_conceptos (sucursal, nombre, bloque, monto_fijo, quincena, alta, baja) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(s, k.nombre, k.bloque, k.monto_fijo, k.quincena, k.alta, k.baja)
         .run();
       fila = { id: r.meta.last_row_id as number };
       cuenta.conceptos++;
     }
     idConcepto.set(k.nombre, fila.id);
   }
-  const aj = await leerAjustes(db);
+  const aj = await leerAjustes(db, s);
   for (const q of h.quincenas) {
     const f = fechasDeId(q.id, aj.dias_limite, aj.dias_aviso);
     await db.batch([
-      db.prepare("DELETE FROM oficina_gastos WHERE quincena_id = ?").bind(q.id),
+      db.prepare("DELETE FROM oficina_gastos WHERE sucursal = ? AND quincena_id = ?").bind(s, q.id),
       db
         .prepare(
-          "INSERT OR REPLACE INTO oficina_quincenas (id, inicio, fin, pago, limite, aviso, estado, enviada_en, aprobada_en, ensayo, cargada, totales_json) VALUES (?, ?, ?, ?, ?, ?, 'aprobada', ?, ?, 0, 1, ?)",
+          "INSERT OR REPLACE INTO oficina_quincenas (sucursal, id, inicio, fin, pago, limite, aviso, estado, enviada_en, aprobada_en, ensayo, cargada, totales_json) VALUES (?, ?, ?, ?, ?, ?, ?, 'aprobada', ?, ?, 0, 1, ?)",
         )
-        .bind(q.id, f.inicio, f.fin, f.pago, f.limite, f.aviso, f.pago, f.pago, JSON.stringify(q.totales)),
-      ...q.gastos.map((g) => db.prepare("INSERT INTO oficina_gastos (quincena_id, concepto_id, monto, nota) VALUES (?, ?, ?, ?)").bind(q.id, idConcepto.get(g.concepto)!, g.monto, g.nota)),
+        .bind(s, q.id, f.inicio, f.fin, f.pago, f.limite, f.aviso, f.pago, f.pago, JSON.stringify(q.totales)),
+      ...q.gastos.map((g) =>
+        db.prepare("INSERT INTO oficina_gastos (sucursal, quincena_id, concepto_id, monto, nota) VALUES (?, ?, ?, ?, ?)").bind(s, q.id, idConcepto.get(g.concepto)!, g.monto, g.nota),
+      ),
     ]);
     cuenta.quincenas++;
     cuenta.gastos += q.gastos.length;

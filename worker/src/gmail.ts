@@ -10,6 +10,8 @@ import { aBase64Url, ahoraISO, deBase64Url, sha256Hex, tokenAleatorio } from "./
 export const PERMISO = "https://www.googleapis.com/auth/gmail.modify";
 /** Agenda del resumen de las 6:00 (13-dic-2026): solo leer el calendario. Si Alejandro no lo da, Gmail sigue igual. */
 export const PERMISO_AGENDA = "https://www.googleapis.com/auth/calendar.readonly";
+/** CHASEP Oficina (15-dic-2026): leer el archivo de distribuidores de Drive. Solo lectura de hojas; sin él, Oficina sigue a mano. */
+export const PERMISO_HOJAS = "https://www.googleapis.com/auth/spreadsheets.readonly";
 const AUTORIZAR = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN = "https://oauth2.googleapis.com/token";
 const REVOCAR = "https://oauth2.googleapis.com/revoke";
@@ -75,7 +77,7 @@ export async function urlConectar(env: Cloudflare.Env, redireccion: string): Pro
     client_id: clienteId(env),
     redirect_uri: redireccion,
     response_type: "code",
-    scope: `${PERMISO} ${PERMISO_AGENDA}`,
+    scope: `${PERMISO} ${PERMISO_AGENDA} ${PERMISO_HOJAS}`,
     include_granted_scopes: "true",
     access_type: "offline",
     prompt: "consent",
@@ -153,6 +155,8 @@ export async function cuenta(env: Cloudflare.Env): Promise<{ correo: string; con
 
 /** ¿La conexión trae el permiso de la agenda? Las de antes del 13-dic-2026 no (permisos NULL). */
 export const tieneAgenda = (cta: { permisos: string | null } | null) => Boolean(cta?.permisos?.split(" ").includes(PERMISO_AGENDA));
+/** ¿La conexión trae el permiso de leer hojas (padrón de Oficina)? Las de antes del 15-dic-2026 no. */
+export const tieneHojas = (cta: { permisos: string | null } | null) => Boolean(cta?.permisos?.split(" ").includes(PERMISO_HOJAS));
 
 /** GET a otra API de Google (Calendar) con el mismo acceso. 401: SinGmail; red caída: ErrorGmail. Devuelve la respuesta tal cual. */
 export async function pedirConAcceso(env: Cloudflare.Env, url: string): Promise<Response> {

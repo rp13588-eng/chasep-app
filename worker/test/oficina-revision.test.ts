@@ -112,6 +112,6 @@ describe("equipos", () => {
     expect(c.codigo).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
     const e = await json(pedirO("/oficina/admin/equipos", { headers: alex }));
     expect(e.equipos).toHaveLength(1);
-    expect(JSON.stringify(e)).not.toMatch(/hash|sal/);
+    expect(JSON.stringify(e)).not.toMatch(/hash|pin_sal|secreto/);
   });
 });

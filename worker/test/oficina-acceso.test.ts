@@ -49,7 +49,7 @@ describe("entrada con PIN", () => {
     expect((await entrar({ equipo: a.equipo, secreto: a.secreto, pin: "482913" })).status).toBe(423);
     const lista = (await (await pedirO("/oficina/admin/equipos", { headers: alex })).json()) as { equipos: any[] };
     expect(lista.equipos[0]).toMatchObject({ id: a.equipo, bloqueado: true });
-    expect(JSON.stringify(lista)).not.toMatch(/hash|sal/);
+    expect(JSON.stringify(lista)).not.toMatch(/hash|pin_sal|secreto/);
     expect((await pedirO(`/oficina/admin/equipos/${a.equipo}/desbloquear`, { method: "POST", headers: alex })).status).toBe(200);
     expect((await entrar({ equipo: a.equipo, secreto: a.secreto, pin: "482913" })).status).toBe(200);
   });

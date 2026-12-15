@@ -10,7 +10,7 @@ export const pedirO = (ruta: string, init?: RequestInit) => Promise.resolve(app.
 const TABLAS = [
   "oficina_codigos", "oficina_equipos", "oficina_sesiones", "oficina_suscripciones", "oficina_personas", "oficina_sueldos", "oficina_conceptos",
   "oficina_distribuidores", "oficina_quincenas", "oficina_nomina", "oficina_gastos", "oficina_caja", "oficina_cargos", "oficina_pagos",
-  "oficina_ajustes_pedidos", "oficina_hechos", "recordatorios_orden", "oficina_avisos_cola",
+  "oficina_ajustes_pedidos", "oficina_hechos", "recordatorios_orden", "oficina_avisos_cola", "oficina_equipo_sucursales", "oficina_padron", "oficina_config",
 ];
 
 /** Deja las tablas de oficina vacías y los ajustes como recién migrados (con ensayo apagado: las pruebas lo encienden cuando lo prueban). */
@@ -19,22 +19,33 @@ export async function limpiarOficina(): Promise<void> {
     ...TABLAS.map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
     // Las suscripciones de Alejandro también: la base no se reinicia entre pruebas y un push a una que quedó saldría de verdad.
     env.DB.prepare("DELETE FROM suscripciones"),
+    env.DB.prepare("DELETE FROM oficina_ajustes WHERE id <> 1"),
     env.DB.prepare(
-      "UPDATE oficina_ajustes SET nombre = 'Boulevares', admin_nombre = 'Admin', admin_correo = 'admin@ejemplo.test', recargo = 250000, dias_aviso = 5, dias_limite = 3, umbral_pct = 30, caja_pct = 25, correo_activo = 1, icloud_activo = 1, ensayo = 0, rentas_desde = ''",
+      "UPDATE oficina_ajustes SET nombre = 'Boulevares', admin_nombre = 'Admin', admin_correo = 'admin@ejemplo.test', recargo = 250000, dias_aviso = 5, dias_limite = 3, umbral_pct = 30, caja_pct = 25, correo_activo = 1, icloud_activo = 1, ensayo = 0, rentas_desde = '', renta_autorizado = 1000000, renta_dj = 900000, padron_clave = 'BOULEVARES'",
     ),
   ]);
 }
 
 /** Da de alta un equipo de oficina con el PIN dado; devuelve equipo, secreto y token. */
-export async function altaOficina(pin = "482913"): Promise<{ equipo: string; secreto: string; token: string }> {
-  const codigo = await crearCodigoOficina(env.DB);
+export async function altaOficina(pin = "482913", sucursal = 1): Promise<{ equipo: string; secreto: string; token: string }> {
+  const codigo = await crearCodigoOficina(env.DB, sucursal);
   const r = await pedirO("/oficina/alta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigo, nombre: "Equipo de prueba", pin }) });
   if (r.status !== 201) throw new Error(`altaOficina: ${r.status}`);
   return (await r.json()) as { equipo: string; secreto: string; token: string };
 }
 
-/** Encabezados con la sesión de oficina. */
-export const conOficina = (token: string) => ({ Authorization: `Bearer ${token}`, "Content-Type": "application/json" });
+/** Encabezados con la sesión de oficina (y la sucursal, si se dice). */
+export const conOficina = (token: string, sucursal?: number) => ({
+  Authorization: `Bearer ${token}`,
+  "Content-Type": "application/json",
+  ...(sucursal === undefined ? {} : { "X-Sucursal": String(sucursal) }),
+});
+
+/** Una sucursal más (en ensayo apagado, como la 1 en las pruebas); devuelve su id. */
+export async function nuevaSucursal(nombre = "Zentrika", padron = "BOSQUES"): Promise<number> {
+  const f = await env.DB.prepare("INSERT INTO oficina_ajustes (nombre, admin_nombre, admin_correo, ensayo, padron_clave) VALUES (?, 'Admin dos', 'dos@ejemplo.test', 0, ?) RETURNING id").bind(nombre, padron).first<{ id: number }>();
+  return f!.id;
+}
 
 
 /** Silencio de Alejandro encendido o apagado (22:00–6:00). */
@@ -53,7 +64,10 @@ export async function espiarPush(): Promise<{ llamadas: { url: string; a: "alex"
   const s = await suscripcionDePrueba("https://web.push.apple.com/alex");
   await pedir("/subscribe", { method: "POST", headers: { Authorization: `Bearer ${await sesionDePrueba()}`, "Content-Type": "application/json" }, body: JSON.stringify(s) });
   const e = await suscripcionDePrueba("https://web.push.apple.com/ella");
-  await env.DB.prepare("INSERT INTO oficina_suscripciones (endpoint, p256dh, auth, equipo_id) VALUES (?, ?, ?, 'eq')").bind(e.endpoint, e.keys.p256dh, e.keys.auth).run();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO oficina_suscripciones (endpoint, p256dh, auth, equipo_id) VALUES (?, ?, ?, 'eq')").bind(e.endpoint, e.keys.p256dh, e.keys.auth),
+    env.DB.prepare("INSERT OR IGNORE INTO oficina_equipo_sucursales (equipo_id, sucursal) VALUES ('eq', 1)"),
+  ]);
   const llamadas: { url: string; a: "alex" | "ella" | "otro" }[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (entrada, init) => {
     const q = new Request(entrada as RequestInfo, init);
