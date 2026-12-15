@@ -18,6 +18,7 @@ import {
   SECCIONES_CORREO, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo, textoEnviando,
   seccionConLote, trozos, textoConfirmarLote, textoLote, opinionNueva, accionDeslizar, textoDeslizar,
   CUENTAS_CORREO, seccionesDe, cuentaDeId, rutaDetalleCorreo, rutaMarcarLeido, enlaceMail,
+  textoPermisosGoogle,
 } from "./correo-logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { botonCargarMas, mensajePanel, esqueleto } from "./lista.js";
@@ -886,13 +887,12 @@ export function panelCorreo({ soloLectura = false } = {}) {
     }
     return h("div", { class: "correo-cuenta-fila" }, texto,
       h("button", { class: "boton boton-claro boton-chico", type: "button", disabled: soloLectura, onclick: () => { preguntando = true; pintar(); } }, "Desconectar Gmail"),
-      estado.agenda ? h("p", { class: "ayuda-pie" }, "Agenda: conectada (sale en el resumen de las 6:00).") : filaAgenda());
+      textoPermisosGoogle(estado) ? filaAgenda(textoPermisosGoogle(estado)) : h("p", { class: "ayuda-pie" }, "Agenda y hojas: conectadas."));
   }
 
-  /** Resumen de las 6:00: la conexión de antes no trae el permiso de la agenda; se vuelve a conectar una vez. */
-  function filaAgenda() {
-    const nota = h("p", { class: "ayuda-pie" },
-      "Para ver tu agenda en el resumen de las 6:00: primero activa Google Calendar en Google Cloud (te mandé la guía), luego toca «Conectar de nuevo» y acepta que la app vea tu calendario.");
+  /** Una conexión de antes sin el permiso de la agenda o de las hojas: se vuelve a conectar una vez. */
+  function filaAgenda(texto) {
+    const nota = h("p", { class: "ayuda-pie" }, texto);
     if (soloLectura) return nota;
     const enlace = h("a", { class: "boton boton-claro boton-chico boton-enlace", target: "_blank", rel: "noopener" }, "Conectar de nuevo");
     prepararConexion(enlace, nota);

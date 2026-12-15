@@ -358,11 +358,11 @@ export function panelOficina({ soloLectura = false } = {}) {
     const estado = !padron
       ? "Sin datos del archivo."
       : !padron.permiso && !padron.n
-        ? "Falta el permiso de Google para leer hojas: reconecta Google en Ajustes › Correo."
+        ? "Falta el permiso de Google para leer hojas: activa Google Sheets API en Google Cloud y toca «Conectar de nuevo» en Ajustes › Correo (más arriba en esta pantalla)."
         : est?.error === "sin_archivo"
           ? "Falta poner el link del archivo."
           : est?.error
-            ? `${padron.n} distribuidores. La última lectura falló (${est.error === "sin_permiso" ? "sin permiso para leer hojas" : est.error}).`
+            ? `${padron.n} distribuidores. La última lectura falló (${est.error === "sin_permiso" ? "sin permiso para leer hojas: toca «Conectar de nuevo» en Ajustes › Correo" : est.error}).`
             : `${padron.n} distribuidores · leído ${est ? fechaCorta(est.fecha) : ""}`;
     return [
       h("h3", { class: "oficina-subtitulo" }, "Archivo de distribuidores"),

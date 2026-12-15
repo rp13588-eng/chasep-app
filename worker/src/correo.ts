@@ -11,6 +11,7 @@ import {
   consultaGmail,
   cuenta,
   tieneAgenda,
+  tieneHojas,
   NoExiste,
   cambiarHilo,
   desconectar,
@@ -59,6 +60,7 @@ correo.get("/correo/estado", exigirSesion, async (c) => {
     correo: cta?.correo ?? null,
     conectado_en: cta?.conectado ?? null,
     agenda: tieneAgenda(cta),
+    hojas: tieneHojas(cta),
   });
 });
 
