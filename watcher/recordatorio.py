@@ -1,0 +1,72 @@
+"""Recordatorios en la app Recordatorios de esta Mac (la cuenta de iCloud de Alejandro), 14-dic-2026.
+
+Los Recordatorios de iCloud no se ven por CalDAV, así que el Worker deja la orden (`GET /ingest/recordatorios`) y aquí se
+crea con osascript en la lista por omisión, con la fecha a las 9:00. Se pregunta a lo más cada `CADA_S` segundos. El texto
+va como argumento del guion, nunca dentro de él: nada de lo que llega puede correr AppleScript. Una orden se marca hecha
+solo si el recordatorio se creó; si falla, se reintenta en la siguiente vuelta.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import subprocess
+import time
+from typing import Callable, Optional
+
+from cliente import ErrorPermanente, ErrorRed
+
+log = logging.getLogger("chasep")
+
+CADA_S = 60
+TIEMPO_GUION_S = 60   # la primera vez macOS pide permiso para controlar Recordatorios
+FECHA = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+
+GUION = '''
+on run argv
+	set {t, n, f} to argv
+	set d to current date
+	set day of d to 1
+	set year of d to (text 1 thru 4 of f) as integer
+	set month of d to (text 6 thru 7 of f) as integer
+	set day of d to (text 9 thru 10 of f) as integer
+	set time of d to 9 * hours
+	tell application "Reminders"
+		make new reminder at end of default list with properties {name:t, body:n, due date:d, remind me date:d}
+	end tell
+end run
+'''
+
+_ultima: Optional[float] = None
+
+
+def crear(r: dict, correr: Callable = subprocess.run) -> None:
+    """Crea un recordatorio. Lanza ValueError con datos malos y RuntimeError si osascript falla."""
+    titulo, nota, vence = str(r.get("titulo", ""))[:200], str(r.get("nota", ""))[:1000], str(r.get("vence", ""))
+    if not titulo or not FECHA.match(vence):
+        raise ValueError("recordatorio inválido")
+    p = correr(["/usr/bin/osascript", "-e", GUION, titulo, nota, vence], capture_output=True, text=True, timeout=TIEMPO_GUION_S)
+    if p.returncode != 0:
+        raise RuntimeError("osascript %d: %s" % (p.returncode, (p.stderr or "").strip()[:200]))
+
+
+def revisar(cliente, ahora: Callable[[], float] = time.monotonic, correr: Callable = subprocess.run) -> int:
+    """Lee las órdenes del Worker (a lo más cada minuto) y crea cada recordatorio. Devuelve cuántos creó."""
+    global _ultima
+    t = ahora()
+    if _ultima is not None and t - _ultima < CADA_S:
+        return 0
+    _ultima = t
+    try:
+        pendientes = cliente.recordatorios()
+    except (ErrorRed, ErrorPermanente):
+        return 0
+    hechos = 0
+    for r in pendientes:
+        try:
+            crear(r, correr)
+            cliente.recordatorio_hecho(r["uid"])
+            log.info("RECORDATORIO creado %s", r.get("uid"))
+            hechos += 1
+        except (ValueError, RuntimeError, OSError, subprocess.SubprocessError, ErrorRed, ErrorPermanente, KeyError) as error:
+            log.error("RECORDATORIO %s no se creó (%s: %s)", r.get("uid"), type(error).__name__, error)
+    return hechos

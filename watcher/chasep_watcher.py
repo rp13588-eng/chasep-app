@@ -20,6 +20,7 @@ import ciclo as _ciclo  # noqa: E402
 import historico  # noqa: E402
 import corte  # noqa: E402
 import portal  # noqa: E402
+import recordatorio  # noqa: E402
 from cliente import ClienteAPI, leer_token  # noqa: E402
 from constantes import API_BASE, CICLO_S, ESTADO_DB, SYNC_LOG  # noqa: E402
 from estado import Estado  # noqa: E402
@@ -159,7 +160,7 @@ def main() -> int:
         estado = abrir_estado(parar, ESTADO_DB) if token is not None else None
         if estado is not None:
             cliente = ClienteAPI(API_BASE, token)
-            bucle(estado, cliente, VIGILADAS, parar, orden=lambda: portal.revisar_orden(cliente, estado))
+            bucle(estado, cliente, VIGILADAS, parar, orden=lambda: (portal.revisar_orden(cliente, estado), recordatorio.revisar(cliente)))
     except KeyboardInterrupt:
         pass
     finally:

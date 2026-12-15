@@ -10,7 +10,7 @@ export const pedirO = (ruta: string, init?: RequestInit) => Promise.resolve(app.
 const TABLAS = [
   "oficina_codigos", "oficina_equipos", "oficina_sesiones", "oficina_suscripciones", "oficina_personas", "oficina_sueldos", "oficina_conceptos",
   "oficina_distribuidores", "oficina_quincenas", "oficina_nomina", "oficina_gastos", "oficina_caja", "oficina_cargos", "oficina_pagos",
-  "oficina_ajustes_pedidos", "oficina_hechos", "oficina_recordatorios", "oficina_avisos_cola",
+  "oficina_ajustes_pedidos", "oficina_hechos", "recordatorios_orden", "oficina_avisos_cola",
 ];
 
 /** Deja las tablas de oficina vacías y los ajustes como recién migrados (con ensayo apagado: las pruebas lo encienden cuando lo prueban). */

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import urllib.parse
 import os
 import ssl
 import subprocess
@@ -103,6 +104,22 @@ class ClienteAPI:
         if estado != 200:
             self._fallar(estado, cuerpo)
         return self._json(cuerpo)
+
+    def recordatorios(self) -> list:
+        """Las órdenes de recordatorio pendientes (`GET /ingest/recordatorios`). Un Worker sin la ruta (404): ninguna."""
+        estado, cuerpo = self._pedir("GET", "/ingest/recordatorios", timeout=10)
+        if estado == 404:
+            return []
+        if estado != 200:
+            self._fallar(estado, cuerpo)
+        lista = self._json(cuerpo).get("recordatorios")
+        return [r for r in lista if isinstance(r, dict) and isinstance(r.get("uid"), str)] if isinstance(lista, list) else []
+
+    def recordatorio_hecho(self, uid: str) -> None:
+        """Marca hecha una orden (ya está en Recordatorios). 404: ya estaba hecha."""
+        estado, cuerpo = self._pedir("POST", "/ingest/recordatorios/%s/hecho" % urllib.parse.quote(uid, safe=""), b"", "application/json", timeout=10)
+        if estado not in (200, 404):
+            self._fallar(estado, cuerpo)
 
     def historico(self, cuerpo: dict) -> dict:
         """Sube una fuente del histórico (`PUT /ingest/historico`): `{"ok", "fuente", "resumen"}`."""

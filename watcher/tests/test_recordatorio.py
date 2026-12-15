@@ -1,0 +1,98 @@
+"""Recordatorios en la app Recordatorios de esta Mac (iCloud de Alejandro): la orden del Worker y el osascript.
+
+Ninguna prueba abre Recordatorios: `crear` se prueba con un `correr` falso y el cliente con un doble."""
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import recordatorio  # noqa: E402
+from cliente import ErrorRed  # noqa: E402
+
+R = {"uid": "oficina-2026-12-2", "titulo": "⚠️ No llegó la quincena", "nota": "Revisa con la administradora", "vence": "2026-12-29"}
+
+
+class Corredor:
+    def __init__(self, codigo=0, falla=None):
+        self.codigo, self.falla, self.llamadas = codigo, falla, []
+
+    def __call__(self, args, **kw):
+        self.llamadas.append(list(args))
+        if self.falla is not None:
+            raise self.falla
+        return SimpleNamespace(returncode=self.codigo, stdout="", stderr="error" if self.codigo else "")
+
+
+class ClienteFalso:
+    def __init__(self, pendientes=None, falla=None):
+        self.pendientes, self.falla, self.hechos, self.lecturas = list(pendientes or []), falla, [], 0
+
+    def recordatorios(self):
+        self.lecturas += 1
+        if self.falla:
+            raise self.falla
+        return list(self.pendientes)
+
+    def recordatorio_hecho(self, uid):
+        self.hechos.append(uid)
+        self.pendientes = [p for p in self.pendientes if p["uid"] != uid]
+
+
+class PruebaCrear(unittest.TestCase):
+    def test_pasa_los_datos_como_argumentos_no_dentro_del_guion(self):
+        c = Corredor()
+        recordatorio.crear(R, correr=c)
+        args = c.llamadas[0]
+        self.assertEqual(args[0], "/usr/bin/osascript")
+        self.assertEqual(args[-3:], ["⚠️ No llegó la quincena", "Revisa con la administradora", "2026-12-29"])
+        self.assertNotIn("quincena", args[2])  # el guion no lleva el texto: no se puede inyectar AppleScript
+
+    def test_falla_si_osascript_falla(self):
+        with self.assertRaises(RuntimeError):
+            recordatorio.crear(R, correr=Corredor(codigo=1))
+
+    def test_rechaza_fecha_mala(self):
+        with self.assertRaises(ValueError):
+            recordatorio.crear(dict(R, vence="29-12-2026"), correr=Corredor())
+
+
+class PruebaRevisar(unittest.TestCase):
+    def setUp(self):
+        recordatorio._ultima = None
+
+    def test_crea_y_marca_hecho_una_vez(self):
+        cli, c = ClienteFalso([R]), Corredor()
+        self.assertEqual(recordatorio.revisar(cli, ahora=lambda: 100.0, correr=c), 1)
+        self.assertEqual(cli.hechos, ["oficina-2026-12-2"])
+        self.assertEqual(len(c.llamadas), 1)
+
+    def test_pregunta_a_lo_mas_cada_minuto(self):
+        cli = ClienteFalso([])
+        recordatorio.revisar(cli, ahora=lambda: 100.0, correr=Corredor())
+        recordatorio.revisar(cli, ahora=lambda: 130.0, correr=Corredor())
+        self.assertEqual(cli.lecturas, 1)
+        recordatorio.revisar(cli, ahora=lambda: 161.0, correr=Corredor())
+        self.assertEqual(cli.lecturas, 2)
+
+    def test_si_no_se_pudo_crear_no_lo_marca(self):
+        cli = ClienteFalso([R])
+        with self.assertLogs("chasep", level="ERROR"):
+            self.assertEqual(recordatorio.revisar(cli, ahora=lambda: 100.0, correr=Corredor(codigo=1)), 0)
+        self.assertEqual(cli.hechos, [])
+
+    def test_sin_red_no_hace_nada(self):
+        cli = ClienteFalso(falla=ErrorRed("sin conexión"))
+        self.assertEqual(recordatorio.revisar(cli, ahora=lambda: 100.0, correr=Corredor()), 0)
+
+    def test_timeout_de_osascript_se_registra(self):
+        cli = ClienteFalso([R])
+        with self.assertLogs("chasep", level="ERROR"):
+            recordatorio.revisar(cli, ahora=lambda: 100.0, correr=Corredor(falla=subprocess.TimeoutExpired("osascript", 60)))
+        self.assertEqual(cli.hechos, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -648,3 +648,14 @@ export async function leerTrabajo(env: Cloudflare.Env): Promise<ListaTrabajo> {
     return { dominios: [], remitentes: [] };
   }
 }
+
+/**
+ * Un correo nuevo (no respuesta) desde la cuenta conectada. Solo lo usa CHASEP Oficina para su aviso de 5 días a la
+ * administradora: la única excepción a "el sistema no manda correos" (CLAUDE.md, 14-dic-2026). `raw` ya viene armado.
+ */
+export async function enviarNuevo(env: Cloudflare.Env, armar: (de: string) => string): Promise<void> {
+  const token = await acceso(env);
+  const propio = (await cuenta(env))?.correo;
+  if (!propio) throw new SinGmail("sin cuenta");
+  await postGmail(env, token, "/messages/send", { raw: armar(propio) });
+}
