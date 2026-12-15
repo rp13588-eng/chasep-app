@@ -1,6 +1,7 @@
 /** CHASEP Oficina: junta las rutas de la administradora (/oficina/*) y las de revisión de Alejandro (/oficina/admin/*). */
 import { Hono } from "hono";
 import { acceso, accesoAdmin, exigirOficina, type AmbienteOficina } from "./acceso";
+import { catalogo } from "./catalogo";
 
 export const oficina = new Hono<{ Bindings: Cloudflare.Env }>();
 
@@ -13,6 +14,7 @@ ella.get("/oficina/inicio", exigirOficina, async (c) => {
 oficina.route("/", acceso);
 oficina.route("/", accesoAdmin);
 oficina.route("/", ella);
+oficina.route("/", catalogo);
 
 /** El origen al que CORS deja llamar: la app de oficina solo a /oficina/* (menos /oficina/admin/*); lo demás, la app de Alejandro. */
 export function origenPermitido(ruta: string, env: Cloudflare.Env): string {
