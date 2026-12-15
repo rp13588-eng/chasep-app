@@ -22,6 +22,7 @@ PWA personal de Alejandro Sepúlveda (CHASEP 13588). Todo lo que sus tareas prog
 
 ## Reglas de trabajo
 - **La app no envía nada:** prepara cada envío para que Alejandro lo reenvíe. Nunca links wa.me.
+  - Excepción (14-dic-2026): el aviso de 5 días de CHASEP Oficina a la administradora sale desde el Gmail de Alejandro. Es el único correo que manda el sistema.
 - **No modificar tareas programadas:** Alejandro aplica los cambios desde su chat "🖥 Workflow".
 - **Lo que hace Alejandro, no yo:** crear cuentas, poner datos de pago, `wrangler login` y `gh auth login`.
 - **Antes de cada push:** revisar con git que no haya secretos (`git diff --cached`; buscar tokens y llaves).
@@ -53,6 +54,12 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
   - Una tarjeta ya reenviada que recibe un SHA nuevo vuelve a "por reenviar" con "Cambió después de reenviar" (PLAN.md, decisión 10).
   - Corte pedido desde la app (`watcher/corte.py`, publicado el 14-dic-2026 a las 19:16: Worker 7a65d776, app 628fea5): con una orden `corte: true`, deja `estado/corte-pedido.json` y le pide al Claude Code de la Mac (`claude -p`, solo RemoteTrigger, con la sesión de Alejandro en el Llavero) que corra la tarea de `estado/portal-corte.json` si no está corriendo ya; un pedido cada 10 min a lo más. Una vez al día revisa esa sesión y, si vence en 3 días o menos, deja el aviso `avisos-claude-sesion-<fecha>` con el comando para renovarla.
   - Chrome al frente en el portal (`watcher/portal.py`, 8-dic-2026): antes de mandar una tarjeta `portal` y cuando la app lo pide, trae al frente la pestaña de `distributors.hycite.com` (sin recargarla) o abre una en el perfil `Default`. La dirección y el perfil van fijos ahí. Pide a macOS, una vez, permiso para controlar Google Chrome; sin él abre una pestaña nueva cada vez.
+
+- **CHASEP Oficina** (14-dic-2026; rama `oficina`, sin publicar; contrato en `docs/oficina/contrato.md`): PWA aparte para la administradora (carpeta `oficina/`, Pages `chasep-oficina`, `scripts/publicar-oficina.sh`), en este mismo Worker (`worker/src/oficina/`, migración 0018).
+  - Ella entra con código de alta + PIN de 6 dígitos (5 fallos bloquean el equipo; solo Alejandro lo desbloquea) y captura la quincena: nómina armada sola con bonos, faltas y descuentos, gastos fijos, variables (nota si se alejan del promedio), caja chica, IMSS, impuestos y honorarios; y las rentas, multas y recargos ($2,500) de los distribuidores. Sesiones y CORS aparte: su token no abre nada de CHASEP Reportes.
+  - Alejandro revisa en `#/oficina` (tarjeta arriba en el Inicio cuando hay algo; fila en Finanzas): Aprobar, Pedir ajuste y Quitar/Dejar cargos. Ajustes › Oficina: nombre, administradora y su correo, días, correo, iCloud, ensayo, código de equipo nuevo y equipos.
+  - Cron: aviso 5 días antes del pago (push y correo a ella), recordatorios el día límite, "No llegó" a Alejandro con recordatorio en sus Recordatorios de iCloud (lo crea el watcher, `watcher/recordatorio.py`), recargos los días 1 a 3. Modo ensayo: no sale nada y al apagarlo se borra lo capturado.
+  - Histórico de los Sheets: `node tools/oficina/cargar-sheets.mjs` (JSON en `~/chasep-app/estado/oficina-historico.json`, fuera del repo).
 
 ## Rutas del Worker
 - `GET /salud`: sin sesión; responde `{ ok: true }`.
@@ -100,6 +107,7 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
   - `GET /financiero` (sesión): todo lo leído (territorio por mes, filas por distribuidor, riesgo, la estructura de `hist_dist` y los correos vistos); la app arma filtros y comparaciones.
   - Fuentes: los correos "Informe de Financiamiento <Mes> <Año> - … 13588/29365" (Excel en formatos A, B, C o pivote) y "… fortalecimiento de su red | MX … 13588" (riesgo por distribuidor). El cron (minuto 30 de cada hora) lee de Gmail, de uno en uno, los de los últimos 45 días que falten (`fin_correos`).
   - `POST /ingest/financiero/procesar` `{ max?, todo? }` y `POST /ingest/financiero/cargar` (token de ingesta): leer ya, o subir lo leído en la Mac. El histórico se carga con `node tools/financiero/cargar-historico.mjs <indice.json>` (el índice y las cifras de las imágenes viven fuera del repo). Lo leído a mano (`fuente` imagen o grafica) no lo pisa una lectura posterior del Excel.
+- CHASEP Oficina: `/oficina/*` con el token de oficina (alta, entrar, inicio, quincenas, nómina, gastos, caja, catálogo, distribuidores, pagos, multas, push), `/oficina/admin/*` con la sesión de Alejandro (resumen, aprobar, ajuste, ajustes, código, equipos, cargos por quitar), `POST /ingest/oficina/cargar` y `GET`/`POST /ingest/recordatorios…` con el token de ingesta. Detalle en `docs/oficina/contrato.md`.
 - Cron `*/10 * * * *`: cada disparo revisa los reportes que no llegaron ("⚠️ No llegó <reporte>", una vez por corrida) y recuerda la tarjeta del portal si sigue pendiente (a los 60 min y a las 3 h); el del minuto 0 corre además el resumen de las 6:00 (sale en la primera hora después del silencio).
 - Fase 2: `POST /subscribe`, `GET` y `POST /q/:token` (página de Vanessa).
 

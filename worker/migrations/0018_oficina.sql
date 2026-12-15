@@ -1,6 +1,6 @@
 -- CHASEP Oficina (14-dic-2026; docs/oficina/contrato.md). App aparte con PIN para la administradora, en este mismo Worker.
 -- Dinero en centavos enteros; fechas "AAAA-MM-DD"; momentos en ISO UTC. Ningún dato real va en el repo: todo se captura en la app.
--- Número provisional: antes de juntar con main se renumera al siguiente libre.
+-- 0018: el siguiente libre de main al 14-dic-2026 (main llega a 0017).
 
 CREATE TABLE oficina_ajustes (
   id INTEGER PRIMARY KEY CHECK (id = 1),

@@ -25,7 +25,7 @@ const quincena = (estado, extra = {}) => ({
   ...extra,
 });
 const resumen = (estado, extra = {}) => ({
-  oficina: { nombre: "Boulevares", admin_nombre: "Vane", ensayo: false },
+  oficina: { nombre: "Boulevares", admin_nombre: "Admin", ensayo: false },
   quincena: quincena(estado),
   cambios: {
     anterior: "2026-11-2",
@@ -61,7 +61,7 @@ test("tarjetaOficina: nada que revisar da null", () => {
 });
 
 test("tarjetaOficina: enviada trae total, hasta 3 cambios y ensayo", () => {
-  const t = tarjetaOficina(resumen("enviada", { oficina: { nombre: "Boulevares", admin_nombre: "Vane", ensayo: true } }));
+  const t = tarjetaOficina(resumen("enviada", { oficina: { nombre: "Boulevares", admin_nombre: "Admin", ensayo: true } }));
   assert.equal(t.titulo, "1ª quincena de diciembre por revisar");
   assert.equal(t.total, "$85,883");
   assert.equal(t.ensayo, true);
