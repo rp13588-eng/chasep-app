@@ -61,6 +61,8 @@ Mac mini (watcher con launchd, Python 3.9) → Worker `POST /ingest` (token del 
   - Cron: aviso 5 días antes del pago (push y correo a ella), recordatorios el día límite, "No llegó" a Alejandro con recordatorio en sus Recordatorios de iCloud (lo crea el watcher, `watcher/recordatorio.py`), recargos los días 1 a 3. Modo ensayo: no sale nada y al apagarlo se borra lo capturado.
   - Histórico de los Sheets: `node tools/oficina/cargar-sheets.mjs` (JSON en `~/chasep-app/estado/oficina-historico.json`, fuera del repo).
 
+- **Mis bonos y fondo NL** (publicado el 14-dic-2026 a las 20:40: migración 0019, Worker 351860a8, app a40d69f; `worker/src/privado.ts`): tipo `bonos`, privado. Sin destinos aunque el meta traiga alguno, sin Reenviar ni "Guardar en Fotos", y Pregúntale no lo lee. Texto para Workflow en `docs/fase-3/bonos.md`: se pega el día en que sale la rama `bonos-privado` de hycite-reportes (sesión "dashboards").
+
 ## Rutas del Worker
 - `GET /salud`: sin sesión; responde `{ ok: true }`.
 - `GET /salud-sesion`: exige sesión.
