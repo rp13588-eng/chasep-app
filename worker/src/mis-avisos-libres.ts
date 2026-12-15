@@ -3,7 +3,7 @@
 // cambió Oficina, se creó o cambió un aviso, o es la revisión del día (8:00). Suena solo al pasar de "no se cumple" a
 // "se cumple". Nunca lee reportes privados ni lo que Oficina tiene en ensayo, y una cifra sin respaldo no cambia nada.
 //
-// D1 (el plan gratis da unas 50 consultas por invocación, que el cron comparte entre todos sus pasos): todo va en lotes
+// Corre en su propio cron (CRON_AVISOS): el plan gratis da 50 consultas a D1 por invocación. Todo va en lotes
 // o en una sola consulta; nada se pide por aviso. Las escrituras del estado son `json_set` de cada campo, nunca el JSON
 // entero: un POST puede marcar `novedad` en cualquier momento, también mientras Claude contesta.
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
@@ -22,6 +22,13 @@ import { PRIVADOS_JSON } from "./privado";
 import { enSilencio, minutoCdmx } from "./silencio";
 import type { Config } from "./tipos";
 import { ahoraISO } from "./util";
+
+/**
+ * El cron de los avisos libres (igual que en wrangler.toml), 5 minutos después del principal. Va aparte porque el plan
+ * gratis da 50 consultas a D1 y 50 llamadas por invocación, y una revisión no cabe junto con lo que ya hace `alCron`.
+ * Vive aquí y no en index.ts: el módulo de entrada de un Worker solo puede exportar funciones y manejadores.
+ */
+export const CRON_AVISOS = "5-59/10 * * * *";
 
 const CLAVE = "mis_avisos_libres";
 /** Llamadas de vigilancia por día de CDMX (no cuentan Entender ni Pregúntale). */

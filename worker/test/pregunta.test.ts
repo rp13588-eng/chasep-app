@@ -119,6 +119,20 @@ describe("el contexto", () => {
     expect(Object.values(ctx.fuentes).some((f) => f.ruta?.includes("bonos-nov"))).toBe(false);
   });
 
+  it("una falta de un reporte privado no sale en ESTADO; las demás sí", async () => {
+    const config = await (await pedir("/config")).json<{ tipos: { id: string; nombre: string }[] }>();
+    const nombre = (id: string) => config.tipos.find((t) => t.id === id)!.nombre;
+    const falta = (tipo: string) => env.DB.prepare("INSERT INTO faltas (tipo, esperada, detectada) VALUES (?1, ?2, ?2)").bind(tipo, hace(0.1)).run();
+    await falta("bonos");
+    let { texto } = await armarContexto(E, Date.now());
+    expect(texto).not.toContain(nombre("bonos"));
+    expect(texto).toContain("Todos los reportes esperados");
+    await falta("kof");
+    ({ texto } = await armarContexto(E, Date.now()));
+    expect(texto).toContain(`No llegó ${nombre("kof")}`);
+    expect(texto).not.toContain(nombre("bonos"));
+  });
+
   it("sabe qué tengo pendiente", async () => {
     const ahora = Date.parse("2026-12-15T18:00:00Z");
     const alta = (texto: string, fecha: string | null, hecho: string | null = null) =>

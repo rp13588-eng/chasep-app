@@ -14,7 +14,7 @@ import { inicioVentas } from "./inicio-ventas";
 import { financiero, revisarFinanciero } from "./financiero";
 import { lideres } from "./lideres";
 import { misAvisos, revisarMisAvisos } from "./mis-avisos";
-import { revisarAvisosLibres } from "./mis-avisos-libres";
+import { CRON_AVISOS, revisarAvisosLibres } from "./mis-avisos-libres";
 import { minutas } from "./minutas";
 import { encabezados } from "./encabezados";
 import { pendientes } from "./pendientes";
@@ -78,18 +78,19 @@ export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise
   await revisarFinanciero(env, programadoMs).catch((e) => console.error("financiero", e));
   await revisarOficina(env, programadoMs).catch((e) => console.error("oficina", e));
   await revisarMisAvisos(env, programadoMs).catch((e) => console.error("mis avisos", e));
-  const resumen6 = new Date(programadoMs).getUTCMinutes() === 0 ? await resumenDeLas6(env, programadoMs) : null;
-  // Los avisos libres no corren en la vuelta en que sale el resumen: las dos cosas juntas se pasan del límite de consultas
-  // y llamadas por invocación del plan gratis. Lo de la noche lo ve la vuelta de las 6:10 (el cursor no se movió).
-  if (!resumen6) await revisarAvisosLibres(env, programadoMs).catch((e) => console.error("avisos libres", e));
+  if (new Date(programadoMs).getUTCMinutes() === 0) await resumenDeLas6(env, programadoMs);
 }
 
 export default {
   fetch: app.fetch,
-  // Cron cada 10 min: revisa los reportes que no llegaron, recuerda el portal pendiente y clasifica el correo nuevo (Importantes). En el minuto 0 de cada hora corre además el
+  // Dos crons. CRON_AVISOS solo revisa los avisos libres (mis-avisos-libres.ts). El principal, cada 10 min: revisa los reportes que no llegaron, recuerda el portal pendiente y clasifica el correo nuevo (Importantes). En el minuto 0 de cada hora corre además el
   // resumen de la mañana (resumen.ts), que solo sale en la primera hora después del silencio (6:00 CDMX).
   scheduled(evento, env, ctx) {
-    ctx.waitUntil(alCron(env, evento.scheduledTime));
+    ctx.waitUntil(
+      evento.cron === CRON_AVISOS
+        ? revisarAvisosLibres(env, evento.scheduledTime).then(() => {}, (e) => console.error("avisos libres", e))
+        : alCron(env, evento.scheduledTime),
+    );
   },
 } satisfies ExportedHandler<Cloudflare.Env>;
 

@@ -23,5 +23,7 @@ VAPID_SUJETO = "https://chasep-app.pages.dev"
 # Llave pública VAPID (la privada es el secreto VAPID_PRIVADA).
 VAPID_PUBLICA = "BIFsz-YKHCwsrHHdDk8ZYBZYTu8QcJHjejR44vFE0E6tAoo__KOTzV2B0zIyEGk8gXN9yGkhHXP98Bz-chKShRw"
 
+# El principal y, 5 min después, el de los avisos libres (CRON_AVISOS en src/mis-avisos-libres.ts). En una sola línea: así los lee
+# scripts/regresar.sh.
 [triggers]
-crons = ["*/10 * * * *"]
+crons = ["*/10 * * * *", "5-59/10 * * * *"]

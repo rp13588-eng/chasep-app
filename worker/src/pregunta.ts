@@ -171,14 +171,15 @@ export async function armarContexto(env: Cloudflare.Env, ahoraMs: number): Promi
     partes.push("");
   });
 
-  // Estado de los reportes: lo que no llegó en las últimas 24 h y lo que está por reenviar.
+  // Estado de los reportes: lo que no llegó en las últimas 24 h (sin los privados) y lo que está por reenviar.
   const faltas = (
     await env.DB.prepare(
       `SELECT f.tipo, f.esperada FROM faltas f
-        WHERE f.esperada >= ? AND NOT EXISTS (SELECT 1 FROM llegadas l WHERE l.tipo = f.tipo AND l.en >= f.esperada)
+        WHERE f.esperada >= ?1 AND f.tipo NOT IN (SELECT value FROM json_each(?2))
+          AND NOT EXISTS (SELECT 1 FROM llegadas l WHERE l.tipo = f.tipo AND l.en >= f.esperada)
         ORDER BY f.esperada`,
     )
-      .bind(new Date(ahoraMs - MS_DIA).toISOString())
+      .bind(new Date(ahoraMs - MS_DIA).toISOString(), PRIVADOS_JSON)
       .all<{ tipo: string; esperada: string }>()
   ).results;
   const porReenviar = (

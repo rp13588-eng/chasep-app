@@ -1,8 +1,11 @@
 import { env } from "cloudflare:workers";
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
-import { alCron, app } from "../src/index";
-import { contextoAvisos, huellaOficina, marcarNovedad, novedades, revisarAvisosLibres, type Estado } from "../src/mis-avisos-libres";
+import worker, { app } from "../src/index";
+import { contextoAvisos, CRON_AVISOS, huellaOficina, marcarNovedad, novedades, revisarAvisosLibres, type Estado } from "../src/mis-avisos-libres";
+// @ts-expect-error: Vite lo entrega como texto (`?raw`).
+import wranglerToml from "../wrangler.toml?raw";
 import { sesionDePrueba, suscripcionDePrueba } from "./ayudas";
 
 const E = { ...env, CLAUDE_SIMULADO: "1" } as Cloudflare.Env;
@@ -193,16 +196,41 @@ describe("cuándo revisa", () => {
     expect(await revisarAvisosLibres(E, MEDIODIA)).toBe(0);
     expect(peticionesClaude()).toHaveLength(0);
   });
+});
 
-  it("en el cron no corre en la misma vuelta que el resumen de las 6:00 (comparten el límite de consultas)", async () => {
+describe("su propio cron", () => {
+  const disparar = async (cron: string, ms: number) => {
+    const ctx = createExecutionContext();
+    await worker.scheduled({ cron, scheduledTime: ms, noRetry() {} } as ScheduledController, E, ctx);
+    await waitOnExecutionContext(ctx);
+  };
+  const vigila = () => peticionesClaude().filter((p) => String(p.system).startsWith("Vigilas avisos")).length;
+  const faltaAvisada = async () => (await env.DB.prepare("SELECT avisada FROM faltas WHERE tipo = 'kof'").first<{ avisada: string | null }>())!.avisada;
+  const SEIS = cdmx(HOY, "06:00");
+  beforeEach(async () => {
     await libre(1);
-    await yaRevisado({ ultimo_dia: "2026-12-14" });
-    await alCron(E, cdmx(HOY, "06:00"));
-    const vigila = () => peticionesClaude().filter((p) => String(p.system).startsWith("Vigilas avisos")).length;
-    await env.DB.prepare("UPDATE config SET valor = json_set(valor, '$.novedad', json('true')) WHERE clave = 'mis_avisos_libres'").run();
-    expect(vigila()).toBe(0);
-    await alCron(E, cdmx(HOY, "06:10"));
+    await yaRevisado({ novedad: true });
+    // Una falta de la noche: el resumen de las 6:00 (cron principal) la marca como avisada.
+    await env.DB.prepare("INSERT INTO faltas (tipo, esperada, detectada) VALUES ('kof', ?1, ?1)").bind(iso(SEIS - 7_200_000)).run();
+  });
+
+  it("el de los avisos solo revisa los avisos libres", async () => {
+    await disparar(CRON_AVISOS, SEIS);
     expect(vigila()).toBe(1);
+    expect(await faltaAvisada()).toBeNull();
+  });
+
+  it("el principal hace lo demás y no toca los avisos libres", async () => {
+    const antes = await leerEstado();
+    await disparar("*/10 * * * *", SEIS);
+    expect(await faltaAvisada()).not.toBeNull();
+    expect(vigila()).toBe(0);
+    expect(await leerEstado()).toEqual(antes);
+  });
+
+  it("los dos están en wrangler.toml, en una sola línea (así los lee regresar.sh)", () => {
+    const linea = /^crons = (\[.+\])$/m.exec(wranglerToml)![1];
+    expect(JSON.parse(linea)).toEqual(["*/10 * * * *", CRON_AVISOS]);
   });
 });
 
