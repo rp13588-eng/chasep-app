@@ -26,6 +26,7 @@ import { vanessa } from "./vanessa";
 import { oficina, origenPermitido } from "./oficina";
 import { revisarOficina } from "./oficina/avisos";
 import { recordatorios } from "./recordatorios";
+import { recordatoriosIcloud } from "./recordatorios-icloud";
 
 const app = new Hono<{ Bindings: Cloudflare.Env }>();
 
@@ -62,6 +63,7 @@ app.route("/", lideres);
 app.route("/", minutas);
 app.route("/", oficina);
 app.route("/", recordatorios);
+app.route("/", recordatoriosIcloud);
 
 /** Lo que hace cada disparo del cron. Una falla al revisar las faltas, al recordar el portal, al clasificar el correo o al explicar un reporte no detiene el resumen. */
 export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise<void> {

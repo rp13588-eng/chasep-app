@@ -62,6 +62,8 @@ const ARCHIVOS_SHELL = [
   "js/lideres.js",
   "js/minutas.js",
   "js/minutas-logica.js",
+  "js/recordatorios.js",
+  "js/recordatorios-logica.js",
   "js/lideres-logica.js",
   "js/oficina.js",
   "js/oficina-logica.js",

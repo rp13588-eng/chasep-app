@@ -14,6 +14,7 @@ import { claudeListo, cliente, MODELO } from "./importantes";
 import { contarPorReenviar, enviarATodos, resumenDeLas7 } from "./notificar";
 import { abiertos, type Pendiente } from "./pendientes";
 import { deCorreoSoloD1 } from "./pendientes-correo";
+import { deRecordatoriosSeguro } from "./recordatorios-icloud";
 import { minutoCdmx, primeraHoraTrasSilencio } from "./silencio";
 import type { Config } from "./tipos";
 import type { DatosAviso } from "./webpush";
@@ -240,8 +241,8 @@ export function seccionPendientes(lista: Pendiente[], correo: Pendiente[], proxi
 /** Nunca truena el resumen: si algo falla, la sección no sale y el error queda en `errores`. Solo D1 (y `proxima`, ya pedida). */
 async function pendientesDelResumen(env: Cloudflare.Env, ahoraMs: number, proxima: Agenda, errores: string[]): Promise<Contenido["pendientes"]> {
   try {
-    const [lista, correo] = await Promise.all([abiertos(env, ahoraMs), deCorreoSoloD1(env, ahoraMs)]);
-    return seccionPendientes(lista, correo, proxima);
+    const [lista, correo, rec] = await Promise.all([abiertos(env, ahoraMs), deCorreoSoloD1(env, ahoraMs), deRecordatoriosSeguro(env, ahoraMs)]);
+    return seccionPendientes([...lista, ...rec.abiertos], correo, proxima);
   } catch (e) {
     console.error("resumen pendientes", e);
     errores.push(`pendientes: ${String(e).slice(0, 200)}`);

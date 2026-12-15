@@ -1241,3 +1241,7 @@ a.pendiente-textos b { color: var(--navy); }
 .bonos-pie { white-space: pre-wrap; font: inherit; font-size: 14px; background: var(--panel); border-radius: 20px; padding: 16px 20px; margin: 0; }
 .bonos-anteriores { margin-top: 16px; padding: 6px 0; display: flex; flex-direction: column; }
 .bonos-anteriores .minuta-abrir { padding: 10px 20px; border-top: 1px solid var(--linea); }
+/* Recordatorios de iCloud (14-dic-2026): "Por venir" en Pendientes y la tarjeta #/recordatorios. */
+.inicio-tema h2.pendientes-seccion { padding: 10px 20px 2px; font-size: 13px; font-family: var(--fuente-texto); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--plata); margin: 0 0 4px; }
+.pendientes-seccion a { color: inherit; text-decoration: none; }
+.pendientes-ayuda.alerta { color: var(--rojo); font-weight: 600; }

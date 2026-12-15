@@ -20,6 +20,7 @@ import { vistaAjustes } from "./ajustes.js";
 import { vistaFinanciero } from "./financiero.js";
 import { vistaLideres } from "./lideres.js";
 import { vistaPlaud, vistaBonos } from "./minutas.js";
+import { vistaRecordatorios } from "./recordatorios.js";
 import { vistaOficina } from "./oficina.js";
 import { pestanaDeRuta } from "./inicio-logica.js";
 import { reintentarMarcas, vigilarMarcasPendientes } from "./reenviar.js";
@@ -40,6 +41,7 @@ const TITULOS = {
   inicio: "Inicio",
   resumen: "Resumen",
   pendientes: "Pendientes",
+  recordatorios: "Recordatorios",
   bandeja: "Bandeja",
   tarjeta: "Tarjeta",
   reporte: "Reporte",
@@ -98,6 +100,7 @@ function crearVista(ruta) {
   if (ruta.nombre === "inicio") return vistaInicio();
   if (ruta.nombre === "resumen") return vistaResumen();
   if (ruta.nombre === "pendientes") return vistaPendientes({ soloLectura });
+  if (ruta.nombre === "recordatorios") return vistaRecordatorios({ soloLectura });
   if (ruta.nombre === "historial") return vistaHistorial();
   if (ruta.nombre === "estado") return vistaEstado({ soloLectura });
   if (ruta.nombre === "financiero") return vistaFinanciero();

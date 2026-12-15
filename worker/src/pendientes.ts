@@ -8,6 +8,7 @@ import { idValido } from "./gmail";
 import { esIdIcloud } from "./icloud";
 import { deCorreo, deCorreoSoloD1 } from "./pendientes-correo";
 import { MAX_TEXTO, fechaValida, guardarDeWhatsapp, lineasDePendientes } from "./pendientes-datos";
+import { PREFIJO, deRecordatoriosSeguro, palomearRec } from "./recordatorios-icloud";
 
 export { MAX_TEXTO, fechaValida, guardarDeWhatsapp, lineasDePendientes };
 
@@ -17,11 +18,14 @@ export type Pendiente = {
   id: string;
   texto: string;
   fecha_limite: string | null;
-  origen: "mano" | "whatsapp" | "correo";
+  origen: "mano" | "whatsapp" | "correo" | "recordatorio";
   cuenta: "gmail" | "icloud" | null;
   ruta: string | null;
   hecho: string | null;
   vence: "vencido" | "hoy" | "pronto" | null;
+  /** Solo los de Recordatorios de iCloud: la lista y la hora ("12:00", null si es de todo el día). */
+  lista?: string | null;
+  hora?: string | null;
 };
 
 export const MAX_ABIERTOS = 300;
@@ -111,12 +115,19 @@ pendientes.get("/pendientes", exigirSesion, async (c) => {
       // Sin contexto de ejecución (pruebas): la promesa sigue sola.
     }
   };
-  const [lista, correo, hechos] = await Promise.all([abiertos(c.env, ahora), correoConTope(c.env, ahora, seguir), hechosRecientes(c.env, ahora)]);
+  const [lista, correo, hechos, rec] = await Promise.all([
+    abiertos(c.env, ahora), correoConTope(c.env, ahora, seguir), hechosRecientes(c.env, ahora), deRecordatoriosSeguro(c.env, ahora),
+  ]);
   const urgente = (p: Pendiente) => p.vence === "vencido" || p.vence === "hoy";
+  // Los recordatorios vencidos y de hoy van con los urgentes (por fecha); los de mañana a 3 días, en `por_venir`.
+  const urgentes = [...lista.filter(urgente), ...rec.abiertos.filter(urgente)]
+    .sort((a, b) => (a.fecha_limite! < b.fecha_limite! ? -1 : a.fecha_limite! > b.fecha_limite! ? 1 : 0));
   return c.json({
-    abiertos: [...lista.filter(urgente), ...correo.lista, ...lista.filter((p) => !urgente(p))],
-    hechos,
+    abiertos: [...urgentes, ...correo.lista, ...lista.filter((p) => !urgente(p))],
+    por_venir: rec.abiertos.filter((p) => p.vence === "pronto"),
+    hechos: [...hechos, ...rec.hechos].sort((a, b) => (a.hecho! > b.hecho! ? -1 : a.hecho! < b.hecho! ? 1 : 0)),
     correo: correo.estado,
+    recordatorios: rec.leido,
   });
 });
 
@@ -136,7 +147,15 @@ pendientes.post("/pendientes", exigirSesion, async (c) => {
 });
 
 pendientes.patch("/pendientes/:id", exigirSesion, async (c) => {
-  const id = Number(c.req.param("id"));
+  const param = c.req.param("id");
+  if (param.startsWith(PREFIJO)) {
+    // Recordatorio de iCloud: solo palomear o desmarcar (el texto y la fecha se cambian en Recordatorios).
+    const cuerpo = (await c.req.json().catch(() => null)) as { hecho?: unknown } | null;
+    if (typeof cuerpo?.hecho !== "boolean") return c.json({ error: "hecho: true o false" }, 400);
+    const p = await palomearRec(c.env, param.slice(PREFIJO.length), cuerpo.hecho, Date.now());
+    return p ? c.json({ pendiente: p }) : c.json({ error: "No existe" }, 404);
+  }
+  const id = Number(param);
   if (!Number.isInteger(id)) return c.json({ error: "No existe" }, 404);
   const cuerpo = (await c.req.json().catch(() => null)) as { hecho?: unknown; texto?: unknown; fecha_limite?: unknown } | null;
   if (!cuerpo) return c.json({ error: "Cuerpo inválido" }, 400);

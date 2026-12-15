@@ -7,6 +7,7 @@ test("accesos: Plaud y Mis bonos siempre, y una por sucursal", () => {
   assert.deepEqual(a.map((x) => [x.clave, x.href, x.nota]), [
     ["plaud", "#/plaud", "Sin grabaciones aún"],
     ["bonos", "#/bonos", "Llega con el corte"],
+    ["recordatorios", "#/recordatorios", "Tus recordatorios"],
   ]);
   const b = accesosInicio(
     [{ tipo: "plaud", n: 3, nuevos: 2 }, { tipo: "bonos", n: 1, nuevos: 0 }],
@@ -17,5 +18,6 @@ test("accesos: Plaud y Mis bonos siempre, y una por sucursal", () => {
     ["Mis bonos", "#/bonos", "1 en la bandeja", false],
     ["Boulevares", "#/oficina", "Quincena por revisar", true],
     ["Zentrika", "#/oficina/2", "En ensayo", false],
+    ["Recordatorios", "#/recordatorios", "Tus recordatorios", false],
   ]);
 });

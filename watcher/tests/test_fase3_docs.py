@@ -97,7 +97,8 @@ class TestDocsFase3(PruebaWatcher):
     def test_cada_tarea_trae_un_solo_bloque_para_su_prompt(self):
         for d in documentos():
             if d.name in ("LEEME.md", "skill-whatsapp-chrome.md", "portal.md", "portal-corte.md", "compras.md", "bonos.md",
-                          "plaud.md"):
+                          "plaud.md", "plaud-ultimas-10.md"):
+                # plaud-ultimas-10.md (14-dic-2026): bloque de una sola vez que va debajo del de plaud.md.
                 # bonos.md (14-dic-2026) también es un bloque que se agrega: a CHASEP interno y al cierre de HyCite.
                 # plaud.md (14-dic-2026) se agrega a la tarea Acciones Plaud y manda sobre lo de Plaud de su prompt.
                 # portal.md no es de una tarea: es un bloque que se agrega a dos (portal-corte.md, unos cambios a

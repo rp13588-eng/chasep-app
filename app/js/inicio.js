@@ -296,7 +296,7 @@ export function vistaInicio() {
       return;
     }
     hoy.replaceChildren(...dibujarHoy());
-    accesosEl.replaceChildren(...accesosInicio(resumen, oficina).map((a) => h("a", { class: `inicio-acceso${a.aviso ? " con-aviso" : ""}`, href: a.href },
+    accesosEl.replaceChildren(...accesosInicio(resumen, oficina, pendientes).map((a) => h("a", { class: `inicio-acceso${a.aviso ? " con-aviso" : ""}`, href: a.href },
       h("span", { class: "inicio-acceso-icono", "aria-hidden": "true" }, a.icono),
       h("span", { class: "inicio-acceso-textos" }, h("b", {}, a.titulo), h("small", {}, a.nota)))));
     const tarjetas = (oficina ?? []).map(tarjetaInicio).filter(Boolean);

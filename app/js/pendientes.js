@@ -5,7 +5,7 @@
 import { pedir, SinConexion } from "./api.js";
 import { textoErrorCarga } from "./logica.js";
 import { mensajePanel, esqueleto } from "./lista.js";
-import { etiquetaOrigen, textoFila, cuentasFila, textoVence, fechaValida, diaHoy, textoDeslizar, llevaCirculo, colaQuitar } from "./pendientes-logica.js";
+import { etiquetaOrigen, textoFila, cuentasFila, textoVence, fechaValida, diaHoy, textoDeslizar, llevaCirculo, colaQuitar, esRecordatorio } from "./pendientes-logica.js";
 import { h, aviso } from "./ui.js";
 
 const MAX_TEXTO = 200;
@@ -16,7 +16,7 @@ const UMBRAL = 44;
 let desmontarVistaActual = null;
 
 /** Aviso abajo con un botón (Deshacer), uno a la vez; se quita solo a los 5 s o al tocar el botón. */
-function avisoDeshacer(texto, alPulsar) {
+export function avisoDeshacer(texto, alPulsar) {
   document.querySelector(".aviso")?.remove();
   const quitar = () => el.remove();
   const el = h("div", { class: "aviso aviso-accion", role: "status" }, h("span", {}, texto),
@@ -26,7 +26,7 @@ function avisoDeshacer(texto, alPulsar) {
 }
 
 export function vistaPendientes({ soloLectura = false } = {}) {
-  let datos = null; // { abiertos, hechos, correo }
+  let datos = null; // { abiertos, por_venir, hechos, correo }
   let error = null;
   let reintentos = 0;
   let turno = 0;
@@ -57,7 +57,7 @@ export function vistaPendientes({ soloLectura = false } = {}) {
     try {
       const d = await pedir("/pendientes");
       if (t !== turno) return;
-      datos = { abiertos: (d.abiertos ?? []).filter((x) => !quitados.has(x.id)), hechos: d.hechos ?? [], correo: d.correo };
+      datos = { abiertos: (d.abiertos ?? []).filter((x) => !quitados.has(x.id)), por_venir: d.por_venir ?? [], hechos: d.hechos ?? [], correo: d.correo };
       error = null;
       reintentos = 0;
     } catch (err) {
@@ -107,14 +107,17 @@ export function vistaPendientes({ soloLectura = false } = {}) {
   }
 
   function palomear(p, hecho) {
-    if (hecho) avisoDeshacer("Hecho", () => palomear(p, false));
+    // Los de Recordatorios los completa la Mac mini en menos de un minuto.
+    if (hecho) avisoDeshacer(esRecordatorio(p) ? "Hecho · se completa en Recordatorios" : "Hecho", () => palomear(p, false));
     cambiar(() => {
       if (hecho) {
         datos.abiertos = datos.abiertos.filter((x) => x.id !== p.id);
+        datos.por_venir = datos.por_venir.filter((x) => x.id !== p.id);
         datos.hechos = [{ ...p, hecho: new Date().toISOString() }, ...datos.hechos];
       } else {
         datos.hechos = datos.hechos.filter((x) => x.id !== p.id);
-        datos.abiertos = [{ ...p, hecho: null }, ...datos.abiertos];
+        if (esRecordatorio(p) && p.vence === "pronto") datos.por_venir = [{ ...p, hecho: null }, ...datos.por_venir];
+        else datos.abiertos = [{ ...p, hecho: null }, ...datos.abiertos];
       }
     }, () => enFila(() => pedir(`/pendientes/${encodeURIComponent(p.id)}`, { metodo: "PATCH", cuerpo: { hecho } })), "No se pudo guardar");
   }
@@ -234,6 +237,8 @@ export function vistaPendientes({ soloLectura = false } = {}) {
   }
 
   function filaAbierta(p, hoy) {
+    // Los de Recordatorios no se borran desde aquí (se borran en Recordatorios): solo el círculo.
+    if (esRecordatorio(p)) return h("div", { class: "pendiente" }, h("div", { class: "pendiente-frente" }, circulo(p, false), textos(p, hoy)));
     const accion = textoDeslizar(p);
     const frente = h("div", { class: "pendiente-frente" }, llevaCirculo(p) ? circulo(p, false) : marcaCorreo(), textos(p, hoy));
     const fila = h("div", { class: "pendiente" },
@@ -276,6 +281,11 @@ export function vistaPendientes({ soloLectura = false } = {}) {
           ? h("div", { class: "pendientes-lista" }, datos.abiertos.map((p) => filaAbierta(p, hoy)))
           : h("p", { class: "inicio-vacio pendientes-vacio" }, "Nada pendiente.")),
       datos.abiertos.length ? h("p", { class: "pendientes-ayuda" }, "Desliza uno a la izquierda para quitarlo.") : null,
+      datos.por_venir.length
+        ? h("section", { class: "inicio-tema pendientes-abiertos pendientes-por-venir", "aria-label": "Por venir" },
+          h("h2", { class: "pendientes-seccion" }, h("a", { href: "#/recordatorios" }, "Por venir · 3 días")),
+          h("div", { class: "pendientes-lista" }, datos.por_venir.map((p) => filaAbierta(p, hoy))))
+        : null,
       hechos,
     ].filter(Boolean));
   }

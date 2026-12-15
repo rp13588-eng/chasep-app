@@ -8,7 +8,7 @@ import { cuenta, ErrorGmail, pedirConAcceso, SinGmail, tieneAgenda } from "./gma
 const EVENTOS = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 const MAX_EVENTOS = 15;
 const MAX_TEXTO = 120;
-const DESFASE_CDMX_MS = 6 * 3_600_000;
+export const DESFASE_CDMX_MS = 6 * 3_600_000;
 const MS_DIA = 86_400_000;
 
 /** `dia`: el día de CDMX en que empieza ("AAAA-MM-DD"); los de todo el día no traen hora. */

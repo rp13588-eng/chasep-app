@@ -121,6 +121,34 @@ class ClienteAPI:
         if estado not in (200, 404):
             self._fallar(estado, cuerpo)
 
+    def recordatorios_lista(self, lista: list) -> int:
+        """Sube la lectura de Recordatorios (`POST /ingest/recordatorios/lista`); devuelve cuántos guardó. 404: 0."""
+        datos = json.dumps({"recordatorios": lista}, ensure_ascii=False).encode("utf-8")
+        estado, cuerpo = self._pedir("POST", "/ingest/recordatorios/lista", datos, "application/json", timeout=30)
+        if estado == 404:
+            return 0
+        if estado != 200:
+            self._fallar(estado, cuerpo)
+        n = self._json(cuerpo).get("n")
+        return n if isinstance(n, int) else 0
+
+    def recordatorios_acciones(self) -> list:
+        """Lo palomeado en la app que falta aplicar en Recordatorios (`GET /ingest/recordatorios/acciones`). 404: nada."""
+        estado, cuerpo = self._pedir("GET", "/ingest/recordatorios/acciones", timeout=10)
+        if estado == 404:
+            return []
+        if estado != 200:
+            self._fallar(estado, cuerpo)
+        lista = self._json(cuerpo).get("acciones")
+        return [a for a in lista if isinstance(a, dict) and isinstance(a.get("id"), int)] if isinstance(lista, list) else []
+
+    def recordatorio_accion_hecha(self, id_accion: int, error: Optional[str] = None) -> None:
+        """Marca aplicada una acción (o fallida para siempre, con `error`). 404: ya estaba hecha."""
+        datos = json.dumps({"error": error} if error else {}).encode("utf-8")
+        estado, cuerpo = self._pedir("POST", "/ingest/recordatorios/acciones/%d" % int(id_accion), datos, "application/json", timeout=10)
+        if estado not in (200, 404):
+            self._fallar(estado, cuerpo)
+
     def historico(self, cuerpo: dict) -> dict:
         """Sube una fuente del histórico (`PUT /ingest/historico`): `{"ok", "fuente", "resumen"}`."""
         datos = json.dumps(cuerpo, ensure_ascii=False).encode("utf-8")

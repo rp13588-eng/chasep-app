@@ -2,6 +2,7 @@
 import { ZONA } from "./config.js";
 import { nombreTipo, grupoDeTipo, partirKpi } from "./logica.js";
 import { rutaOficina } from "./oficina-logica.js";
+import { notaRecordatorios } from "./recordatorios-logica.js";
 
 /**
  * Las tarjetas del inicio por tema. Cada tipo de reporte va en un tema; lo que no esté aquí va en "Otros".
@@ -111,6 +112,7 @@ export function pestanaDeRuta(nombre) {
   if (nombre === "resumen" || nombre === "financiero" || nombre === "oficina") return "inicio";
   if (nombre === "estado") return "ajustes";
   if (nombre === "plaud" || nombre === "bonos") return "inicio";
+  if (nombre === "recordatorios") return "pendientes";
   return nombre;
 }
 
@@ -118,7 +120,7 @@ export function pestanaDeRuta(nombre) {
  * Accesos rápidos del Inicio (14-dic-2026): Acciones Plaud, Mis bonos y una por sucursal de CHASEP Oficina, siempre a
  * la vista aunque no haya tarjetas. `resumenTipos` es `GET /bandeja/resumen`; `oficinas`, un resumen por sucursal.
  */
-export function accesosInicio(resumenTipos, oficinas) {
+export function accesosInicio(resumenTipos, oficinas, pendientes = null) {
   const fila = (tipo) => (resumenTipos ?? []).find((f) => f?.tipo === tipo);
   const nota = (tipo, vacio, palabra) => {
     const f = fila(tipo);
@@ -142,5 +144,7 @@ export function accesosInicio(resumenTipos, oficinas) {
       aviso: porRevisar || quitar > 0,
     });
   }
+  // Recordatorios de iCloud (14-dic-2026): `pendientes` es cuentasFila de GET /pendientes (null mientras no llega).
+  accesos.push({ clave: "recordatorios", titulo: "Recordatorios", icono: "⏰", href: "#/recordatorios", ...notaRecordatorios(pendientes) });
   return accesos;
 }

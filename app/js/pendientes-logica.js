@@ -19,8 +19,12 @@ const fmtDia = new Intl.DateTimeFormat("en-CA", { timeZone: ZONA, year: "numeric
 /** El día de hoy en CDMX ("AAAA-MM-DD"). */
 export const diaHoy = (ahora = new Date()) => fmtDia.format(ahora);
 
-/** "WhatsApp", "Gmail", "iCloud" o "" (los que anotó él). */
+/** Los de la app Recordatorios de iCloud (14-dic-2026): solo se palomean; el texto y la fecha se cambian allá. */
+export const esRecordatorio = (p) => p?.origen === "recordatorio";
+
+/** "WhatsApp", "Gmail", "iCloud", "Recordatorios · <lista>" o "" (los que anotó él). */
 export function etiquetaOrigen(p) {
+  if (esRecordatorio(p)) return p.lista ? `Recordatorios · ${p.lista}` : "Recordatorios";
   if (p?.origen === "whatsapp") return "WhatsApp";
   if (p?.origen === "correo") return p.cuenta === "icloud" ? "iCloud" : "Gmail";
   return "";
@@ -35,14 +39,22 @@ export function textoFila(abiertos, hoy, vencidos = 0) {
   return partes.join(" · ");
 }
 
-/** De `GET /pendientes`: cuántos abiertos, cuántos vencen hoy y cuántos ya vencieron. Null sin respuesta. */
+/**
+ * De `GET /pendientes`: cuántos abiertos, cuántos vencen hoy y cuántos ya vencieron; y de Recordatorios, los vencidos,
+ * los de hoy, los que vienen y cuándo los leyó la Mac mini (`recLeido` null: todavía nunca). Null sin respuesta.
+ */
 export function cuentasFila(r) {
   if (!r) return null;
   const lista = Array.isArray(r.abiertos) ? r.abiertos : [];
+  const rec = lista.filter(esRecordatorio);
   return {
     abiertos: lista.length,
     hoy: lista.filter((p) => p.vence === "hoy").length,
     vencidos: lista.filter((p) => p.vence === "vencido").length,
+    recVencidos: rec.filter((p) => p.vence === "vencido").length,
+    recHoy: rec.filter((p) => p.vence === "hoy").length,
+    recPorVenir: Array.isArray(r.por_venir) ? r.por_venir.length : 0,
+    recLeido: typeof r.recordatorios === "string" ? r.recordatorios : null,
   };
 }
 
@@ -52,15 +64,17 @@ function dia(fecha, diferencia) {
   return Math.abs(diferencia) < 7 ? `${DIAS[d.getUTCDay()]} ${d.getUTCDate()}` : `${d.getUTCDate()} ${MESES[d.getUTCMonth()]}`;
 }
 
-/** "Venció ayer", "Vence hoy", "Vence mañana", "Vence el mar 15" o "" (sin fecha). */
+/** "Venció ayer", "Vence hoy", "Vence mañana", "Vence el mar 15" o "" (sin fecha). Con hora: "Vence hoy, 12:00". */
 export function textoVence(p, hoy) {
   const f = p?.fecha_limite;
   if (!fechaValida(f) || !fechaValida(hoy)) return "";
   const dif = Math.round((Date.parse(`${f}T00:00:00Z`) - Date.parse(`${hoy}T00:00:00Z`)) / MS_DIA);
-  if (dif === 0) return "Vence hoy";
-  if (dif === -1) return "Venció ayer";
-  if (dif === 1) return "Vence mañana";
-  return dif < 0 ? `Venció el ${dia(f, dif)}` : `Vence el ${dia(f, dif)}`;
+  let t;
+  if (dif === 0) t = p.vence === "vencido" ? "Venció hoy" : "Vence hoy";
+  else if (dif === -1) t = "Venció ayer";
+  else if (dif === 1) t = "Vence mañana";
+  else t = dif < 0 ? `Venció el ${dia(f, dif)}` : `Vence el ${dia(f, dif)}`;
+  return typeof p.hora === "string" && /^\d{2}:\d{2}$/.test(p.hora) ? `${t}, ${p.hora}` : t;
 }
 
 /** Lo que aparece al deslizar a la izquierda: los de correo no se borran (el correo no se toca), solo salen de la lista. */

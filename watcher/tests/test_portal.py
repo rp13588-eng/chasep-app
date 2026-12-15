@@ -219,4 +219,5 @@ class TestEsperar(PruebaWatcher):
 
     def test_el_watcher_arranca_mirando_la_orden(self):
         import inspect
-        self.assertIn("portal.revisar_orden(cliente, estado)", inspect.getsource(chasep_watcher.main))
+        self.assertIn("_ordenes(cliente, estado)", inspect.getsource(chasep_watcher.main))
+        self.assertIn("portal.revisar_orden(cliente, estado)", inspect.getsource(chasep_watcher._ordenes))

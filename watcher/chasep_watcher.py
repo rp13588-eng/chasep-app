@@ -21,6 +21,7 @@ import historico  # noqa: E402
 import corte  # noqa: E402
 import portal  # noqa: E402
 import recordatorio  # noqa: E402
+import recordatorios_icloud  # noqa: E402
 from cliente import ClienteAPI, leer_token  # noqa: E402
 from constantes import API_BASE, CICLO_S, ESTADO_DB, SYNC_LOG  # noqa: E402
 from estado import Estado  # noqa: E402
@@ -149,6 +150,14 @@ def abrir_estado(parar, ruta, pausa: Optional[float] = None):
     return None
 
 
+def _ordenes(cliente, estado) -> None:
+    """Lo que se revisa en cada vuelta: la orden del portal, los recordatorios por crear y los de iCloud (leer y palomear)."""
+    portal.revisar_orden(cliente, estado)
+    if recordatorio.revisar(cliente):
+        recordatorios_icloud.pedir_lectura()  # el nuevo sale en la app sin esperar 5 min
+    recordatorios_icloud.revisar(cliente)
+
+
 def main() -> int:
     manejador = configurar_registro()
     parar = Bandera()
@@ -160,7 +169,7 @@ def main() -> int:
         estado = abrir_estado(parar, ESTADO_DB) if token is not None else None
         if estado is not None:
             cliente = ClienteAPI(API_BASE, token)
-            bucle(estado, cliente, VIGILADAS, parar, orden=lambda: (portal.revisar_orden(cliente, estado), recordatorio.revisar(cliente)))
+            bucle(estado, cliente, VIGILADAS, parar, orden=lambda: _ordenes(cliente, estado))
     except KeyboardInterrupt:
         pass
     finally:
