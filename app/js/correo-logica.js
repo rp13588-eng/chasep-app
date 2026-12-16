@@ -20,8 +20,8 @@ export const SECCIONES_ICLOUD = [
 ];
 export const seccionesDe = (cuenta) => (cuenta === "icloud" ? SECCIONES_ICLOUD : SECCIONES_CORREO);
 
-/** Los ids de iCloud empiezan con "ic-" (el Worker los arma así): con eso se sabe a qué cuenta va un correo. */
-export const esIdIcloud = (id) => /^ic-\d+-\d+$/.test(String(id ?? ""));
+/** Los ids de iCloud: "ic-…" en el Recibidos e "ic-x<carpeta en hex>-…" en otra carpeta (igual que ID en worker/src/icloud.ts). */
+export const esIdIcloud = (id) => /^ic-(?:x[0-9a-f]+-)?\d+-\d+$/.test(String(id ?? ""));
 export const cuentaDeId = (id) => (esIdIcloud(id) ? "icloud" : "gmail");
 
 /** La ruta de la API para un correo: leerlo y marcarlo. En Gmail se marca la conversación; en iCloud, el correo. */

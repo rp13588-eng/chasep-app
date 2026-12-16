@@ -194,7 +194,8 @@ correo.get("/correo/ver/:id", async (c) => {
   const id = c.req.param("id");
   const firma = c.req.query("f") ?? "";
   const cabeceras = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
-  if (!idValido(id) || !(await firmaVerValida(c.env, id, firma))) {
+  // Un id de iCloud de una carpeta de nombre largo pasa de los 40 caracteres de uno de Gmail.
+  if (!(idValido(id) || icloud.esIdIcloud(id)) || !(await firmaVerValida(c.env, id, firma))) {
     return new Response("El link venció. Vuelve a abrir el correo en la app.", { status: 403, headers: { ...cabeceras, "Content-Type": "text/plain; charset=utf-8" } });
   }
   try {
@@ -334,7 +335,7 @@ correo.get("/correo/importantes", exigirSesion, async (c) => {
 // "Sí era" / "No era" (o null para quitar la opinión). Solo de correos ya clasificados.
 correo.patch("/correo/importantes/:id", exigirSesion, async (c) => {
   const id = c.req.param("id");
-  if (!idValido(id)) return c.json({ error: "Correo no válido", campo: "id" }, 400);
+  if (!idValido(id) && !icloud.esIdIcloud(id)) return c.json({ error: "Correo no válido", campo: "id" }, 400);
   const cuerpo = (await c.req.json().catch(() => null)) as { opinion?: unknown } | null;
   const opinion = cuerpo?.opinion;
   if (opinion !== "si" && opinion !== "no" && opinion !== null) return c.json({ error: "Opinión: si, no o null", campo: "opinion" }, 400);

@@ -6,6 +6,7 @@ import {
   icloudConfigurado, leer, listar, marcarLeido, marcasIcloudSimuladas, paginaDe, recientes, reiniciarIcloudSimulado, usarTransporte,
 } from "../src/icloud";
 import { revisarImportantesIcloud } from "../src/importantes";
+import { firmaVer } from "../src/gmail";
 import { app } from "../src/index";
 import { sesionDePrueba } from "./ayudas";
 import { buzonesDeLista, datosDeFetch, entreComillas, fechaImap, isoDeInternal, uidsDeBusqueda, type Transporte } from "../src/imap";
@@ -146,6 +147,17 @@ describe("rutas de iCloud", () => {
     reiniciarIcloudSimulado(Date.now());
     await env.DB.prepare("DELETE FROM correo_importancia").run();
     auth = { Authorization: `Bearer ${await sesionDePrueba()}` };
+  });
+
+  it("un correo de otra carpeta abre, y el id de una carpeta de nombre largo vale en la página del cuerpo", async () => {
+    const r = await pedir(`/correo/icloud/mensajes/${FAMILIA}`);
+    expect(r.status).toBe(200);
+    expect((await pedir(((await r.json()) as { ver: string }).ver)).status).toBe(200);
+    // La carpeta no existe en el simulado: 404 (se buscó en iCloud), no 403 (id rechazado).
+    const largo = `ic-x${[..."Recibos y facturas"].map((c) => c.charCodeAt(0).toString(16)).join("")}-1700000009-12345`;
+    expect((await pedir(`/correo/ver/${largo}?f=${encodeURIComponent(await firmaVer(R, largo))}`)).status).toBe(404);
+    // "¿Es importante?" también lo acepta: 404 porque no está clasificado, no 400.
+    expect((await pedir(`/correo/importantes/${largo}`, { method: "PATCH", body: JSON.stringify({ opinion: "no" }) })).status).toBe(404);
   });
 
   it("estado, lista, lector con su página y marcar leído", async () => {
