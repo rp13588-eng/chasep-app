@@ -113,6 +113,11 @@ test("iCloud: secciones, rutas por cuenta y por id", async () => {
   assert.equal(l.SECCIONES_ICLOUD[1].etiqueta, "Todos");
   assert.equal(l.cuentaDeId("ic-1700000000-102"), "icloud");
   assert.equal(l.cuentaDeId("18c2f0a9b1"), "gmail");
+  // Otra carpeta de iCloud: "ic-x<carpeta en hex>-…" (worker/src/icloud.ts). Sin esto se pedía a Gmail y no abría (16-dic-2026).
+  const familia = "ic-x46616d696c6961-1700000001-7";
+  assert.equal(l.cuentaDeId(familia), "icloud");
+  assert.equal(l.rutaDetalleCorreo(familia), `/correo/icloud/mensajes/${familia}`);
+  assert.equal(l.rutaMarcarLeido({ id: familia, hilo: familia }), `/correo/icloud/mensajes/${familia}`);
   assert.equal(l.rutaDetalleCorreo("ic-1-2"), "/correo/icloud/mensajes/ic-1-2");
   assert.equal(l.rutaDetalleCorreo("abc"), "/correo/mensajes/abc");
   assert.equal(l.rutaMarcarLeido({ id: "ic-1-2", hilo: "ic-1-2" }), "/correo/icloud/mensajes/ic-1-2");
