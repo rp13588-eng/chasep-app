@@ -7,7 +7,7 @@ import { contarPorReenviar, enviarATodos } from "./notificar";
 import { enSilencio } from "./silencio";
 import { canonico, CONCEPTOS, cumple, equiposDe, leerValor, nuevaCache, type Concepto, type Por } from "./mis-avisos-datos";
 import { misAvisosEntender } from "./mis-avisos-entender";
-import { marcarNovedad, vigilancia } from "./mis-avisos-libres";
+import { juntar, marcarNovedad, vigilancia } from "./mis-avisos-libres";
 import { ahoraISO } from "./util";
 
 export const MAX_AVISOS = 50;
@@ -130,18 +130,26 @@ misAvisos.delete("/mis-avisos/:id", exigirSesion, async (c) => {
 const NOMBRE: Record<Concepto, string> = { budget: "budget", ritmo: "budget vs ritmo", compras: "compras vs año pasado", financiamiento: "financiamiento" };
 const pct = (n: number) => `${n.toLocaleString("es-MX", { maximumFractionDigits: 1 })} %`;
 
-/** Cron: por aviso activo, un push por corte/mes en que se cumple. En el silencio no revisa. Devuelve cuántos avisó. */
+/**
+ * Cron: cada regla activa avisa una vez por corte/mes en que se cumple. En el silencio no revisa. Si suenan varias a la
+ * vez van en un solo push: cada uno gasta consultas de D1 por equipo suscrito, y este cron ya anda cerca del tope del
+ * plan gratis (50 por invocación). Devuelve cuántas reglas sonaron.
+ */
 export async function revisarMisAvisos(env: Cloudflare.Env, ahoraMs: number): Promise<number> {
   const config = await leerConfig(env.DB);
   if (enSilencio(config.silencio, ahoraMs)) return 0;
   const { results } = await env.DB.prepare("SELECT * FROM mis_avisos WHERE activo = 1 AND clase = 'regla' ORDER BY id").all<Fila>();
-  let avisados = 0;
-  let badge: Promise<number> | undefined;
+  const suenan: { a: Fila; dato: string; valor: number; etiqueta: string | null }[] = [];
   // Las notas van juntas al final: con muchas reglas, una escritura por cada una pasaría del límite de D1 por invocación.
   const notas: D1PreparedStatement[] = [];
   const cache = nuevaCache();
   for (const a of results) {
-    const l = await leerValor(env, a.concepto as Concepto, a.por, a.equipo, cache);
+    const l = await leerValor(env, a.concepto as Concepto, a.por, a.equipo, cache).catch((e) => {
+      // Un concepto que no se pudo leer no calla a los demás; la siguiente corrida lo reintenta.
+      console.error("mis avisos", a.id, e);
+      return null;
+    });
+    if (!l) continue;
     if (!l.existe) {
       const nota = `No encuentro a ${a.equipo} en ${NOMBRE[a.concepto as Concepto]}`;
       if (a.nota !== nota) notas.push(env.DB.prepare("UPDATE mis_avisos SET nota = ? WHERE id = ?").bind(nota, a.id));
@@ -151,18 +159,24 @@ export async function revisarMisAvisos(env: Cloudflare.Env, ahoraMs: number): Pr
       if (a.nota) notas.push(env.DB.prepare("UPDATE mis_avisos SET nota = NULL WHERE id = ?").bind(a.id));
       continue;
     }
-    await env.DB.prepare("UPDATE mis_avisos SET ultimo_dato = ?, ultimo_valor = ?, ultimo_aviso = ?, nota = NULL WHERE id = ?")
-      .bind(l.dato, l.valor, new Date(ahoraMs).toISOString(), a.id)
-      .run();
-    avisados++;
-    await enviarATodos(env, {
-      titulo: `🔔 ${a.equipo} · ${NOMBRE[a.concepto as Concepto]} ${pct(l.valor!)}`,
-      cuerpo: `${a.condicion === "abajo" ? "Abajo" : "Arriba"} de tu ${pct(a.cifra)} · ${l.etiqueta}`,
-      url: "#/mis-avisos",
-      badge: await (badge ??= contarPorReenviar(env.DB)),
-      tag: `mis-avisos-${a.id}`,
-    }).catch((e) => console.error("mis avisos push", e));
+    suenan.push({ a, dato: l.dato, valor: l.valor!, etiqueta: l.etiqueta });
+  }
+  if (suenan.length) {
+    // Se marcan antes de mandar, en una sola escritura: si el push falla, no se repite cada 10 min.
+    await env.DB.prepare(
+      `UPDATE mis_avisos SET ultimo_dato = v.dato, ultimo_valor = v.valor, ultimo_aviso = ?2, nota = NULL
+       FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.dato') AS dato, json_extract(value, '$.valor') AS valor FROM json_each(?1)) AS v
+       WHERE mis_avisos.id = v.id`,
+    ).bind(JSON.stringify(suenan.map(({ a, dato, valor }) => ({ id: a.id, dato, valor }))), new Date(ahoraMs).toISOString()).run();
+    const que = ({ a, valor }: (typeof suenan)[number]) => `${a.equipo} · ${NOMBRE[a.concepto as Concepto]} ${pct(valor)}`;
+    const [s] = suenan;
+    const push =
+      suenan.length === 1
+        ? { titulo: `🔔 ${que(s)}`, cuerpo: `${s.a.condicion === "abajo" ? "Abajo" : "Arriba"} de tu ${pct(s.a.cifra)} · ${s.etiqueta}`, tag: `mis-avisos-${s.a.id}` }
+        : // Su propio `tag`: con el de los libres juntos ("mis-avisos-varios"), uno taparía al otro en el iPhone.
+          { titulo: `🔔 ${suenan.length} avisos`, cuerpo: juntar(suenan.map((x) => `${que(x)} (${x.a.condicion} de tu ${pct(x.a.cifra)})`)), tag: "mis-avisos-reglas" };
+    await enviarATodos(env, { ...push, url: "#/mis-avisos", badge: await contarPorReenviar(env.DB) }).catch((e) => console.error("mis avisos push", e));
   }
   if (notas.length) await env.DB.batch(notas);
-  return avisados;
+  return suenan.length;
 }

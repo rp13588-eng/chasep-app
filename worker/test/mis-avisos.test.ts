@@ -2,7 +2,9 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/index";
 import { revisarMisAvisos } from "../src/mis-avisos";
+import * as notificar from "../src/notificar";
 import { cumple, equiposDe, leerValor } from "../src/mis-avisos-datos";
+import type { DatosAviso } from "../src/webpush";
 import { contarConsultas, sesionDePrueba, suscripcionDePrueba } from "./ayudas";
 
 const budget = (corte: string, fecha: string, sub: string, compras: number, meta: number) =>
@@ -175,6 +177,67 @@ describe("cron", () => {
     await env.DB.prepare("UPDATE hist_budget SET sub = 'BETA'").run();
     expect(await revisarMisAvisos(env, dia)).toBe(0);
     expect((await fila())!.nota).toBe("No encuentro a ALFA en budget");
+  });
+});
+
+describe("cron: varias reglas a la vez", () => {
+  const dia = Date.parse("2026-12-15T10:00:00-06:00");
+  const letras = ["A", "B", "C", "D", "E", "F", "G"];
+  let avisos: DatosAviso[];
+  beforeEach(() => {
+    avisos = [];
+    vi.spyOn(notificar, "enviarATodos").mockImplementation(async (_e, d) => {
+      avisos.push(d);
+      return { enviados: 1, fallidos: 0 };
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  /** `n` subterritorios en 61 %, 62 %…, cada uno con su regla "abajo de 70 %". */
+  const reglas = (n: number) =>
+    env.DB.batch(letras.slice(0, n).flatMap((l, i) => [
+      budget("X", "2026-12-10", l, 61 + i, 100),
+      env.DB.prepare("INSERT INTO mis_avisos (concepto, por, equipo, condicion, cifra, creado) VALUES ('budget', 'subterritorio', ?, 'abajo', 70, '2026-12-01')").bind(l),
+    ]));
+  const marcados = async () => (await env.DB.prepare("SELECT equipo, ultimo_dato, ultimo_valor, ultimo_aviso FROM mis_avisos WHERE ultimo_dato IS NOT NULL ORDER BY id").all<Record<string, unknown>>()).results;
+
+  it("una sola: su push de siempre", async () => {
+    await reglas(1);
+    expect(await revisarMisAvisos(env, dia)).toBe(1);
+    expect(avisos).toEqual([expect.objectContaining({ titulo: "🔔 A · budget 61 %", cuerpo: "Abajo de tu 70 % · corte X10", tag: expect.stringMatching(/^mis-avisos-\d+$/) })]);
+  });
+
+  it.each([
+    [2, "• A · budget 61 % (abajo de tu 70 %)\n• B · budget 62 % (abajo de tu 70 %)"],
+    [7, [1, 2, 3, 4, 5].map((i) => `• ${letras[i - 1]} · budget ${60 + i} % (abajo de tu 70 %)`).join("\n") + "\n• y 2 más"],
+  ])("%i a la vez: un solo push, cada una marcada con su valor", async (n, cuerpo) => {
+    await reglas(n);
+    expect(await revisarMisAvisos(env, dia)).toBe(n);
+    expect(avisos).toEqual([expect.objectContaining({ titulo: `🔔 ${n} avisos`, cuerpo, url: "#/mis-avisos", tag: "mis-avisos-reglas" })]);
+    expect(await marcados()).toEqual(letras.slice(0, n).map((l, i) => ({ equipo: l, ultimo_dato: "2026-12-10 X", ultimo_valor: 61 + i, ultimo_aviso: new Date(dia).toISOString() })));
+    expect(await revisarMisAvisos(env, dia + 600_000)).toBe(0);
+    expect(avisos).toHaveLength(1);
+  });
+
+  it("las consultas no crecen con cuántas suenan", async () => {
+    const medir = async (n: number) => {
+      await limpiar();
+      await reglas(n);
+      const c = contarConsultas(env.DB);
+      expect(await revisarMisAvisos({ ...env, DB: c.db }, dia)).toBe(n);
+      return c.n();
+    };
+    const una = await medir(1);
+    expect(await medir(7)).toBe(una);
+  });
+
+  it("si un concepto no se puede leer, las demás reglas sí avisan", async () => {
+    await reglas(2);
+    await env.DB.prepare("INSERT INTO mis_avisos (concepto, por, equipo, condicion, cifra, creado) VALUES ('financiamiento', 'red', 'CHASEP', 'abajo', 70, '2026-12-01')").run();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const DB = { prepare: (sql: string) => { if (sql.includes("fin_")) throw new Error("D1"); return env.DB.prepare(sql); }, batch: (l: D1PreparedStatement[]) => env.DB.batch(l) } as unknown as D1Database;
+    expect(await revisarMisAvisos({ ...env, DB }, dia)).toBe(2);
+    expect(avisos).toHaveLength(1);
   });
 });
 

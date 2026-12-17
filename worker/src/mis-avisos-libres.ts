@@ -297,7 +297,7 @@ const CON_VEREDICTO = `FROM (SELECT json_extract(value, '$.id') AS id, json_extr
 const SUENA = "v.cumple = 1 AND mis_avisos.cumple = 0 AND mis_avisos.callado = 0";
 
 /** El cuerpo del push de varios: un motivo por línea, hasta 5. */
-const juntar = (motivos: string[]) =>
+export const juntar = (motivos: string[]) =>
   [...motivos.slice(0, MAX_LISTADOS), ...(motivos.length > MAX_LISTADOS ? [`y ${motivos.length - MAX_LISTADOS} más`] : [])].map((m) => `• ${m}`).join("\n");
 
 // ---------- Cron ----------
