@@ -100,7 +100,16 @@ export async function consultarIcebreakers(p: Presupuesto, cache: CacheR2, e: En
 
   const g = agruparIcebreakers(d, anio, m);
   const medida = (c: { mes: SubIce["mes"]; anio: SubIce["anio"] }) => (mes === 0 ? c.anio : c.mes);
-  const celdas = (c: SubIce["mes"]) => [entero(c.actual), entero(c.anterior), difEntero(c.actual - c.anterior), porcentaje(c.pct)];
+  // El periodo contra el que se compara (mismo mes o enero a ese mes del año anterior) tiene que estar cargado; el mes abierto va contra prev_same.
+  const sinComparar: string[] = [];
+  for (let mm = mes === 0 ? 1 : m; mm <= m; mm++) {
+    const abierto = d.mes_cerrado !== true && `${anio}-${String(mm).padStart(2, "0")}` === d.mes_actual;
+    const k = `${anio - 1}-${String(mm).padStart(2, "0")}`;
+    if (!abierto && !cargados.includes(k)) sinComparar.push(k);
+  }
+  if (sinComparar.length) faltan.push(`No hay datos de ${mes === 0 ? `enero a ${MESES_LARGOS[m - 1]} de ` : `${MESES_LARGOS[m - 1]} de `}${anio - 1} para comparar. ${hay}`);
+  const celdas = (c: SubIce["mes"]) =>
+    sinComparar.length ? [entero(c.actual), "—", "—", "—"] : [entero(c.actual), entero(c.anterior), difEntero(c.actual - c.anterior), porcentaje(c.pct)];
   const subs = g.subs.filter((x) => medida(x).actual || medida(x).anterior).sort(
     (a, b) => (a.sub === SIN_CLASIFICAR ? 1 : 0) - (b.sub === SIN_CLASIFICAR ? 1 : 0) || medida(b).actual - medida(a).actual || a.sub.localeCompare(b.sub),
   );

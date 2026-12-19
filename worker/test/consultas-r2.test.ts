@@ -181,6 +181,24 @@ describe("icebreakers", () => {
     expect(celdas(abierto)).toEqual([["Total", "6", "1", "5", "+500.0%"]]);
   });
 
+  it("si el año anterior no está cargado no inventa ceros: faltan y — en Año anterior, Dif. y %", async () => {
+    dashboard();
+    const t = await consultarIcebreakers(presupuesto(), cacheNueva(), { anio: 2025, mes: 11, por: "subterritorio" });
+    expect(celdas(t)).toEqual([["ALFA", "9", "—", "—", "—"]]);
+    expect(t.faltan[0]).toContain("noviembre de 2024 para comparar");
+    const anual = await consultarIcebreakers(presupuesto(), cacheNueva(), { anio: 2025, mes: 0, por: "total" });
+    expect(celdas(anual)[0].slice(2)).toEqual(["—", "—", "—"]);
+    expect(anual.faltan[0]).toContain("2024 para comparar");
+  });
+
+  it("lo mismo con la copia de R2 (empieza en 2025-01)", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("no", { status: 500 }));
+    await poner("icebreakers", ICE_R2);
+    const t = await consultarIcebreakers(presupuesto(), cacheNueva(), { anio: 2025, mes: 2, por: "total" });
+    expect(celdas(t)).toEqual([["Total", "3", "—", "—", "—"]]);
+    expect(t.faltan[0]).toContain("febrero de 2024 para comparar");
+  });
+
   it("sin dashboard ni R2 lo dice en faltan", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("red"));
     const t = await consultarIcebreakers(presupuesto(), cacheNueva(), { anio: 2026, mes: 2, por: "total" });
