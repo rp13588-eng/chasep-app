@@ -16,6 +16,61 @@ export function forzarRespuestaClaude(r: Response): void {
 export function reiniciarClaudeSimulado(): void {
   PETICIONES = [];
   FORZADA = null;
+  COLA = [];
+}
+
+/** Un mensaje del asistente tal como lo daría la API: bloques `text`, `thinking` y `tool_use`. */
+export type BloqueSimulado =
+  | { type: "text"; text: string }
+  | { type: "thinking"; thinking: string; signature?: string }
+  | { type: "tool_use"; id: string; name: string; input: unknown };
+export type MensajeSimulado = {
+  content: BloqueSimulado[];
+  stop_reason?: string;
+  usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
+};
+let COLA: MensajeSimulado[] = [];
+/** Los siguientes pedidos a /v1/messages contestan estos mensajes, en orden (con o sin streaming). */
+export function encolarClaude(...mensajes: MensajeSimulado[]): void {
+  COLA.push(...mensajes);
+}
+
+function mensajeDe(m: MensajeSimulado, n: number) {
+  return {
+    id: `msg_simulado_${n}`,
+    type: "message",
+    role: "assistant",
+    model: "claude-opus-5-5",
+    content: m.content,
+    stop_reason: m.stop_reason ?? (m.content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn"),
+    stop_sequence: null,
+    usage: { input_tokens: 900, output_tokens: 60, ...m.usage },
+  };
+}
+
+/** El mismo mensaje como eventos SSE de la API de Messages. */
+function aSse(msg: { content: any[]; usage: Record<string, number>; stop_reason: string; stop_sequence: null } & Record<string, unknown>): Response {
+  const ev: string[] = [];
+  const evento = (tipo: string, datos: Record<string, unknown>) => ev.push(`event: ${tipo}\ndata: ${JSON.stringify({ type: tipo, ...datos })}\n\n`);
+  const { content, stop_reason, stop_sequence, usage, ...base } = msg;
+  evento("message_start", { message: { ...base, content: [], stop_reason: null, stop_sequence: null, usage: { ...usage, output_tokens: 0 } } });
+  content.forEach((b, index) => {
+    if (b.type === "text") {
+      evento("content_block_start", { index, content_block: { type: "text", text: "" } });
+      evento("content_block_delta", { index, delta: { type: "text_delta", text: b.text } });
+    } else if (b.type === "thinking") {
+      evento("content_block_start", { index, content_block: { type: "thinking", thinking: "", signature: "" } });
+      evento("content_block_delta", { index, delta: { type: "thinking_delta", thinking: b.thinking } });
+      evento("content_block_delta", { index, delta: { type: "signature_delta", signature: b.signature ?? "firma-simulada" } });
+    } else if (b.type === "tool_use") {
+      evento("content_block_start", { index, content_block: { type: "tool_use", id: b.id, name: b.name, input: {} } });
+      evento("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(b.input ?? {}) } });
+    }
+    evento("content_block_stop", { index });
+  });
+  evento("message_delta", { delta: { stop_reason, stop_sequence }, usage: { output_tokens: usage.output_tokens } });
+  evento("message_stop", {});
+  return new Response(ev.join(""), { status: 200, headers: { "Content-Type": "text/event-stream" } });
 }
 
 const json = (datos: unknown, status = 200) => new Response(JSON.stringify(datos), { status, headers: { "Content-Type": "application/json" } });
@@ -35,15 +90,24 @@ export function mensajeClaude(texto: string, stop_reason = "end_turn") {
 }
 
 export async function fetchClaudeSimulado(entrada: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const r = await contestarSimulado(entrada, init);
+  if (!r.ok || !PIDIO_STREAM) return r;
+  return aSse(await r.json());
+}
+
+let PIDIO_STREAM = false;
+async function contestarSimulado(entrada: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const pedido = entrada instanceof Request ? entrada : new Request(entrada, init);
   if (new URL(pedido.url).pathname !== "/v1/messages") return json({ type: "error", error: { type: "not_found_error", message: "simulado" } }, 404);
   const cuerpo = (await pedido.json()) as { system?: string; messages?: { content: string | { type: string; text?: string }[] }[] };
   PETICIONES.push(cuerpo as Record<string, unknown>);
+  PIDIO_STREAM = (cuerpo as { stream?: unknown }).stream === true;
   if (FORZADA) {
     const r = FORZADA;
     FORZADA = null;
     return r;
   }
+  if (COLA.length) return json(mensajeDe(COLA.shift()!, PETICIONES.length));
   const ultimo = cuerpo.messages?.at(-1)?.content ?? "";
   const texto = typeof ultimo === "string" ? ultimo : ultimo.map((b) => b.text ?? "").join("\n");
   // Reportes con explicación: repite el KPI del reporte actual (y el del anterior, si viene).
