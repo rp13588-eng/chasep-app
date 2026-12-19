@@ -37,19 +37,19 @@ export function porcentajeSheet(v: unknown): number | null {
   // Cortes de jul–sep: el Sheet perdió el punto decimal ("626" por 62.6). No se adivina: queda sin dato ("—").
   return !conSigno && Math.abs(n) > 300 ? null : n;
 }
-const MES = /^\d{6}$/;
+export const MES = /^\d{6}$/;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Para comparar nombres: mayúsculas, sin acentos ni espacios dobles. */
 export const clave = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
 
-const NOMBRES_MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+export const NOMBRES_MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 export const nombreMes = (mes: string) => `${NOMBRES_MES[Number(mes.slice(4, 6)) - 1]} ${mes.slice(0, 4)}`;
-const mesAnterior = (mes: string) => `${Number(mes.slice(0, 4)) - 1}${mes.slice(4)}`;
+export const mesAnterior = (mes: string) => `${Number(mes.slice(0, 4)) - 1}${mes.slice(4)}`;
 export const dinero = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 export const porcentaje = (n: number | null, signo = true) =>
   n === null ? "—" : `${signo && n > 0 ? "+" : ""}${(Math.round(n * 10) / 10).toFixed(1)}%`;
-const crecimiento = (actual: number, anterior: number) => (anterior > 0 ? (actual / anterior - 1) * 100 : null);
+export const crecimiento = (actual: number, anterior: number) => (anterior > 0 ? (actual / anterior - 1) * 100 : null);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Carga
@@ -197,12 +197,29 @@ export type Tabla = {
   resumen: string;
 };
 
-type FilaHycite = { mes: string; dist: string; m: number; p: number; pm: number; pp: number; v: number; pv: number; nombre: string | null; sub: string | null; compania: string | null; cnombre: string | null; red: string | null };
+export type FilaHycite = { mes: string; dist: string; m: number; p: number; pm: number; pp: number; v: number; pv: number; nombre: string | null; sub: string | null; compania: string | null; cnombre: string | null; red: string | null };
 
-const REDES: Record<string, string> = { "CHASEP GLOBAL": "CHASEP GLOBAL", GLOBAL: "CHASEP GLOBAL", CHASEP: "CHASEP", "CHASEP DIRECTO": "CHASEP", DIRECTO: "CHASEP", MEJAB: "MEJAB", "MEJAB GLOBAL": "MEJAB" };
+export const REDES: Record<string, string> = { "CHASEP GLOBAL": "CHASEP GLOBAL", GLOBAL: "CHASEP GLOBAL", CHASEP: "CHASEP", "CHASEP DIRECTO": "CHASEP", DIRECTO: "CHASEP", MEJAB: "MEJAB", "MEJAB GLOBAL": "MEJAB" };
+
+/** A qué grupo(s) pertenece una fila de hist_hycite según "por". */
+export function gruposDeFila(por: Pedido["por"], f: FilaHycite): string[] {
+  if (por === "red") return ["CHASEP GLOBAL", ...(f.red ? [f.red] : [])];
+  if (por === "subterritorio") return f.sub ? [f.sub] : [];
+  if (por === "compania") return f.cnombre ? [f.cnombre] : [];
+  return [f.nombre ? `${f.nombre} (${f.dist})` : f.dist];
+}
+
+/** La clave con que se busca un grupo pedido: en "red", GLOBAL/DIRECTO/MEJAB se juntan en su nombre de red. */
+export const clavePedida = (por: Pedido["por"], g: string) => (por === "red" && REDES[clave(g)] ? REDES[clave(g)] : clave(g));
+
+/** Como se llama en el budget el grupo pedido: CHASEP es CHASEP DIRECTO y MEJAB es MEJAB GLOBAL. */
+export const claveBudget = (g: string) => (REDES[clave(g)] === "CHASEP" ? "CHASEP DIRECTO" : REDES[clave(g)] === "MEJAB" ? "MEJAB GLOBAL" : clave(g));
+
+/** Busca un nombre (ya en `clave`) entre los grupos: igual, o que lo contenga (desde 3 letras). */
+export const buscarGrupo = (k: string, grupos: string[]) => grupos.find((x) => clave(x) === k) ?? grupos.find((x) => clave(x).includes(k) && k.length >= 3);
 
 /** Meses que pide un periodo: "202611" → ese mes; "2026" → todos los meses de 2026 cargados (acumulado). */
-function mesesDe(periodo: string, disponibles: string[]): string[] | null {
+export function mesesDe(periodo: string, disponibles: string[]): string[] | null {
   if (MES.test(periodo)) return disponibles.includes(periodo) ? [periodo] : null;
   if (/^\d{4}$/.test(periodo)) {
     const ms = disponibles.filter((m) => m.startsWith(periodo));
@@ -236,13 +253,7 @@ async function compararHycite(env: Cloudflare.Env, p: Pedido): Promise<Tabla> {
     ).bind(JSON.stringify(todos)).all<FilaHycite>()
   ).results;
 
-  // A qué grupo(s) pertenece cada fila según "por".
-  const gruposDe = (f: FilaHycite): string[] => {
-    if (p.por === "red") return ["CHASEP GLOBAL", ...(f.red ? [f.red] : [])];
-    if (p.por === "subterritorio") return f.sub ? [f.sub] : [];
-    if (p.por === "compania") return f.cnombre ? [f.cnombre] : [];
-    return [f.nombre ? `${f.nombre} (${f.dist})` : f.dist];
-  };
+  const gruposDe = (f: FilaHycite) => gruposDeFila(p.por, f);
   // Los grupos salen de la estructura (un grupo sin compras en el periodo sale en $0, no "no encontrado").
   const estructura =
     p.por === "red"
@@ -261,8 +272,7 @@ async function compararHycite(env: Cloudflare.Env, p: Pedido): Promise<Tabla> {
   if (p.grupos.length) {
     elegidos = [];
     for (const g of p.grupos.slice(0, MAX_GRUPOS)) {
-      const k = REDES[clave(g)] && p.por === "red" ? REDES[clave(g)] : clave(g);
-      const hallado = todosGrupos.find((x) => clave(x) === k) ?? todosGrupos.find((x) => clave(x).includes(k) && k.length >= 3);
+      const hallado = buscarGrupo(clavePedida(p.por, g), todosGrupos);
       if (hallado && !elegidos.includes(hallado)) elegidos.push(hallado);
       else if (!hallado) faltan.push(`No encontré "${g}" como ${p.por === "compania" ? "compañía" : p.por}.`);
     }
@@ -342,7 +352,7 @@ async function compararBudget(env: Cloudflare.Env, p: Pedido): Promise<Tabla> {
   if (p.grupos.length) {
     grupos = [];
     for (const g of p.grupos.slice(0, MAX_GRUPOS)) {
-      const k = REDES[clave(g)] === "CHASEP" ? "CHASEP DIRECTO" : REDES[clave(g)] === "MEJAB" ? "MEJAB GLOBAL" : clave(g);
+      const k = claveBudget(g);
       const hallado = subs.find((s) => s === k) ?? subs.find((s) => s.includes(k) && k.length >= 3);
       if (hallado && !grupos.includes(hallado)) grupos.push(hallado);
       else if (!hallado) faltan.push(`No encontré "${g}" en el budget.`);
