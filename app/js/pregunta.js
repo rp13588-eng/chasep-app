@@ -6,12 +6,14 @@
 import { pedir, SinConexion } from "./api.js";
 import { API } from "./config.js";
 import { vistaComparativo } from "./comparativo.js";
-import { preguntaLista, textoErrorPregunta, EJEMPLOS, MAX_PREGUNTA, LIMITE_PREGUNTA_MS } from "./pregunta-logica.js";
+import { preguntaLista, textoErrorPregunta, EJEMPLOS, MAX_PREGUNTA, LIMITE_PREGUNTA_MS, sumarVuelta, cuerpoPregunta, tablasDe } from "./pregunta-logica.js";
 import { h, cifras, aviso } from "./ui.js";
 import { textoAviso, mensajeLimite } from "./mis-avisos-logica.js";
 
 export function cajaPregunta() {
   let turno = 0;
+  let platica = []; // solo en memoria de la pantalla: salir del inicio la limpia
+  let control = null; // AbortController de la pregunta en curso
   const campo = h("textarea", {
     class: "pregunta-campo",
     rows: 2,
@@ -40,7 +42,7 @@ export function cajaPregunta() {
         f.ruta ? h("a", { href: f.ruta }, f.titulo) : f.titulo,
       ]))
       : null;
-    return [h("p", { class: `pregunta-respuesta${d.sin_datos ? " sin-datos" : ""}` }, cifras(d.respuesta)), d.comparativo ? vistaComparativo(d.comparativo) : null, d.aviso ? avisoArmado(d.aviso) : null, entregas(d.entregas ?? []), fuentes];
+    return [h("p", { class: `pregunta-respuesta${d.sin_datos ? " sin-datos" : ""}` }, cifras(d.respuesta)), ...tablasDe(d).map(vistaComparativo), d.aviso ? avisoArmado(d.aviso) : null, entregas(d.entregas ?? []), fuentes];
   }
 
   /** Mis avisos: Claude solo lo arma (regla o libre); se crea tal cual al tocar el botón (POST /mis-avisos). */
@@ -82,6 +84,16 @@ export function cajaPregunta() {
     }));
   }
 
+  function nuevaPregunta() {
+    turno++;
+    control?.abort();
+    platica = [];
+    salida.replaceChildren();
+    boton.disabled = false;
+    campo.value = "";
+    campo.focus();
+  }
+
   async function enviar() {
     const texto = preguntaLista(campo.value);
     if (!texto) {
@@ -90,15 +102,24 @@ export function cajaPregunta() {
       return;
     }
     const t = ++turno;
+    control?.abort();
+    const mio = (control = new AbortController());
     boton.disabled = true;
-    salida.replaceChildren(h("p", { class: "pregunta-nota" }, h("span", { class: "pregunta-pensando", "aria-hidden": "true" }), "Claude está buscando en tus reportes…"));
+    const cancelar = h("button", { type: "button", class: "pregunta-enlace", onclick: () => mio.abort() }, "Cancelar");
+    salida.replaceChildren(h("p", { class: "pregunta-nota" }, h("span", { class: "pregunta-pensando", "aria-hidden": "true" }), "Consultando…", cancelar));
     try {
-      const d = await pedir("/pregunta", { metodo: "POST", cuerpo: { texto }, limiteMs: LIMITE_PREGUNTA_MS });
+      const d = await pedir("/pregunta", { metodo: "POST", cuerpo: cuerpoPregunta(texto, platica), limiteMs: LIMITE_PREGUNTA_MS, senal: mio.signal });
       if (t !== turno) return;
-      salida.replaceChildren(h("p", { class: "pregunta-tu" }, texto), ...respuesta(d).filter(Boolean));
+      platica = sumarVuelta(platica, texto, d.respuesta ?? "");
+      salida.replaceChildren(h("p", { class: "pregunta-tu" }, texto), ...respuesta(d).filter(Boolean),
+        h("button", { type: "button", class: "pregunta-enlace", onclick: nuevaPregunta }, "Nueva pregunta"));
       campo.value = "";
     } catch (err) {
       if (t !== turno) return;
+      if (mio.signal.aborted) {
+        salida.replaceChildren(h("p", { class: "pregunta-nota" }, "Cancelaste la pregunta."));
+        return;
+      }
       salida.replaceChildren(h("p", { class: "pregunta-nota error" }, textoErrorPregunta(err, err instanceof SinConexion)));
     } finally {
       if (t === turno) boton.disabled = false;

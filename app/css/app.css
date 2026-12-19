@@ -882,6 +882,11 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 .pregunta-pensando { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--azul-etiqueta); border-top-color: var(--azul); animation: pregunta-gira 0.9s linear infinite; }
 @keyframes pregunta-gira { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .pregunta-pensando { animation: none; } }
+.pregunta-enlace { margin-left: auto; padding: 4px 2px; border: 0; background: none; color: var(--azul); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pregunta-salida > .pregunta-enlace { display: block; margin: 8px 0 0; }
+.pregunta-uso { margin: 0 0 10px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--navy); }
+.pregunta-uso:empty { display: none; }
+.pregunta-subtitulo { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: var(--plata); }
 .pregunta-pie { margin: 10px 0 0; font-size: 11.5px; color: var(--plata); }
 /* Fase 2: lo que Claude entrega (archivos de un reporte) y el organigrama en Ajustes. */
 .pregunta-entregas { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 8px; }

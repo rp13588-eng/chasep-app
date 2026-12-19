@@ -18,14 +18,18 @@ export class ErrorApi extends Error {
 // Con mala señal, iOS espera cerca de 1 min antes de fallar: a los 10 s más vale la copia o "sin conexión".
 // La red primero del service worker se rinde antes (sw.js), para que la página reciba su copia.
 const LIMITE_MS = 10000;
-const limite = (ms) => (typeof globalThis.AbortSignal?.timeout === "function" ? AbortSignal.timeout(ms) : undefined);
+const limite = (ms, senal) => {
+  const t = typeof globalThis.AbortSignal?.timeout === "function" ? AbortSignal.timeout(ms) : undefined;
+  if (!senal) return t;
+  return t && typeof AbortSignal.any === "function" ? AbortSignal.any([t, senal]) : senal;
+};
 
-/** `limiteMs`: para lo que tarda más de 10 s a propósito (Pregúntale a Claude). `keepalive`: que la petición sobreviva al cierre de la página. */
-export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false, limiteMs = LIMITE_MS, keepalive = false } = {}) {
+/** `limiteMs`: para lo que tarda más de 10 s a propósito (Pregúntale a Claude). `keepalive`: que la petición sobreviva al cierre de la página. `senal`: un AbortSignal para cancelar (el "Cancelar" de Pregúntale). */
+export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false, limiteMs = LIMITE_MS, keepalive = false, senal } = {}) {
   const headers = {};
   const s = obtener();
   if (s) headers.Authorization = `Bearer ${s.token}`;
-  const op = { method: metodo, headers, signal: limite(limiteMs) };
+  const op = { method: metodo, headers, signal: limite(limiteMs, senal) };
   if (keepalive) op.keepalive = true; // sigue aunque la página se cierre (pagehide)
   if (cuerpo !== undefined) {
     headers["Content-Type"] = "application/json";

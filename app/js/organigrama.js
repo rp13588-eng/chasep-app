@@ -3,6 +3,7 @@
 // el Worker (GET/PUT /organigrama), nunca en el repo.
 import { pedir, SinConexion } from "./api.js";
 import { h, aviso } from "./ui.js";
+import { textoUso } from "./pregunta-logica.js";
 
 const MAX = 4000;
 const EJEMPLO = "Por ejemplo:\nCHASEP Global = CHASEP + MEJAB. CHASEP directo = CHASEP sin MEJAB.\nCHASEP: DAMARO (líder …), …\nMEJAB: …";
@@ -11,6 +12,7 @@ export function panelOrganigrama({ soloLectura = false } = {}) {
   let guardado = "";
   const campo = h("textarea", { class: "organigrama-campo", rows: 8, maxlength: MAX, placeholder: EJEMPLO, "aria-label": "Tu organigrama", disabled: true });
   const nota = h("p", { class: "ayuda-pie" }, "Cargando…");
+  const uso = h("p", { class: "pregunta-uso" });
   const boton = h("button", { class: "boton", type: "button", disabled: true, onclick: guardar }, "Guardar organigrama");
 
   function actualizar() {
@@ -42,8 +44,22 @@ export function panelOrganigrama({ soloLectura = false } = {}) {
     actualizar();
   }
 
+  /** Cuánto se ha usado Claude (GET /pregunta/uso); si falla, la línea se queda vacía. */
+  async function cargarUso() {
+    try {
+      const u = await pedir("/pregunta/uso");
+      const t = textoUso(u);
+      uso.textContent = t ? `${t} (tope ${u.tope} al día)` : "";
+    } catch {
+      uso.textContent = "";
+    }
+  }
+
   cargar();
+  cargarUso();
   return h("section", { class: "panel panel-organigrama", "aria-label": "Organigrama" },
-    h("h2", { class: "seccion-titulo" }, "Organigrama"),
+    h("h2", { class: "seccion-titulo" }, "Pregúntale a Claude"),
+    uso,
+    h("h3", { class: "pregunta-subtitulo" }, "Organigrama"),
     campo, nota, boton);
 }
