@@ -203,7 +203,7 @@ export async function contextoAvisos(env: Cloudflare.Env, ahoraMs: number, nuevo
       return (oficina ?? (await huellaOficina(env, ahoraMs)).lineas).join("\n") || "(sin sucursales en uso)";
     }),
   ]);
-  return [base.texto, "", "CIFRAS:", lideres, hycite, budget, "", "OFICINA:", lineas, "", "LO NUEVO:", ...(nuevo.length ? nuevo : ["(revisión del día)"])].join("\n");
+  return [base.texto, "", base.indice, "", "CIFRAS:", lideres, hycite, budget, "", "OFICINA:", lineas, "", "LO NUEVO:", ...(nuevo.length ? nuevo : ["(revisión del día)"])].join("\n");
 }
 
 // ---------- Claude ----------

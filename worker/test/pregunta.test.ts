@@ -1,12 +1,10 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
+import { cabecerasClaude, encolarClaude, forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
 import { fijarAgendaSimulada, llamadasGmailSimuladas } from "../src/gmail-simulado";
 import { app } from "../src/index";
-import { armarContexto, fechaHumana, textoAgenda } from "../src/pregunta";
-import { ingestar, sesionDePrueba, subirArchivo } from "./ayudas";
-
-const SIN_COMP = { pedido: false, fuente: "compras", por: "subterritorio", grupos: [], periodos: [] };
+import { armarContexto, fechaHumana, LIMITE_MS, nuevaPlatica, responder, textoAgenda } from "../src/pregunta";
+import { contarConsultas, ingestar, sesionDePrueba, subirArchivo } from "./ayudas";
 
 const E = { ...env, CLAUDE_SIMULADO: "1", CORREO_SIMULADO: "1" } as Cloudflare.Env;
 
@@ -173,7 +171,8 @@ describe("el contexto", () => {
     const antes = llamadasGmailSimuladas();
     const ctx = await armarContexto(E, ahora);
     expect(llamadasGmailSimuladas()).toBe(antes);
-    const bloque = ctx.texto.slice(ctx.texto.indexOf("PENDIENTES:"), ctx.texto.indexOf("\n\n", ctx.texto.indexOf("PENDIENTES:")));
+    // PENDIENTES es lo último del contexto (el índice ya no va aquí: va en el system).
+    const bloque = ctx.texto.slice(ctx.texto.indexOf("PENDIENTES:"));
     expect(bloque).toContain("[PENDIENTES] - Te pide el inventario · correo de Distribuidor Norte");
     expect(bloque).toContain("[PENDIENTES] - Asunto g2 · correo de Oficina");
     expect(bloque).toContain("[PENDIENTES] - Te pide confirmar la cotización · correo de Proveedor");
@@ -223,7 +222,7 @@ describe("POST /pregunta", () => {
     expect(d.sin_datos).toBe(false);
     expect(d.fuentes).toEqual([{ titulo: expect.any(String), ruta: "#/tarjeta/budget-D-nueva" }]);
     const p = peticionesClaude()[0] as { model: string; messages: { content: string }[] };
-    expect(p.model).toBe("claude-haiku-5-5");
+    expect(p.model).toBe("claude-opus-5-5");
     expect(p.messages[0].content).toContain("<pregunta>\n¿Cómo va el budget?\n</pregunta>");
   });
 
@@ -236,7 +235,7 @@ describe("POST /pregunta", () => {
 
   it("una cifra que no está en los datos tumba la respuesta", async () => {
     await reporte("budget-D-nueva", "budget", hace(1), "Budget X: 92%");
-    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Vas en $999,999 de compras.", fuentes: ["R1"], entregas: [], comparativo: SIN_COMP, sin_datos: false })));
+    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Vas en $999,999 de compras.", fuentes: ["R1"], entregas: [], tablas: [], sin_datos: false })));
     const r = await preguntar("¿Cómo van las compras?");
     expect(r.status).toBe(502);
     expect((await r.json<{ error: string }>()).error).toContain("datos seguros");
@@ -244,7 +243,7 @@ describe("POST /pregunta", () => {
 
   it("una cifra que trae la pregunta sí se puede repetir; fuentes inventadas y etiquetas se quitan", async () => {
     forzarRespuestaClaude(
-      mensajeClaude(JSON.stringify({ respuesta: "No tengo el dato de los 1,500 sartenes [R1].", fuentes: ["R9", "[ESTADO]", "ESTADO"], entregas: ["A99"], comparativo: SIN_COMP, sin_datos: true })),
+      mensajeClaude(JSON.stringify({ respuesta: "No tengo el dato de los 1,500 sartenes [R1].", fuentes: ["R9", "[ESTADO]", "ESTADO"], entregas: ["A99"], tablas: [], sin_datos: true })),
     );
     const d = await (await preguntar("¿Vendimos 1,500 sartenes?")).json<{ respuesta: string; fuentes: unknown[]; sin_datos: boolean }>();
     expect(d.respuesta).toBe("No tengo el dato de los 1,500 sartenes.");
@@ -302,7 +301,7 @@ describe("organigrama y entregas", () => {
 
   it("entregas inventadas o repetidas se quitan, y nunca más de 4", async () => {
     await corteBudget("budget-D-13", hace(1));
-    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Te entrego el corte.", fuentes: [], entregas: ["A9", "A1", "[A1]", "A2", "A3", "A4", "A5"], comparativo: SIN_COMP, sin_datos: false })));
+    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Te entrego el corte.", fuentes: [], entregas: ["A9", "A1", "[A1]", "A2", "A3", "A4", "A5"], tablas: [], sin_datos: false })));
     const d = await (await preguntar("Dame todo el corte")).json<{ entregas: { nombre: string }[] }>();
     expect(d.entregas.map((e) => e.nombre)).toEqual(["01 Global por subterritorio D13.png", "02 ALFA D13.png", "03 BETA D13.png", "Corte Budget D13 (PDF completo).pdf"]);
   });
@@ -312,7 +311,7 @@ describe("Mis avisos desde Pregúntale (15-dic-2026)", () => {
   const AVISO = { pedido: true, clase: "regla", concepto: "budget", por: "subterritorio", equipo: "alfa", condicion: "abajo", cifra: 70, texto: "", entendido: "", razon: "" };
   const LIBRE = { ...AVISO, clase: "libre", equipo: "", cifra: 0, texto: "", entendido: "Te aviso cuando ALFA baje de lugar." };
   const contestar = (aviso: unknown) =>
-    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Te armé el aviso.", fuentes: [], entregas: [], comparativo: SIN_COMP, aviso, sin_datos: false })));
+    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Te armé el aviso.", fuentes: [], entregas: [], tablas: [], aviso, sin_datos: false })));
   beforeEach(async () => {
     await env.DB.batch([env.DB.prepare("DELETE FROM hist_budget"), env.DB.prepare("INSERT INTO hist_budget (corte, fecha, sub, compras, meta) VALUES ('X', '2026-12-10', 'ALFA', 64, 100)")]);
   });
@@ -345,22 +344,243 @@ describe("Mis avisos desde Pregúntale (15-dic-2026)", () => {
   it("el sistema explica las dos clases y que Mis bonos no se vigila", async () => {
     contestar({ ...AVISO, pedido: false });
     await preguntar("hola");
-    const sistema = (peticionesClaude().at(-1) as any).system as string;
+    const sistema = ((peticionesClaude().at(-1) as any).system as { text: string }[]).map((b) => b.text).join("\n");
     expect(sistema).toContain('clase: "libre"');
     expect(sistema).toMatch(/Mis bonos[^.]*"no"/);
   });
   it("sin pedido (o sin el campo), aviso null", async () => {
     contestar({ ...AVISO, pedido: false });
     expect((await (await preguntar("hola")).json<{ aviso: unknown }>()).aviso).toBeNull();
-    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Hola.", fuentes: [], entregas: [], comparativo: SIN_COMP, sin_datos: false })));
+    forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Hola.", fuentes: [], entregas: [], tablas: [], sin_datos: false })));
     expect((await (await preguntar("hola")).json<{ aviso: unknown }>()).aviso).toBeNull();
   });
 });
 
 it("Mis avisos: equipo vacío no deja «No encontré a .»", async () => {
   await env.DB.prepare("INSERT OR IGNORE INTO hist_budget (corte, fecha, sub, compras, meta) VALUES ('X', '2026-12-10', 'ALFA', 64, 100)").run();
-  forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Te armé el aviso.", fuentes: [], entregas: [], comparativo: SIN_COMP, aviso: { pedido: true, clase: "regla", concepto: "budget", por: "subterritorio", equipo: " ", condicion: "abajo", cifra: 70, texto: "", entendido: "", razon: "" }, sin_datos: false })));
+  forzarRespuestaClaude(mensajeClaude(JSON.stringify({ respuesta: "Te armé el aviso.", fuentes: [], entregas: [], tablas: [], aviso: { pedido: true, clase: "regla", concepto: "budget", por: "subterritorio", equipo: " ", condicion: "abajo", cifra: 70, texto: "", entendido: "", razon: "" }, sin_datos: false })));
   const d = await (await preguntar("avísame si baja de 70")).json<{ aviso: unknown; respuesta: string }>();
   expect(d.aviso).toBeNull();
   expect(d.respuesta).not.toContain("No encontré");
+});
+
+// ---------- La plática con Opus 5.5 y sus herramientas (19-dic-2026) ----------
+
+describe("la plática con Opus 5.5", () => {
+  const CV = { fuente: "compras", por: "subterritorio", grupos: ["ALFA"], periodos: ["202611"], vista: "total", orden: "ninguno", limite: 0 };
+  const usar = (id: string, name = "compras_ventas", input: unknown = CV) => ({ type: "tool_use" as const, id, name, input });
+  const final = (o: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    content: [{ type: "text" as const, text: JSON.stringify({ respuesta: "Listo.", tablas: [], fuentes: [], entregas: [], sin_datos: false, ...o }) }],
+    stop_reason: "end_turn",
+    ...extra,
+  });
+  const conAntes = (texto: string, antes: unknown, entorno = E) =>
+    pedir("/pregunta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto, antes }) }, entorno);
+  const hoyCdmx = () => new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 10);
+
+  beforeEach(async () => {
+    const t = ["hist_hycite", "hist_mes", "hist_sub", "hist_compania", "hist_dist", "hist_budget", "pregunta_uso"];
+    await env.DB.batch(t.map((x) => env.DB.prepare(`DELETE FROM ${x}`)));
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO hist_sub (sub, red) VALUES ('ALFA','CHASEP'),('BETA','CHASEP')"),
+      env.DB.prepare("INSERT INTO hist_dist (dist, nombre, sub, compania) VALUES ('100','Ana Uno','ALFA',NULL),('200','Beto Dos','BETA',NULL)"),
+      env.DB.prepare("INSERT INTO hist_mes (mes, al, parcial) VALUES ('202611','2026-11-28',0)"),
+      env.DB.prepare("INSERT INTO hist_hycite (mes, dist, m, p, pm, pp, v, pv) VALUES ('202611','100',1100,100,1000,0,0,0),('202611','200',450,0,500,0,0,0)"),
+    ]);
+  });
+
+  it("una consulta y la respuesta final: tabla T1, cifra de la tabla y su fuente", async () => {
+    encolarClaude(
+      { content: [{ type: "thinking", thinking: "Busco compras de ALFA.", signature: "firma-1" }, usar("toolu_1")], usage: { input_tokens: 1000, output_tokens: 50 } },
+      final({ respuesta: "ALFA compró $1,200 en noviembre, contra $1,000 del año anterior.", tablas: ["T1"] }),
+    );
+    const r = await preguntar("¿Cuánto compró ALFA en noviembre?");
+    expect(r.status).toBe(200);
+    const d = await r.json<{ respuesta: string; tablas: { id: string; filas: { grupo: string; celdas: string[] }[] }[]; fuentes: { titulo: string; ruta: string | null }[]; sin_datos: boolean }>();
+    expect(d.tablas.map((t) => t.id)).toEqual(["T1"]);
+    expect(d.tablas[0].filas[0].grupo).toBe("ALFA");
+    expect(d.tablas[0].filas[0].celdas[0]).toBe("$1,200");
+    expect(d.respuesta).toContain("$1,200");
+    expect(d.fuentes).toEqual([{ titulo: "Portal Hycite · compras · corte 2026-11-28", ruta: "#/reporte/chasep_interno" }]);
+    expect(d).not.toHaveProperty("comparativo");
+  });
+
+  it("la segunda vuelta trae la respuesta de Claude tal cual (con su pensamiento) y el tool_result con la tabla", async () => {
+    const primera = [
+      { type: "thinking" as const, thinking: "Busco compras de ALFA.", signature: "firma-1" },
+      { type: "text" as const, text: "Consulto." },
+      usar("toolu_1"),
+    ];
+    encolarClaude({ content: primera }, final({ respuesta: "ALFA compró $1,200.", tablas: ["T1"] }));
+    expect((await preguntar("¿Cuánto compró ALFA?")).status).toBe(200);
+    const [p1, p2] = peticionesClaude() as { messages: { role: string; content: any }[] }[];
+    expect(p1.messages).toHaveLength(1);
+    expect(p2.messages).toHaveLength(3);
+    expect(p2.messages[0]).toEqual(p1.messages[0]);
+    expect(p2.messages[1]).toEqual({ role: "assistant", content: primera });
+    expect(p2.messages[2].role).toBe("user");
+    expect(p2.messages[2].content).toEqual([expect.objectContaining({ type: "tool_result", tool_use_id: "toolu_1" })]);
+    expect(p2.messages[2].content[0].content).toContain("T1 · Compras Hycite por subterritorio");
+    expect(p2.messages[2].content[0].content).toContain("$1,200");
+  });
+
+  it("pide Opus 5.5 con effort medium, fallbacks, herramientas estrictas, sin tool_choice ni thinking, y caché en el system", async () => {
+    encolarClaude(final({ respuesta: "Hola." }));
+    expect((await preguntar("Hola, ¿qué puedes hacer?")).status).toBe(200);
+    const p = peticionesClaude()[0] as any;
+    expect(p.model).toBe("claude-opus-5-5");
+    expect(p.stream).toBe(true);
+    expect(p.output_config.effort).toBe("medium");
+    expect(p.output_config.format.type).toBe("json_schema");
+    expect(p.fallbacks).toBe("default");
+    expect(p.tools.map((t: { name: string }) => t.name)).toEqual(["compras_ventas", "budget", "hycite_mexico", "icebreakers", "radiografia", "financiamiento", "oficina"]);
+    expect(p.tools.every((t: { strict: boolean }) => t.strict === true)).toBe(true);
+    expect(p).not.toHaveProperty("tool_choice");
+    expect(p).not.toHaveProperty("thinking");
+    expect(Array.isArray(p.system)).toBe(true);
+    expect(p.system.at(-1).cache_control).toEqual({ type: "ephemeral" });
+    expect(p.system.slice(0, -1).some((b: any) => b.cache_control)).toBe(false);
+    expect(p.system.at(-1).text).toContain("HISTÓRICO");
+    expect(p.messages[0].content).not.toContain("HISTÓRICO");
+    expect(p.messages[0].content).toContain("<datos>");
+    expect(cabecerasClaude()[0].get("anthropic-beta")).toContain("server-side-fallback-2026-07-01");
+  });
+
+  it("una cifra que no está en ninguna tabla: 502", async () => {
+    encolarClaude({ content: [usar("toolu_1")] }, final({ respuesta: "ALFA compró $7,777 en noviembre.", tablas: ["T1"] }));
+    const r = await preguntar("¿Cuánto compró ALFA?");
+    expect(r.status).toBe(502);
+    expect((await r.json<{ error: string }>()).error).toBe("No pude contestar con datos seguros. Prueba preguntarlo de otra forma.");
+  });
+
+  it("una cifra de 'antes' sí se puede repetir", async () => {
+    encolarClaude(final({ respuesta: "Como te dije, ALFA iba en $4,321." }));
+    const r = await conAntes("¿Y ALFA?", [{ pregunta: "¿Cómo va ALFA?", respuesta: "ALFA va en $4,321." }]);
+    expect(r.status).toBe(200);
+    const m = (peticionesClaude()[0] as any).messages[0].content as string;
+    expect(m).toContain("<antes>");
+    expect(m.indexOf("<antes>")).toBeLessThan(m.indexOf("<datos>"));
+    expect(m.indexOf("<datos>")).toBeLessThan(m.indexOf("<pregunta>"));
+  });
+
+  it("'antes' enorme o mal formado se recorta a 3 vueltas y a los largos máximos, sin tronar", async () => {
+    const largas = Array.from({ length: 10 }, (_, i) => ({ pregunta: `P${i} ${"p".repeat(5000)}`, respuesta: `R${i} ${"r".repeat(5000)}` }));
+    const raras = [null, 5, "hola", { pregunta: 3, respuesta: "x" }, { pregunta: "sin respuesta" }, ...largas];
+    encolarClaude(final({ respuesta: "Listo." }));
+    expect((await conAntes("¿Y en octubre?", raras)).status).toBe(200);
+    const m = (peticionesClaude()[0] as any).messages[0].content as string;
+    const antes = m.slice(m.indexOf("<antes>"), m.indexOf("</antes>"));
+    expect(antes).not.toContain("P6 ");
+    expect(antes).toContain("P7 ");
+    expect(antes).toContain("P9 ");
+    expect(antes).not.toContain("p".repeat(300));
+    expect(antes).not.toContain("r".repeat(900));
+    expect(antes.length).toBeLessThan(3 * (300 + 900 + 40) + 20);
+    for (const malo of [{ x: 1 }, "texto", 42, null]) {
+      encolarClaude(final({ respuesta: "Listo." }));
+      expect((await conAntes("¿Y en octubre?", malo)).status).toBe(200);
+    }
+  });
+
+  it("13 consultas en una vuelta: corren 12 y la 13.ª contesta que ya no hay más", async () => {
+    const pedidos = Array.from({ length: 13 }, (_, i) => usar(`toolu_${i + 1}`, "radiografia", {}));
+    encolarClaude({ content: pedidos }, final({ respuesta: "Con lo que hay." }));
+    expect((await preguntar("Dame todo")).status).toBe(200);
+    const resultados = (peticionesClaude()[1] as any).messages[2].content as { tool_use_id: string; content: string }[];
+    expect(resultados).toHaveLength(13);
+    expect(resultados.map((r) => r.tool_use_id)).toEqual(pedidos.map((p) => p.id));
+    for (const r of resultados.slice(0, 12)) expect(r.content).not.toContain("Ya no hay más consultas");
+    expect(resultados[12].content).toContain("Ya no hay más consultas: contesta con lo que tienes.");
+  });
+
+  it("la vuelta 6 pide otra consulta: 502; la anterior le avisó que era la última", async () => {
+    encolarClaude(...Array.from({ length: 6 }, (_, i) => ({ content: [usar(`toolu_${i + 1}`, "radiografia", {})] })));
+    const r = await preguntar("Dame todo");
+    expect(r.status).toBe(502);
+    expect(peticionesClaude()).toHaveLength(6);
+    const ultimo = (peticionesClaude()[5] as any).messages.at(-1).content[0].content as string;
+    expect(ultimo).toContain("última vuelta");
+    const penultimo = (peticionesClaude()[4] as any).messages.at(-1).content[0].content as string;
+    expect(penultimo).not.toContain("última vuelta");
+  });
+
+  it("tiempo: con menos de 5 s avisa que es la última vuelta; sin tiempo no llama a Claude", async () => {
+    const ctx = await armarContexto(E, Date.now());
+    encolarClaude({ content: [usar("toolu_1", "radiografia", {})] }, final({ respuesta: "Listo." }));
+    const casi = nuevaPlatica(E, Date.now() - (LIMITE_MS - 4000));
+    expect((await responder(E, "¿Qué hay?", [], ctx, casi)).respuesta).toBe("Listo.");
+    expect((peticionesClaude()[1] as any).messages.at(-1).content[0].content).toContain("última vuelta");
+    reiniciarClaudeSimulado();
+    await expect(responder(E, "¿Qué hay?", [], ctx, nuevaPlatica(E, Date.now() - LIMITE_MS))).rejects.toThrow(/tiempo/);
+    expect(peticionesClaude()).toHaveLength(0);
+  });
+
+  it("si Claude se niega: 502", async () => {
+    encolarClaude({ content: [], stop_reason: "refusal" });
+    const r = await preguntar("¿Cómo va ALFA?");
+    expect(r.status).toBe(502);
+    expect((await r.json<{ error: string }>()).error).toContain("datos seguros");
+  });
+
+  it("Anthropic se cae en la vuelta 2: 502 sin respuesta a medias; la pregunta y los tokens de la vuelta 1 cuentan", async () => {
+    encolarClaude(
+      { content: [usar("toolu_1")], usage: { input_tokens: 1000, output_tokens: 50, cache_read_input_tokens: 200, cache_creation_input_tokens: 300 } },
+      { error: 500 },
+      { error: 500 },
+    );
+    const r = await preguntar("¿Cuánto compró ALFA?");
+    expect(r.status).toBe(502);
+    const d = await r.json<Record<string, unknown>>();
+    expect(d).toEqual({ error: "Claude no contestó. Intenta en un momento." });
+    const uso = await env.DB.prepare("SELECT * FROM pregunta_uso WHERE dia = ?").bind(hoyCdmx()).first<Record<string, number>>();
+    expect(uso).toMatchObject({ preguntas: 1, entrada: 1000, salida: 50, cache_lectura: 200, cache_escritura: 300 });
+    expect(uso!.costo).toBeCloseTo((1000 * 4 + 50 * 20 + 200 * 0.2 + 300 * 5) / 1_000_000, 10);
+  });
+
+  it("tope del día: con 60 preguntas hoy, la siguiente da 429 y no llama a Claude", async () => {
+    await env.DB.prepare("INSERT INTO pregunta_uso (dia, preguntas) VALUES (?, 60)").bind(hoyCdmx()).run();
+    const r = await preguntar("¿Cómo va ALFA?");
+    expect(r.status).toBe(429);
+    expect(await r.json()).toEqual({ error: "Llegaste al tope de 60 preguntas de hoy. Mañana se reinicia." });
+    expect(peticionesClaude()).toHaveLength(0);
+  });
+
+  it("una pregunta que sale bien suma 1 y sus tokens de todas las vueltas", async () => {
+    encolarClaude({ content: [usar("toolu_1")], usage: { input_tokens: 1000, output_tokens: 50 } }, final({ respuesta: "ALFA compró $1,200.", tablas: ["T1"] }, { usage: { input_tokens: 1500, output_tokens: 70 } }));
+    expect((await preguntar("¿Cuánto compró ALFA?")).status).toBe(200);
+    const uso = await env.DB.prepare("SELECT * FROM pregunta_uso WHERE dia = ?").bind(hoyCdmx()).first<Record<string, number>>();
+    expect(uso).toMatchObject({ preguntas: 1, entrada: 2500, salida: 120 });
+  });
+
+  it("'tablas' con ids inventados o repetidos se ignoran, y nunca más de 3", async () => {
+    const otra = { ...CV, grupos: ["BETA"] };
+    encolarClaude(
+      { content: [usar("toolu_1"), usar("toolu_2", "compras_ventas", otra), usar("toolu_3", "compras_ventas", { ...CV, grupos: [] }), usar("toolu_4")] },
+      final({ respuesta: "Listo.", tablas: ["T9", "T2", "t2", "T2", "T1", "T4", "T3"] }),
+    );
+    const d = await (await preguntar("Compara todo")).json<{ tablas: { id: string }[]; fuentes: { titulo: string }[] }>();
+    expect(d.tablas.map((t) => t.id)).toEqual(["T2", "T1", "T4"]);
+    expect(d.fuentes.map((f) => f.titulo)).toEqual(["Portal Hycite · compras · corte 2026-11-28"]);
+  });
+
+  it("peor caso de D1: contexto + 12 consultas pesadas + aviso no pasan de 50; las que no caben dicen 'Sin margen'", async () => {
+    await conectar();
+    await env.DB.prepare("DELETE FROM config WHERE clave = 'pregunta_indice'").run();
+    await corteBudget("budget-D-13", hace(1));
+    await env.DB.prepare("INSERT INTO hist_budget (corte, fecha, sub, compras, meta) VALUES ('D13', '2026-12-13', 'ALFA', 64, 100)").run();
+    const pesada = { fuente: "compras", por: "distribuidor", grupos: [], periodos: ["2026", "202611"], vista: "mes_a_mes", orden: "mayor", limite: 0 };
+    const aviso = { pedido: true, clase: "regla", concepto: "budget", por: "subterritorio", equipo: "alfa", condicion: "abajo", cifra: 70, texto: "", entendido: "", razon: "" };
+    encolarClaude(
+      { content: Array.from({ length: 12 }, (_, i) => usar(`toolu_${i + 1}`, "compras_ventas", pesada)) },
+      final({ respuesta: "Te armé el aviso.", aviso }),
+    );
+    const contado = contarConsultas(env.DB);
+    const r = await preguntar("Todo por distribuidor y avísame si ALFA baja de 70", { ...E, DB: contado.db } as Cloudflare.Env);
+    expect(r.status).toBe(200);
+    expect((await r.json<{ aviso: unknown }>()).aviso).toMatchObject({ clase: "regla", equipo: "ALFA" });
+    // Medido el 19-dic-2026: 49 (sesión 2 + tope 1 + contexto y consultas hasta 44 + aviso 2 + tokens 1, como máximo 50).
+    expect(contado.n()).toBeLessThanOrEqual(50);
+    const resultados = (peticionesClaude()[1] as any).messages[2].content as { content: string }[];
+    expect(resultados.some((x) => x.content.includes("Sin margen"))).toBe(true);
+  });
 });
