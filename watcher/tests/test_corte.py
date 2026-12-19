@@ -2,10 +2,12 @@
 `correr` es un doble y las rutas apuntan a la carpeta temporal (`PruebaWatcher`)."""
 import json
 import os
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -180,3 +182,101 @@ class TestSesionDeClaude(PruebaEnvio):
         c = self.estado_claude(None, logged=False)
         self.assertIsNone(corte.revisar_sesion(self.cliente, self.estado, self.AHORA, correr=c))
         self.assertEqual(c.llamadas, [])
+
+
+class TestRespuestaDeLaTarea(PruebaWatcher):
+    """Lo que contestó la tarea se le cuenta al Worker con `avisar(codigo, detalle)`."""
+
+    def setUp(self):
+        super().setUp()
+        (self.tmp / "estado").mkdir(exist_ok=True)
+
+    def configurar(self, tarea=TAREA):
+        corte.CONFIG.write_text(json.dumps({"tarea": tarea}))
+
+    def pedir_con(self, claude):
+        if corte.binario() is None:
+            instalar_claude(corte.CARPETA_CLAUDE)
+        self.configurar()
+        avisos = []
+        with self.assertLogs("chasep", "INFO"):
+            corte.pedir(self.estado, correr=claude, en_hilo=False, avisar=lambda *a: avisos.append(a))
+        return avisos
+
+    def test_arrancada_y_ya_corre(self):
+        self.assertEqual(self.pedir_con(Claude("ARRANCADA")), [("arrancada", None)])
+        self.estado.poner_marca(corte.MARCA_PEDIDO, "")
+        self.assertEqual(self.pedir_con(Claude("YA CORRE")), [("ya_corre", None)])
+
+    def test_un_error_lleva_su_motivo(self):
+        self.assertEqual(self.pedir_con(Claude("ERROR no autorizado")), [("error", "ERROR no autorizado")])
+
+    def test_si_claude_no_contesta_es_error(self):
+        def lento(*a, **k):
+            raise subprocess.TimeoutExpired("claude", 240)
+        self.assertEqual(self.pedir_con(lento), [("error", "Claude no contestó en 240 s")])
+
+    def test_una_falla_al_contarlo_no_rompe_nada(self):
+        instalar_claude(corte.CARPETA_CLAUDE)
+        self.configurar()
+
+        def truena(*a):
+            raise RuntimeError("x")
+        with self.assertLogs("chasep", "INFO") as r:
+            self.assertEqual(corte.pedir(self.estado, correr=Claude(), en_hilo=False, avisar=truena), "pedido")
+        self.assertTrue(any("no pude anotar la respuesta" in x for x in r.output))
+
+
+class TestOrdenContada(PruebaEnvio):
+    """Lo que la Mac hizo con una orden con corte llega al Worker, primero lo inmediato y luego lo de la tarea."""
+
+    PEDIDO = "2026-12-19T16:30:00.000Z"
+
+    def resultados(self):
+        return [p.json() for p in self.srv.de("POST") if p.ruta == "/ingest/portal/resultado"]
+
+    def test_portal_al_frente_y_corte_arrancado(self):
+        def pedir(estado, avisar):
+            avisar("arrancada")  # como si la tarea contestara en seguida
+            return "pedido"
+        self.srv.orden_portal = {"pedido": self.PEDIDO, "hace_s": 2, "corte": True}
+        with mock.patch.object(corte, "pedir", side_effect=pedir), self.assertLogs("chasep", "INFO"):
+            self.assertTrue(portal.revisar_orden(self.cliente, self.estado))
+        [r] = self.resultados()
+        # El "pedido" que llega después no tapa lo que la tarea ya contestó.
+        self.assertEqual(r, {"pedido": self.PEDIDO, "portal": "al_frente", "portal_detalle": None,
+                             "corte": "arrancada", "corte_detalle": None})
+
+    def test_lo_de_la_tarea_llega_en_la_siguiente_vuelta(self):
+        avisos = []
+
+        def pedir(estado, avisar):
+            avisos.append(avisar)
+            return "pedido"
+        self.srv.orden_portal = {"pedido": self.PEDIDO, "hace_s": 2, "corte": True}
+        with mock.patch.object(corte, "pedir", side_effect=pedir), self.assertLogs("chasep", "INFO"):
+            portal.revisar_orden(self.cliente, self.estado)
+        self.assertEqual(self.resultados()[0]["corte"], "pedido")
+        avisos[0]("error", "ERROR no autorizado")  # desde el hilo de Claude
+        portal.revisar_orden(self.cliente, self.estado)
+        self.assertEqual(self.resultados()[1], {"pedido": self.PEDIDO, "corte": "error", "corte_detalle": "ERROR no autorizado"})
+        portal.revisar_orden(self.cliente, self.estado)
+        self.assertEqual(len(self.resultados()), 2)
+
+    def test_sin_config_o_sin_claude_es_error_con_motivo(self):
+        for hecho, motivo in (("sin-config", "falta estado/portal-corte.json en la Mac mini"),
+                              ("sin-claude", "no encontré Claude Code en la Mac mini")):
+            self.srv.orden_portal = {"pedido": hecho, "hace_s": 1, "corte": True}
+            with self.assertLogs("chasep", "INFO"):
+                portal.revisar_orden(self.cliente, self.estado, pedir_corte=lambda _e, h=hecho: h)
+            r = self.resultados()[-1]
+            self.assertEqual((r["corte"], r["corte_detalle"]), ("error", motivo))
+
+    def test_si_truena_el_pedido_se_cuenta_como_error(self):
+        def falla(_):
+            raise RuntimeError("sin red")
+        self.srv.orden_portal = {"pedido": self.PEDIDO, "hace_s": 2, "corte": True}
+        with self.assertLogs("chasep", "INFO"):
+            portal.revisar_orden(self.cliente, self.estado, pedir_corte=falla)
+        r = self.resultados()[0]
+        self.assertEqual((r["portal"], r["corte"], r["corte_detalle"]), ("al_frente", "error", "RuntimeError: sin red"))

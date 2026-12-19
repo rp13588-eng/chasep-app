@@ -70,6 +70,7 @@ const ARCHIVOS_SHELL = [
   "js/oficina.js",
   "js/oficina-logica.js",
   "js/plaud.js", "js/plaud-logica.js",
+  "js/portal-estado.js", "js/portal-logica.js",
   "vendor/simplewebauthn-browser/helpers/base64URLStringToBuffer.js",
   "vendor/simplewebauthn-browser/helpers/browserSupportsPasskeys.js",
   "vendor/simplewebauthn-browser/helpers/browserSupportsWebAuthn.js",
@@ -254,6 +255,7 @@ function guardarApi(e, k, r, n) {
  * api-v1 crecería sin tope.
  */
 function seGuarda(url) {
+  if (url.pathname === "/portal/estado") return false; // lo que contestó la Mac: una copia vieja diría algo falso
   if (url.pathname !== "/cards") return true;
   const p = url.searchParams;
   return p.get("vista") !== "historial" && !p.has("q") && !p.has("cursor");

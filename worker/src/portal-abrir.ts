@@ -8,6 +8,9 @@ import { Hono } from "hono";
 import { exigirSesion } from "./auth";
 import { exigirIngest } from "./ingest";
 import { ahoraISO } from "./util";
+import {
+  aplicarRespuesta, avisarFallas, cargarResultado, esperaCorte, guardarResultado, lineas, llegoCorte, resultadoNuevo,
+} from "./portal-vigia";
 
 type Ambiente = { Bindings: Cloudflare.Env; Variables: { sesionHash: string } };
 
@@ -23,8 +26,45 @@ portalAbrir.post("/portal/abrir", exigirSesion, async (c) => {
   const guardar = c.env.DB.prepare(
     "INSERT INTO config (clave, valor, actualizado) VALUES (?1, ?2, ?2) ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado",
   );
-  await c.env.DB.batch([guardar.bind(CLAVE, pedido), ...(corte ? [guardar.bind(CLAVE_CORTE, pedido)] : [])]);
+  await c.env.DB.batch([
+    guardar.bind(CLAVE, pedido),
+    ...(corte ? [guardar.bind(CLAVE_CORTE, pedido)] : []),
+    guardarResultado(c.env.DB, resultadoNuevo(pedido, corte), pedido),
+  ]);
   return c.json({ ok: true, pedido, corte });
+});
+
+// Lo que la Mac hizo con la última orden (19-dic-2026; `portal-vigia.ts`). `lineas` ya viene en palabras.
+portalAbrir.get("/portal/estado", exigirSesion, async (c) => {
+  const r = await cargarResultado(c.env.DB);
+  if (!r) return c.json({ pedido: null, corte_pedido: false, lineas: [], pendiente: false });
+  const ahora = Date.now();
+  const llego = esperaCorte(r) ? await llegoCorte(c.env.DB, r) : null;
+  const ls = lineas(r, ahora, llego);
+  return c.json({
+    pedido: r.pedido, corte_pedido: r.corte_pedido, lineas: ls,
+    pendiente: ls.some((l) => l.nivel === "espera"),
+  });
+});
+
+// La Mac contesta qué hizo con una orden: `{ pedido, portal?, portal_detalle?, corte?, corte_detalle? }`. Una
+// respuesta de otra orden (ya hay una más nueva) se ignora. Si lo que contestó es una falla, avisa en seguida.
+portalAbrir.post("/ingest/portal/resultado", exigirIngest, async (c) => {
+  const cuerpo = await c.req.json().catch(() => null);
+  const r = await cargarResultado(c.env.DB);
+  const pedido = (cuerpo as { pedido?: unknown } | null)?.pedido;
+  if (!r || pedido !== r.pedido) return c.json({ ok: true, guardado: false });
+  const ahora = ahoraISO();
+  const nuevo = aplicarRespuesta(r, cuerpo, ahora);
+  if (typeof nuevo === "string") return c.json({ error: nuevo }, 400);
+  await guardarResultado(c.env.DB, nuevo, ahora).run();
+  const aviso = avisarFallas(c.env, nuevo, Date.now(), null).catch((e) => console.error("portal vigía", e));
+  try {
+    c.executionCtx.waitUntil(aviso);
+  } catch {
+    // Sin contexto de ejecución (pruebas): la promesa sigue sola.
+  }
+  return c.json({ ok: true, guardado: true });
 });
 
 // La edad la calcula el Worker: el reloj de la Mac no cuenta. El watcher solo corre una orden reciente.

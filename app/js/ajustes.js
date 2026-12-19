@@ -16,6 +16,7 @@ import { panelDispositivos } from "./dispositivos.js";
 import { panelCorreo } from "./correo.js";
 import { panelOrganigrama } from "./organigrama.js";
 import { panelOficina } from "./oficina.js";
+import { panelEstadoPortal } from "./portal-estado.js";
 import { imagenesJpeg, ponerImagenesJpeg } from "./reenviar.js";
 import { leerTema, guardarTema, aplicarTema, OPCIONES_TEMA } from "./tema.js";
 
@@ -553,7 +554,8 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       h("p", { class: "ayuda-pie" }, soloLectura
         ? "Sin conexión: el atajo sí abre, pero la Mac mini no recibe el aviso de poner Chrome al frente ni de sacar el corte."
         : "Abre la Mac mini con Chrome al frente en el portal y pide el corte: en cuanto inicies sesión, la tarea CHASEP interno lo saca (si ya está corriendo, no arranca otra)."),
-      h("a", { class: "enlace-aparte enlace-app", href: ATAJO_PORTAL, onclick: () => pedirPortal({ corte: false }) }, "Solo abrir el portal, sin pedir el corte"));
+      h("a", { class: "enlace-aparte enlace-app", href: ATAJO_PORTAL, onclick: () => pedirPortal({ corte: false }) }, "Solo abrir el portal, sin pedir el corte"),
+      soloLectura ? null : panelEstadoPortal());
   }
 
   /** Se guarda en este equipo y al instante (no pasa por "Guardar"): por eso también vale sin conexión. */

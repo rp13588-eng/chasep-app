@@ -1284,3 +1284,32 @@ a.pendiente-textos b { color: var(--navy); }
 .mis-avisos-form select, .mis-avisos-form input { width: 100%; }
 .pregunta-aviso { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--plata-claro); border-radius: 12px; }
 .pregunta-aviso p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* "Entrar al portal": lo que contestó la Mac mini (portal-estado.js). Mismo lugar y fondo que .aviso. */
+.aviso-portal {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--alto-barra) + env(safe-area-inset-bottom) + 20px);
+  transform: translateX(-50%);
+  width: min(420px, calc(100vw - 32px));
+  padding: 10px 12px 12px 16px;
+  border-radius: 14px;
+  background: var(--superficie-navy);
+  color: #FFFFFF;
+  font-size: 13px;
+  z-index: 30;
+}
+.aviso-portal-falla { box-shadow: inset 4px 0 0 var(--rojo); }
+.aviso-portal-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.aviso-portal-cabeza b { font-size: 14px; }
+.aviso-portal-cerrar {
+  width: 36px; height: 36px; border: 0; border-radius: 18px; background: transparent; color: #FFFFFF; font-size: 15px;
+}
+.portal-lineas { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.portal-linea { display: flex; gap: 8px; line-height: 1.35; overflow-wrap: anywhere; }
+.portal-marca { flex-shrink: 0; width: 18px; text-align: center; font-weight: 700; }
+.aviso-portal .portal-ok .portal-marca { color: var(--sobre-navy-acento); }
+.aviso-portal .portal-espera { opacity: 0.85; }
+.portal-ultima { margin-top: 10px; font-size: 13px; color: var(--texto); }
+.portal-ultima-hora { margin: 0 0 4px; font-size: 12px; color: var(--plata); }
+.portal-ultima .portal-falla { color: var(--rojo-tabla); }

@@ -56,6 +56,7 @@ class PruebaWatcher(unittest.TestCase):
         falso.start()
         self.addCleanup(falso.stop)
         portal._falla_orden = None
+        portal._por_contar.clear()
         # El histórico nunca lee las carpetas reales de ~/Claude ni el estado real: todo en la carpeta temporal.
         # El pedido del corte nunca corre Claude de verdad ni lee la config real: todo en la carpeta temporal.
         for nombre, valor in (("CONFIG", self.tmp / "estado/portal-corte.json"), ("PEDIDO", self.tmp / "estado/corte-pedido.json"),

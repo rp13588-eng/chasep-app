@@ -105,6 +105,14 @@ class ClienteAPI:
             self._fallar(estado, cuerpo)
         return self._json(cuerpo)
 
+    def resultado_portal(self, datos: dict) -> None:
+        """Le cuenta al Worker qué hizo la Mac con una orden del portal (`POST /ingest/portal/resultado`). Un Worker
+        que aún no tiene la ruta (404) no es un error: no se le cuenta nada."""
+        crudo = json.dumps(datos, ensure_ascii=False).encode("utf-8")
+        estado, cuerpo = self._pedir("POST", "/ingest/portal/resultado", crudo, "application/json", timeout=10)
+        if estado not in (200, 404):
+            self._fallar(estado, cuerpo)
+
     def recordatorios(self) -> list:
         """Las órdenes de recordatorio pendientes (`GET /ingest/recordatorios`). Un Worker sin la ruta (404): ninguna."""
         estado, cuerpo = self._pedir("GET", "/ingest/recordatorios", timeout=10)

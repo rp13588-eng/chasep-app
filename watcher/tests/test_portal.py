@@ -221,3 +221,66 @@ class TestEsperar(PruebaWatcher):
         import inspect
         self.assertIn("_ordenes(cliente, estado)", inspect.getsource(chasep_watcher.main))
         self.assertIn("portal.revisar_orden(cliente, estado)", inspect.getsource(chasep_watcher._ordenes))
+
+
+class TestOrdenContadaAlWorker(PruebaEnvio):
+    """Cada orden se le cuenta al Worker: qué se hizo con Chrome. Sin red, se cuenta en la siguiente vuelta."""
+
+    PEDIDO = "2026-12-19T16:30:00.000Z"
+
+    def resultados(self):
+        return [p.json() for p in self.srv.de("POST") if p.ruta == "/ingest/portal/resultado"]
+
+    def test_al_frente_sin_corte(self):
+        self.srv.orden_portal = {"pedido": self.PEDIDO, "hace_s": 2}
+        with self.assertLogs("chasep", "INFO"):
+            portal.revisar_orden(self.cliente, self.estado)
+        self.assertEqual(self.resultados(), [{"pedido": self.PEDIDO, "portal": "al_frente", "portal_detalle": None}])
+        [p] = [p for p in self.srv.de("POST") if p.ruta == "/ingest/portal/resultado"]
+        self.assertEqual(p.headers["Authorization"], "Bearer " + TOKEN_DE_PRUEBA)
+
+    def test_pestana_nueva_lleva_su_motivo_y_un_error_tambien(self):
+        self.srv.orden_portal = {"pedido": self.PEDIDO, "hace_s": 2}
+        with self.assertLogs("chasep", "INFO"):
+            portal.revisar_orden(self.cliente, self.estado, abrir=lambda: "pestaña nueva (sin permiso para controlar Chrome)")
+        self.assertEqual(self.resultados()[-1]["portal_detalle"], "sin permiso para controlar Chrome")
+        self.assertEqual(self.resultados()[-1]["portal"], "nueva")
+
+        def truena():
+            raise OSError("no hay Chrome")
+        self.srv.orden_portal = {"pedido": "2026-12-19T16:31:00.000Z", "hace_s": 2}
+        with self.assertLogs("chasep", "INFO"):
+            portal.revisar_orden(self.cliente, self.estado, abrir=truena)
+        self.assertEqual((self.resultados()[-1]["portal"], self.resultados()[-1]["portal_detalle"]), ("error", "OSError: no hay Chrome"))
+
+    def test_una_orden_vencida_se_cuenta_como_vencida(self):
+        self.srv.orden_portal = {"pedido": self.PEDIDO, "hace_s": 600, "corte": True}
+        with self.assertLogs("chasep", "INFO"):
+            portal.revisar_orden(self.cliente, self.estado)
+        self.assertEqual(self.resultados(), [{"pedido": self.PEDIDO, "portal": "vencida"}])
+
+    def test_sin_red_al_contarlo_se_cuenta_en_la_siguiente_vuelta(self):
+        self.srv.guion_resultado = [(503, {"error": "ocupado"})]
+        self.srv.orden_portal = {"pedido": self.PEDIDO, "hace_s": 2}
+        with self.assertLogs("chasep", "INFO"):
+            portal.revisar_orden(self.cliente, self.estado)
+        self.assertEqual(len(self.resultados()), 1)  # el intento que recibió 503
+        portal.revisar_orden(self.cliente, self.estado)
+        self.assertEqual(len(self.resultados()), 2)
+        self.assertEqual(self.resultados()[1]["portal"], "al_frente")
+        portal.revisar_orden(self.cliente, self.estado)
+        self.assertEqual(len(self.resultados()), 2)
+
+    def test_un_rechazo_se_registra_y_se_olvida_y_un_worker_sin_la_ruta_no_es_error(self):
+        self.srv.guion_resultado = [(400, {"error": "portal desconocido"})]
+        self.srv.orden_portal = {"pedido": self.PEDIDO, "hace_s": 2}
+        with self.assertLogs("chasep", "INFO") as r:
+            portal.revisar_orden(self.cliente, self.estado)
+        self.assertTrue(any("no pude contarle al Worker" in x and "portal desconocido" in x for x in r.output))
+        portal.revisar_orden(self.cliente, self.estado)
+        self.assertEqual(len(self.resultados()), 1)
+        self.srv.guion_resultado = [(404, {"error": "no existe"})]
+        self.srv.orden_portal = {"pedido": "2026-12-19T16:31:00.000Z", "hace_s": 2}
+        with self.assertLogs("chasep", "INFO") as r:
+            portal.revisar_orden(self.cliente, self.estado)
+        self.assertFalse(any("no pude contarle" in x for x in r.output))

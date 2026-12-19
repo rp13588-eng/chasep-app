@@ -25,6 +25,7 @@ import { vistaOficina } from "./oficina.js";
 import { vistaMisAvisos } from "./mis-avisos.js";
 import { pestanaDeRuta } from "./inicio-logica.js";
 import { reintentarMarcas, vigilarMarcasPendientes } from "./reenviar.js";
+import { vigilarPortal } from "./portal-estado.js";
 
 // Lo primero: el tema (claro, oscuro o el del sistema) antes de pintar cualquier vista. Ver tema.js.
 aplicarTema();
@@ -225,6 +226,9 @@ if (!enLocal) {
 }
 
 iniciar(mostrar);
+
+// "Entrar al portal": al volver a la app, qué hizo la Mac mini con la orden.
+if (obtener()) vigilarPortal();
 
 // Marcas ✓ que no se guardaron al compartir: se reintentan al volver la red, al volver a la app y ahora.
 vigilarMarcasPendientes();

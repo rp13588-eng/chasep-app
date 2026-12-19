@@ -21,6 +21,7 @@ import { pendientes } from "./pendientes";
 import { pregunta } from "./pregunta";
 import { resumen, resumenDeLas6 } from "./resumen";
 import { recordarPortal } from "./portal";
+import { vigilarPortal } from "./portal-vigia";
 import { revisarImportantes, revisarImportantesIcloud } from "./importantes";
 import { revisarExplicaciones } from "./explicacion";
 import { tarjetas } from "./tarjetas";
@@ -81,17 +82,24 @@ export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise
   if (new Date(programadoMs).getUTCMinutes() === 0) await resumenDeLas6(env, programadoMs);
 }
 
+/** El segundo cron: la orden del portal y los avisos libres. Una falla en uno no detiene al otro. */
+export async function alCronAvisos(env: Cloudflare.Env, programadoMs: number): Promise<void> {
+  await vigilarPortal(env, programadoMs).catch((e) => console.error("portal vigía", e));
+  await revisarAvisosLibres(env, programadoMs).catch((e) => console.error("avisos libres", e));
+}
+
 export default {
   fetch: app.fetch,
   // Dos crons, cada uno cada 10 min:
-  // - CRON_AVISOS, 5 min después del principal: solo revisa los avisos libres (mis-avisos-libres.ts).
+  // - CRON_AVISOS, 5 min después del principal: revisa la última orden de "Entrar al portal" (portal-vigia.ts; casi
+  //   siempre una consulta) y luego los avisos libres (mis-avisos-libres.ts).
   // - El principal (alCron): revisa los reportes que no llegaron, recuerda el portal pendiente y clasifica el correo
   //   nuevo (Importantes), entre otras cosas. En el minuto 0 de cada hora corre además el resumen de la mañana
   //   (resumen.ts), que solo sale en la primera hora después del silencio (6:00 CDMX).
   scheduled(evento, env, ctx) {
     ctx.waitUntil(
       evento.cron === CRON_AVISOS
-        ? revisarAvisosLibres(env, evento.scheduledTime).then(() => {}, (e) => console.error("avisos libres", e))
+        ? alCronAvisos(env, evento.scheduledTime)
         : alCron(env, evento.scheduledTime),
     );
   },

@@ -1,5 +1,6 @@
 import { API } from "./config.js";
 import { obtener, cerrar } from "./sesion.js";
+import { anotarToquePortal } from "./portal-logica.js";
 
 export class SinConexion extends Error {
   constructor() { super("Sin conexión"); this.name = "SinConexion"; }
@@ -57,11 +58,12 @@ export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false, 
  * en segundos) y, con `corte` (lo normal), arrancar además la tarea CHASEP interno si no está corriendo, para que
  * el corte salga en cuanto Alejandro inicie sesión. No se espera ni se avisa si falla: el botón abre Jump Desktop
  * de todos modos, y `keepalive` deja salir la petición aunque la app se vaya al fondo en ese instante. La orden
- * lleva solo ese sí o no.
+ * lleva solo ese sí o no. Al volver a la app, `portal-estado.js` dice qué contestó la Mac (19-dic-2026).
  */
 export function pedirPortal({ corte = true } = {}) {
   const s = obtener();
   if (!s) return;
+  anotarToquePortal();
   try {
     fetch(`${API}/portal/abrir`, {
       method: "POST", keepalive: true,

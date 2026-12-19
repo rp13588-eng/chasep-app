@@ -93,20 +93,32 @@ def _resultado(salida: str) -> str:
     return m.group(0)[:200] if m else "respuesta rara: %s" % salida.strip()[-200:]
 
 
-def _llamar(cmd: List[str], correr: Callable) -> None:
+def _llamar(cmd: List[str], correr: Callable, avisar: Optional[Callable[..., None]] = None) -> None:
+    """Corre Claude y anota qué contestó la tarea. `avisar(codigo, detalle)` se lo cuenta al Worker (`portal.py`):
+    `arrancada`, `ya_corre` o `error` con el motivo."""
     try:
         r = correr(cmd, capture_output=True, text=True, timeout=TIEMPO_CLAUDE_S, env=_ambiente(), cwd=str(RAIZ))
         res = _resultado((r.stdout or "") + "\n" + (r.stderr or ""))
         (log.error if res.startswith(("ERROR", "respuesta rara")) else log.info)("CORTE pedido a la tarea: %s", res)
+        codigo = {"ARRANCADA": ("arrancada", None), "YA CORRE": ("ya_corre", None)}.get(res, ("error", res))
     except subprocess.TimeoutExpired:
         log.error("CORTE pedido a la tarea: Claude no contestó en %d s", TIEMPO_CLAUDE_S)
+        codigo = ("error", "Claude no contestó en %d s" % TIEMPO_CLAUDE_S)
     except OSError as error:
         log.error("CORTE pedido a la tarea: no pude correr Claude (%s)", error)
+        codigo = ("error", "no pude correr Claude (%s)" % error)
+    if avisar is not None:
+        try:
+            avisar(*codigo)
+        except Exception as error:  # contarlo es extra: el corte ya se pidió
+            log.error("CORTE no pude anotar la respuesta de la tarea: %s", error)
 
 
 def pedir(estado, ahora: Optional[float] = None, correr: Callable = subprocess.run, en_hilo: bool = True,
-          config: Optional[Path] = None, pedido: Optional[Path] = None, carpeta: Optional[Path] = None) -> str:
-    """Pide el corte. Devuelve qué hizo (para el log y las pruebas). No bloquea: Claude corre en otro hilo."""
+          config: Optional[Path] = None, pedido: Optional[Path] = None, carpeta: Optional[Path] = None,
+          avisar: Optional[Callable[..., None]] = None) -> str:
+    """Pide el corte. Devuelve qué hizo (para el log y las pruebas): `pedido`, `reciente`, `sin-config` o
+    `sin-claude`. No bloquea: Claude corre en otro hilo y, al terminar, llama `avisar(codigo, detalle)`."""
     ahora = time.time() if ahora is None else ahora
     config, pedido = config or CONFIG, pedido or PEDIDO
     t = tarea(config)
@@ -129,9 +141,9 @@ def pedir(estado, ahora: Optional[float] = None, correr: Callable = subprocess.r
                       encoding="utf-8")
     cmd = [str(c), "-p", PROMPT.format(t=t), "--allowedTools", "RemoteTrigger", "--model", "haiku", "--max-turns", "4"]
     if en_hilo:
-        threading.Thread(target=_llamar, args=(cmd, correr), daemon=True, name="corte").start()
+        threading.Thread(target=_llamar, args=(cmd, correr, avisar), daemon=True, name="corte").start()
     else:
-        _llamar(cmd, correr)
+        _llamar(cmd, correr, avisar)
     return "pedido"
 
 

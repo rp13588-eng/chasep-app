@@ -10,6 +10,12 @@ enfrente, el watcher pone Chrome al frente en el portal en dos momentos:
 La orden es solo una hora. La dirección y el perfil de Chrome van fijos aquí: desde fuera no se le puede pedir
 a la Mac que abra otra cosa. Nada de esto escribe contraseñas ni toca la sesión: solo trae la pestaña al frente.
 
+Cada orden de la app se contesta al Worker (19-dic-2026; `POST /ingest/portal/resultado`): qué se hizo con
+Chrome (`al_frente`, `nueva`, `error` o `vencida`) y, si la orden pedía el corte, qué pasó con él (`pedido`,
+`reciente`, `arrancada`, `ya_corre` o `error`, con su motivo). Lo de Claude llega después, desde su hilo. Lo que no
+se pudo contar por falta de red se reintenta en la siguiente vuelta. Así la app dice al momento si salió bien y el
+Worker avisa si algo falló.
+
 Si ya hay una pestaña del portal (o de su página de inicio de sesión) solo se trae al frente, sin recargarla,
 para no estorbarle a una tarea que la esté usando. Eso pide a macOS el permiso de "controlar Google Chrome"
 (una vez). Sin ese permiso, o si no hay pestaña, se abre una nueva con el mismo comando que usa la tarea
@@ -18,8 +24,10 @@ para no estorbarle a una tarea que la esté usando. Eso pide a macOS el permiso 
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
-from typing import Callable, Optional
+import threading
+from typing import Callable, Dict, Optional, Tuple
 
 import corte
 from cliente import ClienteAPI, ErrorPermanente, ErrorRed
@@ -77,12 +85,64 @@ def abrir_portal(correr: Callable = subprocess.run) -> str:
     return "pestaña nueva (%s)" % motivo
 
 
-def _abrir(motivo: str, abrir: Callable[[], str]) -> None:
-    """Abre y lo anota. Una falla se registra y no detiene nada: mandar la tarjeta importa más."""
+def _abrir(motivo: str, abrir: Callable[[], str]) -> Tuple[str, Optional[str]]:
+    """Abre y lo anota. Una falla se registra y no detiene nada: mandar la tarjeta importa más. Devuelve el código
+    para el Worker (`al_frente`, `nueva` o `error`) y su motivo."""
     try:
-        log.info("PORTAL %s: %s", motivo, abrir())
+        hecho = abrir()
     except Exception as error:
         log.error("PORTAL %s: no se pudo abrir Chrome (%s: %s)", motivo, type(error).__name__, error)
+        return "error", "%s: %s" % (type(error).__name__, error)
+    log.info("PORTAL %s: %s", motivo, hecho)
+    if hecho.startswith("pestaña nueva"):
+        m = re.search(r"\((.*)\)$", hecho)
+        return "nueva", m.group(1) if m else None
+    return "al_frente", None
+
+
+# Lo que falta contarle al Worker, por orden: {pedido: {campo: valor}}. El hilo de Claude también escribe aquí.
+_por_contar: Dict[str, dict] = {}
+_cerrojo = threading.Lock()
+MAX_ORDENES_POR_CONTAR = 3
+# Lo inmediato de `corte.pedir`: lo que la tarea conteste llega después, desde su hilo.
+CORTE_INMEDIATO = {
+    "pedido": ("pedido", None),
+    "reciente": ("reciente", None),
+    "sin-config": ("error", "falta estado/portal-corte.json en la Mac mini"),
+    "sin-claude": ("error", "no encontré Claude Code en la Mac mini"),
+}
+
+
+def anotar(pedido: str, **campos) -> None:
+    """Deja algo por contarle al Worker de una orden. Un `corte: pedido` no tapa lo que la tarea ya contestó."""
+    with _cerrojo:
+        actual = _por_contar.setdefault(pedido, {})
+        if campos.get("corte") == "pedido" and actual.get("corte") not in (None, "pedido"):
+            campos = {k: v for k, v in campos.items() if not k.startswith("corte")}
+        actual.update(campos)
+        while len(_por_contar) > MAX_ORDENES_POR_CONTAR:
+            del _por_contar[next(iter(_por_contar))]
+
+
+def contar(cliente: ClienteAPI) -> None:
+    """Le cuenta al Worker lo pendiente. Sin red se queda para la siguiente vuelta; un rechazo se registra y se
+    olvida (no se arregla repitiéndolo)."""
+    with _cerrojo:
+        pendientes = [(p, dict(c)) for p, c in _por_contar.items() if c]
+    for pedido, campos in pendientes:
+        try:
+            cliente.resultado_portal(dict(campos, pedido=pedido))
+        except ErrorRed:
+            return
+        except ErrorPermanente as error:
+            log.error("PORTAL no pude contarle al Worker qué pasó con la orden: %s", error)
+        with _cerrojo:
+            actual = _por_contar.get(pedido, {})
+            for k, v in campos.items():
+                if actual.get(k) == v:
+                    del actual[k]
+            if not actual:
+                _por_contar.pop(pedido, None)
 
 
 def al_ver_tarjeta(estado: Estado, card_id: str, abrir: Optional[Callable[[], str]] = None) -> bool:
@@ -112,17 +172,28 @@ def revisar_orden(cliente: ClienteAPI, estado: Estado, abrir: Optional[Callable[
             log.info("PORTAL no pude leer la orden de la app: %s", error)
         return False
     _falla_orden = None
+    contar(cliente)  # lo que quedó sin contar en una vuelta sin red
     pedido, hace = orden.get("pedido"), orden.get("hace_s")
     if not isinstance(pedido, str) or not pedido or pedido == estado.marca(MARCA_ORDEN):
         return False
     estado.poner_marca(MARCA_ORDEN, pedido)
     if isinstance(hace, bool) or not isinstance(hace, (int, float)) or hace > ORDEN_VIGENTE_S:
         log.info("PORTAL orden de la app vencida (%s): no se abre", pedido)
+        anotar(pedido, portal="vencida")
+        contar(cliente)
         return False
-    _abrir("orden de la app", abrir or abrir_portal)
+    codigo, detalle = _abrir("orden de la app", abrir or abrir_portal)
+    anotar(pedido, portal=codigo, portal_detalle=detalle)
     if orden.get("corte") is True:
         try:
-            (pedir_corte or corte.pedir)(estado)
+            if pedir_corte is not None:
+                hecho = pedir_corte(estado)
+            else:
+                hecho = corte.pedir(estado, avisar=lambda c, d=None: anotar(pedido, corte=c, corte_detalle=d))
+            c, d = CORTE_INMEDIATO.get(hecho or "pedido", ("pedido", None))
         except Exception as error:  # el portal ya quedó al frente: una falla aquí no lo deshace
             log.error("CORTE no se pudo pedir: %s: %s", type(error).__name__, error)
+            c, d = "error", "%s: %s" % (type(error).__name__, error)
+        anotar(pedido, corte=c, corte_detalle=d)
+    contar(cliente)
     return True
