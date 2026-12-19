@@ -48,11 +48,12 @@ describe("indiceGuardado", () => {
       env.DB.prepare("DELETE FROM config WHERE clave = 'pregunta_indice'"),
       env.DB.prepare("DELETE FROM hist_carga"),
       env.DB.prepare("DELETE FROM oficina_quincenas"),
+      env.DB.prepare("DELETE FROM fin_territorio"),
       env.DB.prepare("DELETE FROM oficina_ajustes"),
       env.DB.prepare("INSERT INTO oficina_ajustes (id, nombre, ensayo) VALUES (1, 'Sucursal ALFA', 0), (2, 'Sucursal BETA', 1)"),
     ]);
     await env.ARCHIVOS.put("historico/crecimiento.json", JSON.stringify({ current: 2026, years: { "2025": {}, "2026": {} } }));
-    await env.ARCHIVOS.put("historico/icebreakers.json", JSON.stringify({ meses: ["2026-10", "2026-11"] }));
+    await env.ARCHIVOS.put("historico/icebreakers.json", JSON.stringify({ cum: { "2026": { "9": {}, "10": {}, "11": {} } } }));
   });
 
   it("lo arma la primera vez, lo guarda, lo lee en 2 consultas y lo rehace si cambia hist_carga", async () => {
@@ -60,7 +61,7 @@ describe("indiceGuardado", () => {
     const texto = await indiceGuardado(env);
     expect(texto).toContain("HYCITE MÉXICO");
     expect(texto).toContain("2025, 2026");
-    expect(texto).toContain("2026-10, 2026-11");
+    expect(texto).toContain("2026-09, 2026-10, 2026-11");
     const guardado = await env.DB.prepare("SELECT valor FROM config WHERE clave = 'pregunta_indice'").first<{ valor: string }>();
     expect(JSON.parse(guardado!.valor).texto).toBe(texto);
 
@@ -69,8 +70,18 @@ describe("indiceGuardado", () => {
     expect(c.n()).toBeLessThanOrEqual(2);
 
     await env.DB.prepare("UPDATE hist_carga SET actualizado = '2026-12-02T00:00:00Z'").run();
-    await env.ARCHIVOS.put("historico/icebreakers.json", JSON.stringify({ meses: ["2026-10", "2026-11", "2026-12"] }));
-    expect(await indiceGuardado(env)).toContain("2026-12");
+    await env.ARCHIVOS.put("historico/icebreakers.json", JSON.stringify({ cum: { "2026": { "9": {}, "10": {}, "11": {}, "12": {} } } }));
+    expect(await indiceGuardado(env)).toContain("2026-09, 2026-10, 2026-11, 2026-12");
+  });
+
+  it("rehace el índice cuando entra un periodo nuevo en fin_territorio", async () => {
+    await env.DB.prepare("INSERT INTO hist_carga (fuente, actualizado, resumen) VALUES ('hycite', '2026-12-01T00:00:00Z', 'x')").run();
+    const ins = (p: string) => env.DB.prepare("INSERT INTO fin_territorio (red, periodo, fuente) VALUES ('13588', ?, 'excel')").bind(p).run();
+    await ins("2026-10");
+    const a = await indiceGuardado(env);
+    expect(a).toContain("2026-10 a 2026-10");
+    await ins("2026-11");
+    expect(await indiceGuardado(env)).toContain("2026-10 a 2026-11");
   });
 
   it("cuenta quincenas sin ensayo en la huella", async () => {

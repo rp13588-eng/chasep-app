@@ -13,7 +13,17 @@ async function leerJson(env: Cloudflare.Env, ruta: string): Promise<any | null> 
   }
 }
 
-const lista = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+/** Meses de icebreakers.json: las claves anidadas de `cum` (año → número de mes), como AAAA-MM y en orden numérico. */
+function mesesIcebreakers(j: any): string[] {
+  const cum = j?.cum;
+  if (!cum || typeof cum !== "object") return [];
+  const out: [number, number][] = [];
+  for (const [a, meses] of Object.entries(cum)) {
+    if (!meses || typeof meses !== "object") continue;
+    for (const m of Object.keys(meses)) if (/^\d+$/.test(a) && /^\d+$/.test(m)) out.push([Number(a), Number(m)]);
+  }
+  return out.sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(([a, m]) => `${a}-${String(m).padStart(2, "0")}`);
+}
 
 async function armarTexto(env: Cloudflare.Env): Promise<string> {
   const [base, crec, ice, fin, suc] = await Promise.all([
@@ -31,7 +41,7 @@ async function armarTexto(env: Cloudflare.Env): Promise<string> {
   const lineas = [base];
   const anios = crec?.years && typeof crec.years === "object" ? Object.keys(crec.years).sort() : [];
   if (anios.length) lineas.push(`- HYCITE MÉXICO (crecimiento por territorio, mes a mes): años ${anios.join(", ")}.`);
-  const meses = lista(ice?.meses);
+  const meses = mesesIcebreakers(ice);
   if (meses.length) lineas.push(`- ICEBREAKERS (por subterritorio): meses ${meses.join(", ")}.`);
   if (fin.results.length) {
     lineas.push(`- FINANCIAMIENTO (por red y periodo): ${fin.results.map((r) => `${r.red} ${r.desde} a ${r.hasta} (${r.n} periodos)`).join("; ")}.`);
@@ -42,12 +52,12 @@ async function armarTexto(env: Cloudflare.Env): Promise<string> {
   return lineas.join("\n");
 }
 
-/** La huella cambia cuando se carga el histórico o se cierra una quincena de Oficina fuera de ensayo. */
+/** La huella cambia cuando se carga el histórico, cambia fin_territorio (el cron de financiamiento no toca hist_carga) o hay otra quincena de Oficina fuera de ensayo. */
 async function huella(env: Cloudflare.Env): Promise<string> {
   const f = await env.DB
-    .prepare("SELECT (SELECT MAX(actualizado) FROM hist_carga) AS carga, (SELECT COUNT(*) FROM oficina_quincenas WHERE ensayo = 0) AS q")
-    .first<{ carga: string | null; q: number }>();
-  return `${f?.carga ?? ""}|${f?.q ?? 0}`;
+    .prepare("SELECT (SELECT MAX(actualizado) FROM hist_carga) AS carga, (SELECT COUNT(*) FROM oficina_quincenas WHERE ensayo = 0) AS q, (SELECT COUNT(*) FROM fin_territorio) AS fn, (SELECT MAX(periodo) FROM fin_territorio) AS fp")
+    .first<{ carga: string | null; q: number; fn: number; fp: string | null }>();
+  return `${f?.carga ?? ""}|${f?.q ?? 0}|${f?.fn ?? 0}|${f?.fp ?? ""}`;
 }
 
 export async function indiceGuardado(env: Cloudflare.Env): Promise<string> {
