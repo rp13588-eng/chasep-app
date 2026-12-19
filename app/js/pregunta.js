@@ -6,7 +6,7 @@
 import { pedir, SinConexion } from "./api.js";
 import { API } from "./config.js";
 import { vistaComparativo } from "./comparativo.js";
-import { preguntaLista, textoErrorPregunta, EJEMPLOS, MAX_PREGUNTA, LIMITE_PREGUNTA_MS, sumarVuelta, cuerpoPregunta, tablasDe } from "./pregunta-logica.js";
+import { preguntaLista, textoErrorPregunta, EJEMPLOS, MAX_PREGUNTA, LIMITE_PREGUNTA_MS, sumarVuelta, cuerpoPregunta, tablasDe, lineaFuente } from "./pregunta-logica.js";
 import { h, cifras, aviso } from "./ui.js";
 import { textoAviso, mensajeLimite } from "./mis-avisos-logica.js";
 
@@ -42,7 +42,7 @@ export function cajaPregunta() {
         f.ruta ? h("a", { href: f.ruta }, f.titulo) : f.titulo,
       ]))
       : null;
-    return [h("p", { class: `pregunta-respuesta${d.sin_datos ? " sin-datos" : ""}` }, cifras(d.respuesta)), ...tablasDe(d).map(vistaComparativo), d.aviso ? avisoArmado(d.aviso) : null, entregas(d.entregas ?? []), fuentes];
+    return [h("p", { class: `pregunta-respuesta${d.sin_datos ? " sin-datos" : ""}` }, cifras(d.respuesta)), ...tablasDe(d).flatMap((t) => [vistaComparativo(t), lineaFuente(t) ? h("p", { class: "pregunta-fuente-tabla" }, lineaFuente(t)) : null]), d.aviso ? avisoArmado(d.aviso) : null, entregas(d.entregas ?? []), fuentes];
   }
 
   /** Mis avisos: Claude solo lo arma (regla o libre); se crea tal cual al tocar el botón (POST /mis-avisos). */

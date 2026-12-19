@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { preguntaLista, textoErrorPregunta, EJEMPLOS, MAX_PREGUNTA, LIMITE_PREGUNTA_MS, MAX_ANTES, sumarVuelta, cuerpoPregunta, textoUso } from "../../app/js/pregunta-logica.js";
+import { preguntaLista, textoErrorPregunta, EJEMPLOS, MAX_PREGUNTA, LIMITE_PREGUNTA_MS, MAX_ANTES, sumarVuelta, cuerpoPregunta, textoUso, tablasDe, lineaFuente } from "../../app/js/pregunta-logica.js";
 
 test("pregunta: junta espacios y pide de 3 a 300 caracteres", () => {
   assert.equal(preguntaLista("  ¿Cómo va   el budget? "), "¿Cómo va el budget?");
@@ -54,4 +54,25 @@ test("pregunta: textoUso", () => {
 test("pregunta: el 429 del tope dice lo que dijo el Worker", () => {
   assert.equal(textoErrorPregunta({ estado: 429, cuerpo: { error: "Llegaste al tope de hoy." } }, false), "Llegaste al tope de hoy.");
   assert.match(textoErrorPregunta({ estado: 429 }, false), /tope/);
+});
+
+test("pregunta: tablasDe deja hasta 3, tira las mal formadas y pone valores por defecto", () => {
+  const t = (n) => ({ titulo: `T${n}`, columnas: ["a"], filas: [], fuente: "Budget", corte: "14 dic" });
+  assert.deepEqual(tablasDe(null), []);
+  assert.deepEqual(tablasDe({ tablas: "x" }), []);
+  assert.equal(tablasDe({ tablas: [t(1), t(2), t(3), t(4)] }).length, 3);
+  const r = tablasDe({ tablas: [null, { titulo: "sin filas", columnas: [] }, { columnas: ["a"], filas: [] }, t(1)] });
+  assert.equal(r.length, 2);
+  assert.equal(r[0].titulo, "");
+  assert.deepEqual(r[0].faltan, []);
+  assert.equal(r[1].fuente, "Budget");
+  assert.equal(r[1].corte, "14 dic");
+});
+
+test("pregunta: lineaFuente junta fuente y corte, omite lo que falta", () => {
+  assert.equal(lineaFuente({ fuente: "Budget", corte: "14 dic" }), "Fuente: Budget · corte 14 dic");
+  assert.equal(lineaFuente({ fuente: "Budget" }), "Fuente: Budget");
+  assert.equal(lineaFuente({ corte: "14 dic" }), "Corte 14 dic");
+  assert.equal(lineaFuente({}), "");
+  assert.equal(lineaFuente(null), "");
 });

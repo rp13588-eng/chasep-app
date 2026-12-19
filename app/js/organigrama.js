@@ -57,7 +57,7 @@ export function panelOrganigrama({ soloLectura = false } = {}) {
 
   cargar();
   cargarUso();
-  return h("section", { class: "panel panel-organigrama", "aria-label": "Organigrama" },
+  return h("section", { class: "panel panel-organigrama", "aria-label": "Pregúntale a Claude" },
     h("h2", { class: "seccion-titulo" }, "Pregúntale a Claude"),
     uso,
     h("h3", { class: "pregunta-subtitulo" }, "Organigrama"),

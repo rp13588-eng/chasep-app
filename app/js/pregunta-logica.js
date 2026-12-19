@@ -43,7 +43,17 @@ export function textoUso(uso) {
 
 /** Las tablas de la respuesta (hasta 3), con lo mínimo que el dibujo necesita. */
 export function tablasDe(d) {
-  return (Array.isArray(d?.tablas) ? d.tablas : []).slice(0, 3)
+  return (Array.isArray(d?.tablas) ? d.tablas : [])
     .filter((t) => t && Array.isArray(t.columnas) && Array.isArray(t.filas))
+    .slice(0, 3)
     .map((t) => ({ ...t, titulo: t.titulo ?? "", faltan: Array.isArray(t.faltan) ? t.faltan : [] }));
+}
+
+/** "Fuente: Budget · corte 14 dic" bajo cada tabla; sin fuente ni corte, "". */
+export function lineaFuente(t) {
+  const f = typeof t?.fuente === "string" ? t.fuente.trim() : "";
+  const c = typeof t?.corte === "string" ? t.corte.trim() : "";
+  if (f && c) return `Fuente: ${f} · corte ${c}`;
+  if (f) return `Fuente: ${f}`;
+  return c ? `Corte ${c}` : "";
 }
