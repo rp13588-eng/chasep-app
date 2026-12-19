@@ -28,17 +28,27 @@ export function nombreImagen(titulo) {
   return `comparativo-${base || "reporte"}.png`;
 }
 
+/** Píxeles máximos del canvas: iOS no dibuja uno de más de ~16.7 millones (queda en blanco). */
+export const MAX_PIXELES = 16_000_000;
+
+/** La escala del dibujo: la pedida (2) si cabe; en tablas grandes, la mayor que deja ancho × alto bajo MAX_PIXELES. */
+export function escalaSegura(ancho, alto, escala = 2) {
+  const tope = Math.sqrt(MAX_PIXELES / (ancho * alto));
+  return tope >= escala ? escala : Math.floor(tope * 100) / 100;
+}
+
 /** Dibuja el comparativo en un canvas (para compartir como imagen). Devuelve un Blob PNG. */
-export function dibujar(t, { escala = 2, fecha = new Date() } = {}) {
+export function dibujar(t, { escala: pedida = 2, fecha = new Date() } = {}) {
   const columnas = t.columnas;
   const ancho = Math.max(640, 220 + (columnas.length - 1) * 120);
   const filaAlto = 44;
   const arriba = 96;
   const pie = 34 + (t.nota ? 22 : 0) + t.faltan.length * 22;
   const alto = arriba + 36 + t.filas.length * filaAlto + pie;
+  const escala = escalaSegura(ancho, alto, pedida);
   const canvas = document.createElement("canvas");
-  canvas.width = ancho * escala;
-  canvas.height = alto * escala;
+  canvas.width = Math.ceil(ancho * escala);
+  canvas.height = Math.ceil(alto * escala);
   const c = canvas.getContext("2d");
   c.scale(escala, escala);
   c.fillStyle = "#FFFFFF";
