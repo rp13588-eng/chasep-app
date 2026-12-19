@@ -1,7 +1,8 @@
 // Consulta de Pregúntale: parámetros financieros (fin_territorio, fin_dist, fin_riesgo). Solo lectura, a lo más 2 consultas a D1.
 // Por subterritorio: Σ financiadas ÷ Σ totales de fin_dist con hist_dist.sub (igual que `mis-avisos-datos.ts`).
+// Con varios periodos, "Dif. vs anterior" son los puntos de Financiamiento % contra el periodo anterior de la misma red o subterritorio.
 import { dinero, nombreMes, porcentaje } from "../historico";
-import { type Presupuesto, type TablaConsulta, tablaVacia } from "./tabla";
+import { type Presupuesto, puntos, type TablaConsulta, tablaVacia } from "./tabla";
 
 export type EntradaFinanciamiento = { red: "chasep" | "mejab" | "ambas"; periodos: string[]; por: "red" | "subterritorio"; riesgo: boolean };
 
@@ -98,6 +99,16 @@ export async function consultarFinanciamiento(p: Presupuesto, entrada: EntradaFi
   let filas: TablaConsulta["filas"];
   let primera: string;
 
+  // Toda serie trae su Dif.: puntos de Financiamiento % contra la fila anterior de la misma red o subterritorio.
+  let conColumnaDif = !uno;
+  const previo = new Map<string, number | null>();
+  const conDif = (quien: string, valor: number | null, resto: string[]) => {
+    if (!conColumnaDif) return [pct(valor), ...resto];
+    const ant = previo.get(quien);
+    previo.set(quien, valor);
+    return [pct(valor), valor !== null && ant != null ? puntos(valor - ant) : "—", ...resto];
+  };
+
   if (!porSub) {
     primera = unaRed ? "Periodo" : uno ? "Red" : "Red · periodo";
     filas = [];
@@ -110,7 +121,7 @@ export async function consultarFinanciamiento(p: Presupuesto, entrada: EntradaFi
         }
         filas.push({
           grupo: unaRed ? mes(per) : uno ? r.toUpperCase() : `${r.toUpperCase()} · ${mes(per)}`,
-          celdas: [pct(f.financiamiento), pct(f.reserva), pct(f.mor030), pct(f.mor31), entero(f.ord_fin), entero(f.ord_tot)], barra: null,
+          celdas: conDif(r, f.financiamiento, [pct(f.reserva), pct(f.mor030), pct(f.mor31), entero(f.ord_fin), entero(f.ord_tot)]), barra: null,
         });
       }
     }
@@ -131,6 +142,7 @@ export async function consultarFinanciamiento(p: Presupuesto, entrada: EntradaFi
       return vacia();
     }
     const subs = [...new Set(datos.map((r) => r.sub!))];
+    conColumnaDif = buenos.length > 1;
     const unaSub = subs.length === 1;
     primera = unaSub ? "Periodo" : buenos.length === 1 ? "Subterritorio" : "Subterritorio · periodo";
     filas = [];
@@ -140,9 +152,10 @@ export async function consultarFinanciamiento(p: Presupuesto, entrada: EntradaFi
         if (!suyas.length) continue;
         const a = suyas.reduce((t, r) => t + r.a, 0);
         const b = suyas.reduce((t, r) => t + r.b, 0);
+        const valor = b > 0 ? (a / b) * 100 : null;
         filas.push({
           grupo: unaSub ? mes(per) : buenos.length === 1 ? s : `${s} · ${mes(per)}`,
-          celdas: [b > 0 ? pct((a / b) * 100) : "—", "—", "—", "—", entero(a), entero(b)], barra: b > 0 ? (a / b) * 100 : null,
+          celdas: conDif(s, valor, ["—", "—", "—", entero(a), entero(b)]), barra: valor,
         });
       }
     }
@@ -155,7 +168,7 @@ export async function consultarFinanciamiento(p: Presupuesto, entrada: EntradaFi
   }
   const resumen = filas.slice(0, 4).map((f) => `${f.grupo}: ${f.celdas[0]} financiado`).join("; ");
   return {
-    id: "", titulo, columnas: [primera, "Financiamiento %", "Reserva", "Mora 0–30", "Mora 31+", "Órdenes financiadas", "Órdenes totales"],
+    id: "", titulo, columnas: [primera, "Financiamiento %", ...(conColumnaDif ? ["Dif. vs anterior"] : []), "Reserva", "Mora 0–30", "Mora 31+", "Órdenes financiadas", "Órdenes totales"],
     filas, nota: notas.join(" ") || null, faltan, resumen: `${resumen}.`, fuente, corte: ultimo, ruta,
   };
 }

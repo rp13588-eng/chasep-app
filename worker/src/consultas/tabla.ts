@@ -14,8 +14,8 @@ export class SinMargen extends Error {
 
 export type Presupuesto = { env: Cloudflare.Env; usadas: () => number };
 
-/** El plan gratis da 50 consultas a D1 por invocación: las herramientas paran en `limite` (44) y dejan margen. */
-export function conPresupuesto(env: Cloudflare.Env, limite = 44): Presupuesto {
+/** El plan gratis da 50 consultas a D1 por invocación: las herramientas paran en `limite` (42) y dejan margen. */
+export function conPresupuesto(env: Cloudflare.Env, limite = 42): Presupuesto {
   let n = 0;
   const gastar = () => {
     if (n >= limite) throw new SinMargen();
@@ -39,6 +39,13 @@ export function conPresupuesto(env: Cloudflare.Env, limite = 44): Presupuesto {
     },
   } as unknown as D1Database;
   return { env: { ...env, DB: db }, usadas: () => n };
+}
+
+/** Diferencia en puntos porcentuales: "+4.1 pts", "-2.3 pts", "0.0 pts"; sin dato, "—". */
+export function puntos(n: number | null): string {
+  if (n === null || !Number.isFinite(n)) return "—";
+  const r = Math.round(n * 10) / 10;
+  return `${r > 0 ? "+" : ""}${(r === 0 ? 0 : r).toFixed(1)} pts`;
 }
 
 /** La tabla en texto para Claude. */

@@ -18,7 +18,7 @@
 - Pensamiento preservado: la plática con Claude solo crece; cada respuesta se agrega tal cual (`content` completo) antes de los `tool_result`.
 - Caché: `cache_control` en el último bloque de `system` (reglas + índice). El contexto de hoy va en el primer mensaje del usuario, después.
 - Topes por pregunta: 6 vueltas con Claude, 12 consultas de herramientas, 90 s en total, 60 s por vuelta. Tope del día: 60 preguntas (CDMX).
-- Presupuesto de D1: las herramientas dejan de consultar al llegar a 44 consultas en la invocación y contestan "sin margen".
+- Presupuesto de D1: las herramientas dejan de consultar al llegar a 42 consultas en la invocación (44 hasta la revisión final del 19-dic) y contestan "sin margen".
 - Tablas: hasta 30 grupos, 24 periodos y 60 filas; celdas formateadas por el servidor (`dinero`, `porcentaje` de `historico.ts`); toda comparación trae "Año anterior" (o el periodo contra el que compara), "Dif." y "%".
 - Tarifas de Opus 5.5 (19-dic-2026), en el código con su fecha: entrada US$4, salida US$20, lectura de caché US$0.20, escritura de caché US$5 por millón de tokens.
 - Solo lectura: ninguna herramienta escribe en D1, R2, Gmail ni nada. Mis bonos y el fondo NL (`PRIVADOS_JSON` de `privado.ts`) nunca se leen.

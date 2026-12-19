@@ -124,7 +124,7 @@ quedan como contexto fijo, como hoy.
 - Plan gratis de Cloudflare: 50 consultas a D1 por invocación y 50 llamadas externas (cada vuelta con Claude es una;
   Icebreakers, otra). Cada pregunta lleva su contador de consultas a D1: el contexto fijo usa ~10 y cada herramienta 1–3.
   El índice no se arma en cada pregunta: se guarda armado en `config` y se rehace solo cuando cambia `hist_carga`
-  (1 consulta para leerlo). Las herramientas dejan de consultar al llegar a 44 y contestan "sin margen"; Claude
+  (1 consulta para leerlo). Las herramientas dejan de consultar al llegar a 42 y contestan "sin margen"; Claude
   responde con lo que tiene. Las pruebas miden el peor caso con `contarConsultas`.
 - Las cuentas pesadas (crecimiento e Icebreakers, ~120 KB) se leen de R2 una vez por pregunta y se guardan en memoria
   durante esa pregunta.

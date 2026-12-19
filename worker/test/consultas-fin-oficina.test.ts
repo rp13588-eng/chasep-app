@@ -41,9 +41,10 @@ describe("financiamiento", () => {
 
   it("MEJAB, últimos 6 meses, con sus columnas", async () => {
     const t = await fin({});
-    expect(t.columnas).toEqual(["Periodo", "Financiamiento %", "Reserva", "Mora 0–30", "Mora 31+", "Órdenes financiadas", "Órdenes totales"]);
+    expect(t.columnas).toEqual(["Periodo", "Financiamiento %", "Dif. vs anterior", "Reserva", "Mora 0–30", "Mora 31+", "Órdenes financiadas", "Órdenes totales"]);
     expect(t.filas.map((f) => f.grupo)).toEqual(["mar 2026", "abr 2026", "may 2026", "jun 2026", "jul 2026", "ago 2026"]);
-    expect(t.filas.at(-1)!.celdas).toEqual(["38.0%", "20.5%", "3.2%", "1.1%", "38", "100"]);
+    expect(t.filas.at(-1)!.celdas).toEqual(["38.0%", "+1.0 pts", "20.5%", "3.2%", "1.1%", "38", "100"]);
+    expect(t.filas[0].celdas[1]).toBe("—");
     expect(t.fuente).toBe("Parámetros financieros");
     expect(t.ruta).toBe("#/financiero");
     expect(t.corte).toBe("2026-08");
@@ -59,6 +60,19 @@ describe("financiamiento", () => {
   it("ambas redes: una fila por red y mes", async () => {
     const t = await fin({ red: "ambas", periodos: ["202608"] });
     expect(t.filas.map((f) => f.grupo)).toEqual(["CHASEP", "MEJAB"]);
+    expect(t.columnas).not.toContain("Dif. vs anterior");
+  });
+
+  it("varios periodos: Dif. vs anterior en puntos, por red y por subterritorio", async () => {
+    const t = await fin({ red: "ambas", periodos: ["202607", "202608"] });
+    expect(t.filas.map((f) => f.grupo)).toEqual(["CHASEP · jul 2026", "MEJAB · jul 2026", "CHASEP · ago 2026", "MEJAB · ago 2026"]);
+    expect(t.filas.map((f) => f.celdas[1])).toEqual(["—", "—", "0.0 pts", "+1.0 pts"]);
+    await env.DB.prepare("INSERT INTO fin_dist (red, periodo, dist, ord_fin, ord_tot) VALUES ('chasep','2026-07','1',1,4),('chasep','2026-07','2',1,4)").run();
+    const s = await fin({ red: "chasep", por: "subterritorio", periodos: ["202607", "202608"] });
+    expect(s.columnas.slice(0, 3)).toEqual(["Subterritorio · periodo", "Financiamiento %", "Dif. vs anterior"]);
+    const alfa = s.filas.filter((f) => f.grupo.startsWith("ALFA"));
+    expect(alfa.map((f) => [f.grupo, f.celdas[0], f.celdas[1]])).toEqual([["ALFA · jul 2026", "25.0%", "—"], ["ALFA · ago 2026", "50.0%", "+25.0 pts"]]);
+    expect(s.filas.find((f) => f.grupo === "BETA · ago 2026")!.celdas[1]).toBe("—");
   });
 
   it("por subterritorio suma financiadas y totales de los distribuidores", async () => {
@@ -145,6 +159,17 @@ describe("oficina", () => {
     expect(JSON.stringify(t)).not.toContain("Sur Ensayo");
     expect(t.fuente).toBe("CHASEP Oficina · Norte");
     expect(t.ruta).toBe("#/oficina/1");
+  });
+
+  it("solo cuenta quincenas enviadas o aprobadas: una regresada a ajustes o a borrador no es dato firme", async () => {
+    const otra = (id: string, estado: string, total: number) =>
+      env.DB.prepare("INSERT INTO oficina_quincenas (sucursal, id, inicio, fin, pago, limite, aviso, estado, ensayo, cargada, totales_json) VALUES (1, ?, '2026-12-01', '2026-12-15', '2026-12-15', '2026-12-12', '2026-12-10', ?, 0, 0, ?)")
+        .bind(id, estado, JSON.stringify(T(total)));
+    await env.DB.batch([otra("2026-12-1", "ajustes", 444400), otra("2026-12-2", "borrador", 333300), otra("2026-09-2", "enviada", 800000)]);
+    const t = await of({ quincenas: 4 });
+    expect(t.filas.map((f) => f.grupo)).toEqual(["2026-11-1", "2026-10-2", "2026-10-1", "2026-09-2"]);
+    expect(JSON.stringify(t)).not.toContain("4,444");
+    expect(JSON.stringify(t)).not.toContain("3,333");
   });
 
   it("respeta el número de quincenas", async () => {

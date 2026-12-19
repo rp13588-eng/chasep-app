@@ -1,8 +1,9 @@
 // Consulta de Pregúntale: cortes de budget (hist_budget) por subterritorio, con Meta, Compras, % y Ritmo.
-// Ritmo = % de la meta ÷ % del mes ya pasado al día del corte (100 = al ritmo). Solo lectura, 2 consultas a D1.
+// Ritmo = % de la meta ÷ % del mes ya pasado al día del corte (100 = al ritmo). Con varios cortes, "Dif. vs anterior" son los
+// puntos del % contra el corte anterior del mismo subterritorio. Solo lectura, 2 consultas a D1.
 import { buscarGrupo, claveBudget, dinero, porcentaje } from "../historico";
 import { esperadoAl } from "../lideres";
-import { type Presupuesto, type TablaConsulta, tablaVacia } from "./tabla";
+import { type Presupuesto, puntos, type TablaConsulta, tablaVacia } from "./tabla";
 
 export type EntradaBudget = { grupos: string[]; cortes: string[]; desde: string; hasta: string };
 
@@ -99,22 +100,27 @@ export async function consultarBudget(p: Presupuesto, entrada: EntradaBudget): P
     const pct = meta && meta > 0 && compras !== null ? (compras / meta) * 100 : null;
     const esperado = esperadoAl(c.fecha);
     const ritmo = pct !== null && esperado ? (pct / esperado) * 100 : null;
-    return { celdas: [meta === null ? "—" : dinero(meta), compras === null ? "—" : dinero(compras), porcentaje(pct, false), porcentaje(ritmo, false)], pct };
+    return { meta: meta === null ? "—" : dinero(meta), compras: compras === null ? "—" : dinero(compras), pct, ritmo: porcentaje(ritmo, false) };
   };
-  let tabla = grupos.flatMap((g) =>
-    elegidos.map((c) => {
+  // Toda serie trae su Dif.: puntos del % contra el corte anterior del mismo subterritorio (el primero, "—").
+  let tabla = grupos.flatMap((g) => {
+    let anterior: number | null = null;
+    return elegidos.map((c, i) => {
       const r = celdas(filas.find((f) => f.sub === g && f.fecha === c.fecha && f.corte === c.corte), c);
-      return { grupo: unCorte ? g : solo ? etiqueta(c) : `${g} · ${etiqueta(c)}`, celdas: r.celdas, barra: r.pct };
-    }),
-  );
+      const dif = i > 0 && r.pct !== null && anterior !== null ? puntos(r.pct - anterior) : "—";
+      anterior = r.pct;
+      const cs = unCorte ? [r.meta, r.compras, porcentaje(r.pct, false), r.ritmo] : [r.meta, r.compras, porcentaje(r.pct, false), dif, r.ritmo];
+      return { grupo: unCorte ? g : solo ? etiqueta(c) : `${g} · ${etiqueta(c)}`, celdas: cs, barra: r.pct };
+    });
+  });
   if (tabla.length > MAX_FILAS) {
     notas.push(`Mostrando ${MAX_FILAS} de ${tabla.length} filas.`);
     tabla = tabla.slice(0, MAX_FILAS);
   }
   const ultimo = elegidos.at(-1)!;
-  const resumen = tabla.slice(0, 4).map((f) => `${f.grupo}: ${f.celdas[2]} de la meta, ritmo ${f.celdas[3]}`).join("; ");
+  const resumen = tabla.slice(0, 4).map((f) => `${f.grupo}: ${f.celdas[2]} de la meta, ritmo ${f.celdas.at(-1)}`).join("; ");
   return {
-    id: "", titulo, columnas: [unCorte ? "Subterritorio" : solo ? "Corte" : "Subterritorio · corte", "Meta", "Compras", "%", "Ritmo"],
+    id: "", titulo, columnas: [unCorte ? "Subterritorio" : solo ? "Corte" : "Subterritorio · corte", "Meta", "Compras", "%", ...(unCorte ? [] : ["Dif. vs anterior"]), "Ritmo"],
     filas: tabla, nota: notas.join(" ") || null, faltan, resumen: `${resumen}.`, fuente, corte: ultimo.fecha, ruta,
   };
 }

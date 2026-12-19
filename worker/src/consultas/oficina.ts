@@ -1,5 +1,6 @@
 // Consulta de Pregúntale: CHASEP Oficina (quincenas ya enviadas o cargadas del histórico). Solo lectura, a lo más 3 consultas a D1.
-// Nunca muestra una sucursal en ensayo ni una quincena en ensayo; dinero en centavos en D1.
+// Nunca muestra una sucursal en ensayo ni una quincena en ensayo; dinero en centavos en D1. Solo cuenta lo firme: quincenas
+// enviadas o aprobadas y las del histórico (`cargada`, que entran aprobadas); una regresada a ajustes o a borrador no.
 import { clave, crecimiento, dinero, porcentaje } from "../historico";
 import { type Presupuesto, type TablaConsulta, tablaVacia } from "./tabla";
 
@@ -64,7 +65,7 @@ export async function consultarOficina(p: Presupuesto, entrada: EntradaOficina):
     await p.env.DB.prepare(
       `SELECT sucursal, id, fin, totales_json FROM (
          SELECT sucursal, id, fin, totales_json, ROW_NUMBER() OVER (PARTITION BY sucursal ORDER BY id DESC) AS r FROM oficina_quincenas
-          WHERE ensayo = 0 AND totales_json IS NOT NULL AND sucursal IN (SELECT value FROM json_each(?))
+          WHERE ensayo = 0 AND totales_json IS NOT NULL AND (estado IN ('enviada', 'aprobada') OR cargada = 1) AND sucursal IN (SELECT value FROM json_each(?))
        ) WHERE r <= ? ORDER BY sucursal, id DESC`,
     ).bind(JSON.stringify(suc.map((s) => s.id)), n).all<Quincena>()
   ).results;

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { cabecerasClaude, encolarClaude, forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
 import { fijarAgendaSimulada, llamadasGmailSimuladas } from "../src/gmail-simulado";
 import { app } from "../src/index";
-import { armarContexto, fechaHumana, LIMITE_MS, nuevaPlatica, responder, textoAgenda } from "../src/pregunta";
+import { armarContexto, fechaHumana, LIMITE_MS, nuevaPlatica, responder, sinRespaldoPregunta, textoAgenda } from "../src/pregunta";
 import { contarConsultas, ingestar, sesionDePrueba, subirArchivo } from "./ayudas";
 
 const E = { ...env, CLAUDE_SIMULADO: "1", CORREO_SIMULADO: "1" } as Cloudflare.Env;
@@ -441,6 +441,10 @@ describe("la plática con Opus 5.5", () => {
     expect(p.system.at(-1).cache_control).toEqual({ type: "ephemeral" });
     expect(p.system.slice(0, -1).some((b: any) => b.cache_control)).toBe(false);
     expect(p.system.at(-1).text).toContain("HISTÓRICO");
+    // Caché automática para el contexto y los tool_results de las vueltas 2 a 6 (además del punto del system): 2 de 4.
+    expect(p.cache_control).toEqual({ type: "ephemeral" });
+    expect(JSON.stringify(p).match(/"cache_control"/g)).toHaveLength(2);
+    expect(p.max_tokens).toBe(16000);
     expect(p.messages[0].content).not.toContain("HISTÓRICO");
     expect(p.messages[0].content).toContain("<datos>");
     expect(cabecerasClaude()[0].get("anthropic-beta")).toContain("server-side-fallback-2026-07-01");
@@ -462,6 +466,32 @@ describe("la plática con Opus 5.5", () => {
     const r = await preguntar("¿Cuánto compró ALFA?");
     expect(r.status).toBe(502);
     expect((await r.json<{ error: string }>()).error).toBe("No pude contestar con datos seguros. Prueba preguntarlo de otra forma.");
+  });
+
+  it("cifras chicas con decimales o con %, $, M, millones o pts también necesitan respaldo", async () => {
+    // Sin respaldo: 502 aunque sean menores de 10.
+    for (const respuesta of ["ALFA va en $1.2M este año.", "ALFA creció 7.3 % en noviembre.", "ALFA subió +4.1 pts.", "ALFA lleva 1.2 millones."]) {
+      reiniciarClaudeSimulado();
+      encolarClaude({ content: [usar("toolu_1")] }, final({ respuesta, tablas: ["T1"] }));
+      const r = await preguntar("¿Cómo va ALFA?");
+      expect(r.status, respuesta).toBe(502);
+      expect((await r.json<{ error: string }>()).error).toContain("datos seguros");
+    }
+    // Con la cifra en la tabla (BETA: $1,073 contra $1,000 = +7.3%): 200.
+    await env.DB.prepare("UPDATE hist_hycite SET m = 1073, pm = 1000 WHERE dist = '200'").run();
+    reiniciarClaudeSimulado();
+    encolarClaude({ content: [usar("toolu_1", "compras_ventas", { ...CV, grupos: ["BETA"] })] }, final({ respuesta: "BETA creció 7.3 % en noviembre: 3 subterritorios lo vieron en 2026.", tablas: ["T1"] }));
+    expect((await preguntar("¿Cómo va BETA?")).status).toBe(200);
+  });
+
+  it("sinRespaldoPregunta: compara por valor y deja pasar enteros sueltos chicos y años", () => {
+    expect(sinRespaldoPregunta("Va en $1.2M y 7.3 %.", ["T1 · Compras | $1,200,000 | +7.4%"])).toEqual(["$1.2M", "7.3 %"]);
+    expect(sinRespaldoPregunta("Va en $1.2M y 7.3 %.", ["T1 · Ventas | $1.2M | +7.3%"])).toEqual([]);
+    expect(sinRespaldoPregunta("Subió +4.1 pts; 1.2 millones; 5 mil; $5.", ["nada"])).toEqual(["4.1 pts", "1.2 millones", "5 mil", "$5"]);
+    expect(sinRespaldoPregunta("Bajó 1.2 pts.", ["Dif. vs anterior | -1.20 pts"])).toEqual([]);
+    expect(sinRespaldoPregunta("3 subterritorios en 2026, 2 de ellos arriba.", [])).toEqual([]);
+    expect(sinRespaldoPregunta("Compró $1,234 (12 %).", ["$1,234 | 12.0%"])).toEqual([]);
+    expect(sinRespaldoPregunta("Compró 15 piezas.", ["14"])).toEqual(["15"]);
   });
 
   it("una cifra de 'antes' sí se puede repetir", async () => {
@@ -504,7 +534,22 @@ describe("la plática con Opus 5.5", () => {
     expect(resultados[12].content).toContain("Ya no hay más consultas: contesta con lo que tienes.");
   });
 
-  it("la vuelta 6 pide otra consulta: 502; la anterior le avisó que era la última", async () => {
+  it("la vuelta 6 va con tool_choice none y contesta con las tablas que tiene", async () => {
+    encolarClaude(
+      ...Array.from({ length: 5 }, (_, i) => ({ content: [usar(`toolu_${i + 1}`)] })),
+      final({ respuesta: "ALFA compró $1,200.", tablas: ["T1"] }),
+    );
+    const r = await preguntar("Dame todo");
+    expect(r.status).toBe(200);
+    expect((await r.json<{ tablas: { id: string }[] }>()).tablas.map((t) => t.id)).toEqual(["T1"]);
+    const ps = peticionesClaude() as any[];
+    expect(ps).toHaveLength(6);
+    expect(ps[5].tool_choice).toEqual({ type: "none" });
+    for (const x of ps.slice(0, 5)) expect(x).not.toHaveProperty("tool_choice");
+    expect(ps[5].tools).toHaveLength(7);
+  });
+
+  it("la vuelta 6 pide otra consulta de todos modos: 502; la anterior le avisó que era la última", async () => {
     encolarClaude(...Array.from({ length: 6 }, (_, i) => ({ content: [usar(`toolu_${i + 1}`, "radiografia", {})] })));
     const r = await preguntar("Dame todo");
     expect(r.status).toBe(502);
@@ -521,9 +566,36 @@ describe("la plática con Opus 5.5", () => {
     const casi = nuevaPlatica(E, Date.now() - (LIMITE_MS - 4000));
     expect((await responder(E, "¿Qué hay?", [], ctx, casi)).respuesta).toBe("Listo.");
     expect((peticionesClaude()[1] as any).messages.at(-1).content[0].content).toContain("última vuelta");
+    expect((peticionesClaude()[1] as any).tool_choice).toEqual({ type: "none" });
     reiniciarClaudeSimulado();
     await expect(responder(E, "¿Qué hay?", [], ctx, nuevaPlatica(E, Date.now() - LIMITE_MS))).rejects.toThrow(/tiempo/);
     expect(peticionesClaude()).toHaveLength(0);
+  });
+
+  it("se acaban los tokens de salida (max_tokens): 502 'Claude no contestó', no el de datos seguros", async () => {
+    encolarClaude({ content: [{ type: "text", text: '{"respuesta": "ALFA comp' }], stop_reason: "max_tokens" });
+    const r = await preguntar("¿Cómo va ALFA?");
+    expect(r.status).toBe(502);
+    expect(await r.json()).toEqual({ error: "Claude no contestó. Intenta en un momento." });
+  });
+
+  it("si el contexto falla, la pregunta no cuenta ni llama a Claude", async () => {
+    const real = env.DB;
+    const rota = new Proxy(real, {
+      get(t, k) {
+        if (k === "prepare") return (sql: string) => {
+          if (sql.includes("card_explicacion")) throw new Error("D1 caído");
+          return t.prepare(sql);
+        };
+        const v = Reflect.get(t, k);
+        return typeof v === "function" ? v.bind(t) : v;
+      },
+    });
+    const r = await preguntar("¿Cómo va ALFA?", { ...E, DB: rota } as Cloudflare.Env);
+    expect(r.status).toBe(502);
+    expect(peticionesClaude()).toHaveLength(0);
+    const uso = await env.DB.prepare("SELECT preguntas FROM pregunta_uso WHERE dia = ?").bind(hoyCdmx()).first<{ preguntas: number }>();
+    expect(uso?.preguntas ?? 0).toBe(0);
   });
 
   it("si Claude se niega: 502", async () => {
@@ -589,8 +661,9 @@ describe("la plática con Opus 5.5", () => {
     const r = await preguntar("Todo por distribuidor y avísame si ALFA baja de 70", { ...E, DB: contado.db } as Cloudflare.Env);
     expect(r.status).toBe(200);
     expect((await r.json<{ aviso: unknown }>()).aviso).toMatchObject({ clase: "regla", equipo: "ALFA" });
-    // Medido el 19-dic-2026: 49 (sesión 2 + tope 1 + contexto y consultas hasta 44 + aviso 2 + tokens 1, como máximo 50).
-    expect(contado.n()).toBeLessThanOrEqual(50);
+    // Medido el 19-dic-2026 con el presupuesto en 42 y el tope después del contexto: 47 (sesión 2 + contexto y consultas
+    // hasta 42 + tope 1 + aviso 2 + tokens 1 = 48 como máximo; el plan gratis da 50).
+    expect(contado.n()).toBeLessThanOrEqual(48);
     const resultados = (peticionesClaude()[1] as any).messages[2].content as { content: string }[];
     expect(resultados.some((x) => x.content.includes("Sin margen"))).toBe(true);
   });

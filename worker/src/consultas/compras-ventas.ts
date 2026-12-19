@@ -145,11 +145,12 @@ export async function consultarComprasVentas(p: Presupuesto, entrada: EntradaCom
 
   // Suma por grupo y mes: actual y año anterior.
   const porMes = new Map<string, { a: number; b: number }>();
+  const conjunto = new Set(elegidos);
   for (const f of filas) {
     const a = fuente === "ventas" ? f.v : f.m + f.p;
     const b = fuente === "ventas" ? f.pv : f.pm + f.pp;
     for (const g of gruposDeFila(por, f)) {
-      if (!elegidos.includes(g)) continue;
+      if (!conjunto.has(g)) continue;
       const s = porMes.get(`${g}|${f.mes}`) ?? { a: 0, b: 0 };
       s.a += a;
       s.b += b;

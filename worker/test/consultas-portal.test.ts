@@ -171,7 +171,10 @@ describe("budget", () => {
   it("desde/hasta da una fila por corte; por fecha o código", async () => {
     const s = await bud({ grupos: ["BETA"], desde: "2026-12-01", hasta: "2026-12-31" });
     expect(s.filas.map((f) => f.grupo)).toEqual(["D06 (2026-12-06)", "D13 (2026-12-13)"]);
+    expect(s.columnas).toEqual(["Corte", "Meta", "Compras", "%", "Dif. vs anterior", "Ritmo"]);
     expect(s.filas[0].celdas[1]).toBe("$1,000");
+    // Toda serie trae Dif.: puntos del % contra el corte anterior; el primero va en —.
+    expect(s.filas.map((f) => f.celdas[3])).toEqual(["—", "+5.0 pts"]);
     const c = await bud({ grupos: ["BETA"], cortes: ["D06", "2026-12-13"] });
     expect(c.filas).toHaveLength(2);
     const u = await bud({ grupos: ["BETA"], cortes: ["último"] });
@@ -181,6 +184,9 @@ describe("budget", () => {
   it("varios grupos y cortes: una fila por grupo y corte", async () => {
     const t = await bud({ grupos: ["ALFA", "BETA"], cortes: ["D06", "D13"] });
     expect(t.filas.map((f) => f.grupo)).toEqual(["ALFA · D06 (2026-12-06)", "ALFA · D13 (2026-12-13)", "BETA · D06 (2026-12-06)", "BETA · D13 (2026-12-13)"]);
+    expect(t.filas.map((f) => f.celdas[3])).toEqual(["—", "+20.0 pts", "—", "+5.0 pts"]);
+    expect(t.resumen).toContain("ritmo");
+    expect(t.resumen).not.toContain("ritmo +");
   });
 
   it("un corte que no existe dice cuáles hay", async () => {

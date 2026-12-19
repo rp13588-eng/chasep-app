@@ -6,7 +6,7 @@ import { encolarClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src
 import { conPresupuesto } from "../src/consultas/tabla";
 import { ESQUEMAS_ENTRADA, ejecutarHerramienta, HERRAMIENTAS, type CtxConsulta } from "../src/consultas";
 
-const ctx = (limite = 44): CtxConsulta => {
+const ctx = (limite = 42): CtxConsulta => {
   let n = 0;
   return { presupuesto: conPresupuesto(env, limite), cache: new Map(), siguiente: () => `T${++n}` };
 };

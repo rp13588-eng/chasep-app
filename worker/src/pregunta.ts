@@ -23,7 +23,7 @@ import { apartarPregunta, sumarTokens, TOPE_DIA, type Tokens } from "./pregunta-
 import { DEFINICION_CIFRAS } from "./mis-avisos-datos";
 import { PropuestaClaude, validarPropuesta, type Propuesta } from "./mis-avisos-entender";
 import { leerConfig } from "./config";
-import { sinRespaldo } from "./explicacion";
+import { numeros } from "./explicacion";
 import { claudeListo, cliente } from "./importantes";
 import { abiertos } from "./pendientes";
 import { DIAS_CORREO } from "./pendientes-correo";
@@ -48,6 +48,8 @@ export const LIMITE_MS = 90_000;
 export const LIMITE_VUELTA_MS = 60_000;
 export const MAX_ANTES = 3;
 export const MAX_TABLAS = 3;
+/** Incluye el pensamiento adaptativo de Opus 5.5: con 8000 se llegaba a cortar en preguntas con varias tablas. */
+export const MAX_TOKENS_PREGUNTA = 16_000;
 const MAX_ARCHIVOS = 80;
 const MAX_ENTREGAS = 4;
 export const MAX_ORGANIGRAMA = 4000;
@@ -296,8 +298,39 @@ const Respuesta = z.object({
 // (lanzaría a media plática). La respuesta final se lee aquí con zod.
 const { parse: _parse, ...FORMATO } = betaZodOutputFormat(Respuesta);
 
-/** Claude no dio una respuesta usable (se negó, se cortó, pidió de más o citó una cifra que no está en los datos). */
+/** Claude no dio una respuesta usable (se negó, pidió de más o citó una cifra que no está en los datos). */
 export class SinRespuesta extends Error {}
+
+/** Claude se quedó sin tokens de salida (`max_tokens`): no es una cifra dudosa, es que no terminó de contestar. */
+export class SinTerminar extends Error {
+  constructor() {
+    super("stop_reason max_tokens");
+    this.name = "SinTerminar";
+  }
+}
+
+const valor = (n: string) => String(Number(n.replace(/,/g, "")));
+// Una cifra con su adorno: "$1.2M", "7.3 %", "+4.1 pts", "3 millones", "5 mil". La M va en mayúscula (sola o MM).
+const CIFRA = /(\$\s?)?(\d(?:[\d,]*\d)?(?:\.\d+)?)(\s?(?:%|M{1,2}(?![A-Za-z])|[Pp]ts\b|[Pp]untos\b|[Mm]illones\b|[Mm]il\b))?/g;
+
+/**
+ * Las cifras de la respuesta de Pregúntale que no están en el respaldo. Más estricta que `sinRespaldo` (explicación, resumen
+ * y avisos): aquí toda cifra con decimales o con %, $, M, millones, mil o puntos debe estar, por chica que sea ("$1.2M",
+ * "7.3 %", "+4.1 pts"); solo se dejan pasar los enteros sueltos menores de 10 ("3 subterritorios") y los años (2000–2099).
+ * Se compara por valor, sin comas: "1.20" respalda a "1.2".
+ */
+export function sinRespaldoPregunta(texto: string, respaldo: string[]): string[] {
+  const validos = new Set(respaldo.flatMap(numeros).map(valor));
+  const faltan: string[] = [];
+  for (const m of texto.matchAll(CIFRA)) {
+    const [todo, pesos, numero, adorno] = m;
+    const adornada = Boolean(pesos || adorno);
+    const anio = !adornada && /^20\d\d$/.test(numero);
+    const revisar = adornada || numero.includes(".") || Number(numero.replace(/,/g, "")) >= 10;
+    if (revisar && !anio && !validos.has(valor(numero))) faltan.push(todo.trim());
+  }
+  return faltan;
+}
 
 export type Contestacion = { respuesta: string; fuentes: Fuente[]; entregas: Entrega[]; tablas: TablaConsulta[]; aviso: Propuesta | null; sin_datos: boolean };
 
@@ -360,6 +393,7 @@ export async function responder(env: Cloudflare.Env, pregunta: string, antes: Vu
   const queda = () => LIMITE_MS - (Date.now() - p.inicio);
 
   let final: string | null = null;
+  let ultima = false;
   for (let vuelta = 1; final === null; vuelta++) {
     const restante = queda();
     if (restante < 1000) throw new Error("se acabó el tiempo de la pregunta");
@@ -368,10 +402,16 @@ export async function responder(env: Cloudflare.Env, pregunta: string, antes: Vu
       .beta.messages.stream(
         {
           model: MODELO_PREGUNTA,
-          max_tokens: 8000,
+          max_tokens: MAX_TOKENS_PREGUNTA,
           system,
           tools: [...HERRAMIENTAS],
+          // En la última vuelta ya no puede pedir consultas: contesta con las tablas que tiene (`none` sí lo acepta Opus 5.5;
+          // solo rechaza `any` y `tool`). Cambiar tool_choice solo invalida la caché de los mensajes de esa vuelta.
+          ...(ultima || vuelta >= MAX_VUELTAS ? { tool_choice: { type: "none" as const } } : {}),
           messages,
+          // Caché automática: el punto se mueve al último bloque (contexto, tool_results) y las vueltas 2 a 6 lo leen de caché.
+          // Con el del system son 2 de los 4 puntos permitidos.
+          cache_control: { type: "ephemeral" },
           betas: ["server-side-fallback-2026-07-01"],
           fallbacks: "default",
           output_config: { effort: "medium", format: FORMATO },
@@ -382,10 +422,11 @@ export async function responder(env: Cloudflare.Env, pregunta: string, antes: Vu
     p.vueltas = vuelta;
     sumarUso(p.tokens, m.usage);
     if (m.stop_reason === "tool_use") {
-      if (vuelta >= MAX_VUELTAS) throw new SinRespuesta("pidió consultas en la última vuelta");
+      // Con tool_choice "none" no debería pasar; si pasa, no hay respuesta segura.
+      if (ultima || vuelta >= MAX_VUELTAS) throw new SinRespuesta("pidió consultas en la última vuelta");
       // Pensamiento preservado: la respuesta va tal cual, antes de los resultados.
       messages.push({ role: "assistant", content: m.content });
-      const ultima = vuelta + 1 >= MAX_VUELTAS || queda() < 5000;
+      ultima = vuelta + 1 >= MAX_VUELTAS || queda() < 5000;
       const resultados: BetaToolResultBlockParam[] = [];
       for (const b of m.content) {
         if (b.type !== "tool_use") continue;
@@ -403,6 +444,7 @@ export async function responder(env: Cloudflare.Env, pregunta: string, antes: Vu
       messages.push({ role: "user", content: resultados });
       continue;
     }
+    if (m.stop_reason === "max_tokens") throw new SinTerminar();
     if (m.stop_reason !== "end_turn") throw new SinRespuesta(`stop_reason ${m.stop_reason}`);
     final = m.content.filter((b) => b.type === "text").at(-1)?.text ?? "";
   }
@@ -420,7 +462,7 @@ export async function responder(env: Cloudflare.Env, pregunta: string, antes: Vu
   if (!texto) throw new SinRespuesta("vacía");
   // El índice va en el system, no en ctx.texto, pero Claude lo lee (meses, cortes, "parcial al …"): también respalda.
   const respaldo = [ctx.texto, ctx.indice, pregunta, ...antes.flatMap((a) => [a.pregunta, a.respuesta]), ...devueltas.map(textoTabla)];
-  const faltan = sinRespaldo([texto], respaldo);
+  const faltan = sinRespaldoPregunta(texto, respaldo);
   if (faltan.length) throw new SinRespuesta(`cifra sin respaldo: ${faltan.join(", ")}`);
 
   // Mis avisos: lo valida `validarPropuesta` (regla con equipo real, libre con texto, o "no" con su razón al final de la respuesta); el aviso no se crea aquí (la app lo confirma).
@@ -476,7 +518,8 @@ pregunta.put("/organigrama", exigirSesion, async (c) => {
 
 /**
  * `{ texto, antes? }` → `Contestacion` (`{ respuesta, fuentes, entregas, tablas, aviso, sin_datos }`). 429 con el tope del día.
- * D1: el contexto y las consultas comparten el presupuesto de 44; afuera quedan `apartarPregunta`, `sumarTokens` y el aviso.
+ * D1: el contexto y las consultas comparten el presupuesto de 42; afuera quedan `apartarPregunta`, `sumarTokens` y el aviso.
+ * La pregunta se aparta después de armar el contexto y antes de llamar a Claude: si el contexto falla, no cuenta.
  */
 pregunta.post("/pregunta", exigirSesion, async (c) => {
   const ahora = Date.now();
@@ -486,10 +529,10 @@ pregunta.post("/pregunta", exigirSesion, async (c) => {
     return c.json({ error: `Escribe una pregunta de ${MIN_PREGUNTA} a ${MAX_PREGUNTA} caracteres`, campo: "texto" }, 400);
   if (!claudeListo(c.env)) return c.json({ error: "Claude no está configurado" }, 503);
   const antes = limpiarAntes(cuerpo?.antes);
-  if (!(await apartarPregunta(c.env, ahora))) return c.json({ error: `Llegaste al tope de ${TOPE_DIA} preguntas de hoy. Mañana se reinicia.` }, 429);
   const p = nuevaPlatica(c.env, ahora);
   try {
     const ctx = await armarContexto(p.presupuesto.env, ahora);
+    if (!(await apartarPregunta(c.env, ahora))) return c.json({ error: `Llegaste al tope de ${TOPE_DIA} preguntas de hoy. Mañana se reinicia.` }, 429);
     return c.json(await responder(c.env, texto, antes, ctx, p));
   } catch (e) {
     // Nunca el texto de la pregunta en el log.
