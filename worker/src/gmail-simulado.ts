@@ -103,9 +103,9 @@ function correoDe(de: string): string {
 function coincide(f: Ficticio, q: string): boolean {
   const desde = (grupo: string) => grupo.split(" OR ").some((t) => correoDe(f.de).endsWith(t.trim().toLowerCase()));
   const incluir = /(?:^| )from:\(([^)]*)\)/.exec(q);
-  const excluir = /-from:\(([^)]*)\)/.exec(q);
   if (incluir && !desde(incluir[1])) return false;
-  if (excluir && desde(excluir[1])) return false;
+  // Puede haber dos: la lista de Trabajo y el filtro de correos (19-dic-2026).
+  for (const excluir of q.matchAll(/-from:\(([^)]*)\)/g)) if (desde(excluir[1])) return false;
   if (f.papelera && !/(?:^| )in:trash/.test(q)) return false; // como Gmail: la papelera no sale en las búsquedas
   if (q.includes("in:inbox") && !f.recibidos) return false;
   if (q.includes("is:starred") && !f.estrella) return false;

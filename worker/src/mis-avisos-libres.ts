@@ -104,7 +104,7 @@ export async function novedades(env: Cloudflare.Env, desde: string, config?: Con
       WHERE l.en > ?1 AND c.importado = 0 AND c.tipo NOT IN (SELECT value FROM json_each(?2)) GROUP BY c.id
      UNION ALL
      SELECT 'correo', '', de_nombre, razon, clasificado FROM correo_importancia
-      WHERE importante = 1 AND clasificado > ?1 AND (opinion IS NULL OR opinion <> 'no')
+      WHERE importante = 1 AND filtrado = 0 AND clasificado > ?1 AND (opinion IS NULL OR opinion <> 'no')
      UNION ALL
      SELECT 'falta', f.tipo, '', NULL, f.detectada FROM faltas f
       WHERE f.detectada > ?1 AND f.tipo NOT IN (SELECT value FROM json_each(?2))

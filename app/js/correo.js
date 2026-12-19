@@ -18,7 +18,7 @@ import {
   SECCIONES_CORREO, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo, textoEnviando,
   seccionConLote, trozos, textoConfirmarLote, textoLote, opinionNueva, accionDeslizar, textoDeslizar,
   CUENTAS_CORREO, seccionesDe, cuentaDeId, rutaDetalleCorreo, rutaMarcarLeido, enlaceMail,
-  textoPermisosGoogle,
+  textoPermisosGoogle, filtroCon, filtroCompleto, entraCorreo, dominioDeCorreo, entradaFiltro,
 } from "./correo-logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { botonCargarMas, mensajePanel, esqueleto } from "./lista.js";
@@ -215,6 +215,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   let errorLector = null;
   let imagenes = false;
   let confirmandoArchivar = false;
+  let confirmandoFiltro = false; // "No ver más": solo este remitente o todo su dominio
   let ocupado = false;
   let turnoLector = 0;
   // Parte 4: responder. "Para" y "Cc" siempre a la vista; desde el 14-dic-2026 "Enviar" no pregunta: la app
@@ -501,6 +502,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
       detalle = null;
       imagenes = false;
       confirmandoArchivar = false;
+      confirmandoFiltro = false;
       respuesta = null;
       lista.hidden = true;
       lector.hidden = false;
@@ -657,13 +659,57 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
         icono(ESTRELLA, 16), d.estrella ? "Quitar de Pendientes" : "Pendiente"),
       d.en_recibidos
         ? h("button", { class: "boton-chico", type: "button", disabled: sinCambios, onclick: () => { confirmandoArchivar = true; pintarLector(); } }, icono(ARCHIVAR, 16), "Archivar")
+        : null,
+      d.de?.correo
+        ? h("button", { class: "boton-chico", type: "button", disabled: sinCambios, onclick: () => { confirmandoFiltro = true; confirmandoArchivar = false; pintarLector(); } }, "No ver más")
         : null);
+    if (confirmandoFiltro) {
+      const correoDe = d.de.correo;
+      const dominio = dominioDeCorreo(correoDe);
+      return [botones, h("div", { class: "fila-destino confirmar", role: "group", "aria-label": "No ver más" },
+        h("p", { class: "hoja-texto" }, "¿Qué ya no quieres ver en la app? En Gmail no cambia nada; lo vuelves a prender en Ajustes › Correo."),
+        h("div", { class: "hoja-botones" },
+          h("button", { class: "boton", type: "button", disabled: ocupado, onclick: () => noVerMas({ tipo: "remitente", valor: correoDe }) }, `Solo ${correoDe}`),
+          h("button", { class: "boton", type: "button", disabled: ocupado, onclick: () => noVerMas({ tipo: "dominio", valor: dominio }) }, `Todo de ${dominio}`),
+          h("button", { class: "boton boton-claro", type: "button", onclick: () => { confirmandoFiltro = false; pintarLector(); } }, "Cancelar")))];
+    }
     if (!confirmandoArchivar) return botones;
     return [botones, h("div", { class: "fila-destino confirmar", role: "group", "aria-label": "Archivar" },
       h("p", { class: "hoja-texto" }, "¿Archivar esta conversación? Sale del Recibidos; sigue en Gmail, en Todos."),
       h("div", { class: "hoja-botones" },
         h("button", { class: "boton", type: "button", disabled: ocupado, onclick: archivar }, "Sí, archivar"),
         h("button", { class: "boton boton-claro", type: "button", onclick: () => { confirmandoArchivar = false; pintarLector(); } }, "Cancelar")))];
+  }
+
+  /** "No ver más": guarda el filtro, regresa a la bandeja sin lo que ya no entra y deja Deshacer. */
+  async function noVerMas(cambio) {
+    if (ocupado) return;
+    ocupado = true;
+    pintarLector();
+    try {
+      const antes = await pedir("/correo/filtro");
+      const nuevo = await pedir("/correo/filtro", { metodo: "PUT", cuerpo: filtroCon(antes, { ...cambio, entra: false }) });
+      confirmandoFiltro = false;
+      if (filtros.seccion !== "pendientes") mensajes = mensajes.filter((m) => entraCorreo(m.de?.correo ?? "", nuevo));
+      pintado.invalidar();
+      listaVieja = true;
+      ir("#/correo");
+      avisoConAccion(`Ya no verás correos de ${cambio.valor}`, "Deshacer", async () => {
+        try {
+          await pedir("/correo/filtro", { metodo: "PUT", cuerpo: antes });
+          listaVieja = true;
+          if (!abierto && vista.isConnected) { pintado.invalidar(); pintar(); cargar(); }
+          aviso(`Vuelven a entrar los de ${cambio.valor}`);
+        } catch {
+          aviso("No se pudo deshacer: hazlo en Ajustes › Correo");
+        }
+      });
+    } catch (err) {
+      aviso(err instanceof SinConexion ? "Sin conexión: no se guardó" : "No se pudo guardar");
+    } finally {
+      ocupado = false;
+      if (abierto) pintarLector();
+    }
   }
 
   function abrirRespuesta() {
@@ -843,6 +889,9 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
 export function panelCorreo({ soloLectura = false } = {}) {
   let estado = null;
   let lista = null;
+  let filtro = null; // GET /correo/filtro: lo que no entra a la app
+  let cambiandoFiltro = false;
+  const gruposAbiertos = new Set(); // los grupos del filtro siguen abiertos al repintar
   let error = null;
   let guardando = false;
   let preguntando = false;
@@ -854,7 +903,7 @@ export function panelCorreo({ soloLectura = false } = {}) {
 
   async function cargar() {
     try {
-      [estado, lista] = await Promise.all([pedir("/correo/estado"), pedir("/correo/trabajo")]);
+      [estado, lista, filtro] = await Promise.all([pedir("/correo/estado"), pedir("/correo/trabajo"), pedir("/correo/filtro")]);
       error = null;
     } catch (err) {
       error = err;
@@ -899,6 +948,56 @@ export function panelCorreo({ soloLectura = false } = {}) {
     return h("div", { class: "correo-agenda" }, nota, enlace);
   }
 
+  /** Guarda un cambio del filtro (prender uno o agregar otro) y repinta. */
+  async function cambiarFiltro(cambio) {
+    if (cambiandoFiltro || soloLectura) return;
+    cambiandoFiltro = true;
+    try {
+      filtro = await pedir("/correo/filtro", { metodo: "PUT", cuerpo: filtroCon(filtro, cambio) });
+      aviso(cambio.entra ? `Ya entran los de ${cambio.valor}` : `Ya no entran los de ${cambio.valor}`);
+    } catch (err) {
+      aviso(err instanceof ErrorApi && err.cuerpo?.error ? err.cuerpo.error : "No se pudo guardar. Revisa la conexión.");
+    } finally {
+      cambiandoFiltro = false;
+      pintar();
+    }
+  }
+
+  /** "Correos que no entran": remitentes y dominios apagados, cada uno con "Que entre", y un campo para agregar. */
+  function seccionFiltro() {
+    const f = filtroCompleto(filtro);
+    const fila = (tipo, valor) => h("li", { class: "filtro-fila" },
+      h("span", { class: "filtro-valor" }, valor),
+      h("button", { class: "boton boton-claro boton-chico", type: "button", disabled: soloLectura, onclick: () => cambiarFiltro({ tipo, valor, entra: true }) }, "Que entre"));
+    const grupo = (titulo, tipo, valores) => valores.length
+      ? h("details", { class: "filtro-grupo", open: gruposAbiertos.has(tipo),
+        ontoggle: (ev) => { if (ev.currentTarget.open) gruposAbiertos.add(tipo); else gruposAbiertos.delete(tipo); } },
+        h("summary", {}, `${titulo} (${valores.length})`),
+        h("ul", { class: "filtro-lista" }, [...valores].sort().map((v) => fila(tipo, v))))
+      : null;
+    const entrada = h("input", { class: "entrada", type: "text", placeholder: "correo@dominio.com o dominio.com", disabled: soloLectura,
+      "aria-label": "Remitente o dominio que no entra", spellcheck: "false", autocapitalize: "off", autocomplete: "off" });
+    const agregar = () => {
+      const e = entradaFiltro(entrada.value);
+      if (e) cambiarFiltro({ ...e, entra: false });
+    };
+    entrada.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); agregar(); } });
+    const excepciones = f.remitentes_si.length
+      ? h("p", { class: "ayuda-pie" }, `Sí entran, aunque su dominio no: ${f.remitentes_si.join(", ")}.`)
+      : null;
+    return [
+      h("h3", { class: "correo-subtitulo" }, "Correos que no entran"),
+      h("p", { class: "ayuda-pie" }, f.dominios_no.length || f.remitentes_no.length
+        ? "Lo de Gmail que viene de aquí no sale en la app ni pasa por Importantes. En Gmail no cambia nada. Un remitente nuevo entra hasta que lo apagues."
+        : "Todo entra. Apaga un remitente o un dominio aquí o con “No ver más” en un correo. En Gmail no cambia nada."),
+      grupo("Remitentes", "remitente", f.remitentes_no),
+      grupo("Dominios", "dominio", f.dominios_no),
+      excepciones,
+      h("div", { class: "filtro-agregar" }, entrada,
+        h("button", { class: "boton boton-chico", type: "button", disabled: soloLectura, onclick: agregar }, "No dejar entrar")),
+    ];
+  }
+
   function pintar() {
     if (error) {
       cuerpo.replaceChildren(h("p", { class: "texto-suave" }, error instanceof SinConexion ? "Sin conexión: no se pudo cargar el correo." : "No se pudo cargar el correo."),
@@ -937,7 +1036,8 @@ export function panelCorreo({ soloLectura = false } = {}) {
       h("label", { class: "campo" }, "Dominios (uno por renglón)", dominios),
       h("label", { class: "campo" }, "Remitentes (uno por renglón: Nombre <correo> o solo el correo)", remitentes),
       msg,
-      guardar);
+      guardar,
+      ...seccionFiltro().filter(Boolean));
   }
 
   cargar();

@@ -7,6 +7,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { fetchClaudeSimulado } from "./claude-simulado";
 import { leerConfig } from "./config";
+import { entra, exclusionGmail, leerFiltro } from "./correo-filtro";
 import { cuenta, inicioDelTexto, leerTrabajo, listar, type ListaTrabajo, type Mensaje } from "./gmail";
 import { icloudConfigurado, recientes as recientesIcloud } from "./icloud";
 import { contarPorReenviar, enviarATodos } from "./notificar";
@@ -119,7 +120,10 @@ type Fila = { mensaje: string; importante: number | null; intentos: number };
  */
 export async function revisarImportantes(env: Cloudflare.Env, ahoraMs: number): Promise<string[]> {
   if (!claudeListo(env) || !(await cuenta(env))) return [];
-  const { mensajes } = await listar(env, CONSULTA, null);
+  // Filtro de correos (19-dic-2026): lo que no entra a la app no se clasifica (ni push ni pendiente).
+  const filtro = await leerFiltro(env);
+  const sin = exclusionGmail(filtro);
+  const mensajes = (await listar(env, sin ? `${CONSULTA} ${sin}` : CONSULTA, null)).mensajes.filter((m) => entra(m.de.correo, filtro));
   if (!mensajes.length) return [];
   const previos = (
     await env.DB.prepare("SELECT mensaje, importante, intentos FROM correo_importancia WHERE mensaje IN (SELECT value FROM json_each(?))")

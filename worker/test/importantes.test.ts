@@ -46,6 +46,7 @@ beforeEach(async () => {
     env.DB.prepare("DELETE FROM correo_importancia"),
     env.DB.prepare("DELETE FROM avisos_pendientes"),
     env.DB.prepare("DELETE FROM faltas"),
+    env.DB.prepare("DELETE FROM config WHERE clave = 'correo_filtro'"),
     env.DB.prepare("UPDATE config SET valor = '{\"dominios\":[\"hycite.com\"],\"remitentes\":[]}' WHERE clave = 'correo_trabajo'"),
     env.DB.prepare("UPDATE config SET valor = '{\"activo\":true,\"inicio\":\"22:00\",\"fin\":\"06:00\"}' WHERE clave = 'silencio'"),
   ]);
@@ -93,6 +94,15 @@ describe("revisarImportantes", () => {
     // La segunda vuelta no repite nada.
     expect(await revisarImportantes(E, MEDIODIA + 600_000)).toEqual([]);
     expect(peticionesClaude()).toHaveLength(5);
+  });
+
+  it("lo que el filtro de correos deja fuera no se clasifica (ni push ni pendiente)", async () => {
+    await conectar();
+    await env.DB.prepare("INSERT INTO config (clave, valor, actualizado) VALUES ('correo_filtro', ?, '2026-12-19')")
+      .bind(JSON.stringify({ dominios_no: ["banco.ejemplo"], remitentes_no: ["envios@paqueteria.ejemplo"], remitentes_si: [] })).run();
+    await revisarImportantes(E, MEDIODIA);
+    expect((await filas()).map((x) => x.mensaje)).toEqual(["s01", "s02", "s09"]);
+    expect(peticionesClaude()).toHaveLength(3);
   });
 
   it("fuera del silencio avisa cada importante; de noche espera al resumen de las 6:00", async () => {

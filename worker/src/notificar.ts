@@ -141,7 +141,7 @@ export async function resumenDeLas7(env: Cloudflare.Env, ahoraMs: number): Promi
 
   // Correos importantes que llegaron en silencio (importantes.ts los deja sin `avisado`). Sin la migración 0012, sin ellos.
   const correos = await env.DB.prepare(
-    "SELECT mensaje, de_nombre, asunto FROM correo_importancia WHERE importante = 1 AND avisado IS NULL ORDER BY recibido",
+    "SELECT mensaje, de_nombre, asunto FROM correo_importancia WHERE importante = 1 AND filtrado = 0 AND avisado IS NULL ORDER BY recibido",
   )
     .all<{ mensaje: string; de_nombre: string; asunto: string }>()
     .then((r) => r.results)

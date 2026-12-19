@@ -136,7 +136,7 @@ async function ventas(env: Cloudflare.Env, config: Config, ahoraMs: number, erro
 async function correos(env: Cloudflare.Env, desde: string): Promise<Contenido["correo"]> {
   const filas = await env.DB.prepare(
     `SELECT mensaje, de_nombre, asunto, razon, recibido FROM correo_importancia
-      WHERE importante = 1 AND (opinion IS NULL OR opinion <> 'no') AND recibido >= ? ORDER BY recibido DESC LIMIT ${MAX_CORREOS}`,
+      WHERE importante = 1 AND filtrado = 0 AND (opinion IS NULL OR opinion <> 'no') AND recibido >= ? ORDER BY recibido DESC LIMIT ${MAX_CORREOS}`,
   )
     .bind(desde)
     .all<{ mensaje: string; de_nombre: string; asunto: string; razon: string | null; recibido: string }>()

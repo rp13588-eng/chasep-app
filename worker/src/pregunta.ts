@@ -97,7 +97,7 @@ async function correosQuePiden(env: Cloudflare.Env, ahoraMs: number): Promise<Fi
     await env.DB.prepare(
       `SELECT ci.mensaje, ci.hilo, ci.de_nombre, ci.asunto, ci.que_pide,
               EXISTS (SELECT 1 FROM pendientes p WHERE p.origen = 'correo' AND p.origen_id = ci.mensaje AND p.descartado IS NOT NULL) AS descartado
-         FROM correo_importancia ci WHERE ci.pide = 1 AND ci.resuelto IS NULL AND ci.recibido >= ? ORDER BY ci.recibido DESC`,
+         FROM correo_importancia ci WHERE ci.pide = 1 AND ci.filtrado = 0 AND ci.resuelto IS NULL AND ci.recibido >= ? ORDER BY ci.recibido DESC`,
     )
       .bind(desde)
       .all<FilaPide & { descartado: number }>()
@@ -205,7 +205,7 @@ export async function armarContexto(env: Cloudflare.Env, ahoraMs: number): Promi
   const correos = (
     await env.DB.prepare(
       `SELECT mensaje, de_nombre, asunto, razon, recibido FROM correo_importancia
-        WHERE importante = 1 AND (opinion IS NULL OR opinion <> 'no') AND recibido >= ? ORDER BY recibido DESC LIMIT ${MAX_CORREOS}`,
+        WHERE importante = 1 AND filtrado = 0 AND (opinion IS NULL OR opinion <> 'no') AND recibido >= ? ORDER BY recibido DESC LIMIT ${MAX_CORREOS}`,
     )
       .bind(new Date(ahoraMs - 7 * MS_DIA).toISOString())
       .all<{ mensaje: string; de_nombre: string; asunto: string; razon: string | null; recibido: string }>()

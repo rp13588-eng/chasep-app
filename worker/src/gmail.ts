@@ -239,7 +239,12 @@ function deTrabajo(t: ListaTrabajo): string | null {
  * de estrella, estén donde estén y sin límite de días (es la lista de por hacer). Publicidad: Promociones. Avisos:
  * Notificaciones y Redes sociales. Lo de Trabajo no sale en Publicidad ni en Avisos. null: Trabajo sin lista.
  */
-export function consultaGmail(seccion: Seccion, op: { dias: number; noLeidos: boolean }, trabajo: ListaTrabajo): string | null {
+export function consultaGmail(
+  seccion: Seccion,
+  op: { dias: number; noLeidos: boolean },
+  trabajo: ListaTrabajo,
+  sinFiltrados: string | null = null,
+): string | null {
   const t = deTrabajo(trabajo);
   const partes: string[] = [];
   if (seccion === "trabajo") {
@@ -252,6 +257,8 @@ export function consultaGmail(seccion: Seccion, op: { dias: number; noLeidos: bo
     if (t) partes.push(`-${t}`);
   }
   if (seccion !== "pendientes") partes.push(`newer_than:${op.dias}d`);
+  // Filtro de correos (19-dic-2026): no en Pendientes, donde la estrella la puso él.
+  if (sinFiltrados && seccion !== "pendientes") partes.push(sinFiltrados);
   if (op.noLeidos) partes.push("is:unread");
   return partes.join(" ");
 }

@@ -256,6 +256,7 @@ function guardarApi(e, k, r, n) {
  */
 function seGuarda(url) {
   if (url.pathname === "/portal/estado") return false; // lo que contestó la Mac: una copia vieja diría algo falso
+  if (url.pathname === "/correo/filtro") return false; // se lee para cambiarlo: una copia vieja borraría lo de después
   if (url.pathname !== "/cards") return true;
   const p = url.searchParams;
   return p.get("vista") !== "historial" && !p.has("q") && !p.has("cursor");

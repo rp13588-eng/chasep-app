@@ -1,5 +1,6 @@
 // Rutas del Correo (12-dic-2026, parte 1: conectar Gmail y bandeja de solo lectura). Todas con sesión, menos la vuelta
 // de Google (`/correo/oauth/callback`), que llega como navegación del navegador y se valida con el state de un solo uso.
+import { entra, exclusionGmail, guardarFiltro, leerFiltro, validarFiltro } from "./correo-filtro";
 import { Hono } from "hono";
 import { exigirSesion } from "./auth";
 import {
@@ -144,6 +145,16 @@ correo.put("/correo/trabajo", exigirSesion, async (c) => {
   return c.json(valor);
 });
 
+// Filtro de correos (19-dic-2026; correo-filtro.ts): qué remitentes y dominios de Gmail no entran a la app.
+correo.get("/correo/filtro", exigirSesion, async (c) => c.json(await leerFiltro(c.env)));
+
+correo.put("/correo/filtro", exigirSesion, async (c) => {
+  const v = validarFiltro(await c.req.json().catch(() => null));
+  if ("error" in v) return c.json(v, 400);
+  await guardarFiltro(c.env, v, ahoraISO());
+  return c.json(v);
+});
+
 correo.get("/correo/mensajes", exigirSesion, async (c) => {
   const seccion = c.req.query("seccion") ?? "trabajo";
   if (!SECCIONES.includes(seccion as Seccion)) return c.json({ error: "Sección desconocida", campo: "seccion" }, 400);
@@ -151,10 +162,12 @@ correo.get("/correo/mensajes", exigirSesion, async (c) => {
   if (dias !== 7 && dias !== 30) return c.json({ error: "Días: 7 o 30", campo: "dias" }, 400);
   const pagina = c.req.query("pagina") ?? null;
   if (pagina !== null && !PAGINA.test(pagina)) return c.json({ error: "Página no válida", campo: "pagina" }, 400);
-  const q = consultaGmail(seccion as Seccion, { dias, noLeidos: c.req.query("no_leidos") === "1" }, await leerTrabajo(c.env));
+  const [trabajo, filtro] = await Promise.all([leerTrabajo(c.env), leerFiltro(c.env)]);
+  const q = consultaGmail(seccion as Seccion, { dias, noLeidos: c.req.query("no_leidos") === "1" }, trabajo, exclusionGmail(filtro));
   if (q === null) return c.json({ mensajes: [], siguiente: null, sin_lista: true });
   try {
-    return c.json(await listar(c.env, q, pagina));
+    const r = await listar(c.env, q, pagina);
+    return c.json(seccion === "pendientes" ? r : { ...r, mensajes: r.mensajes.filter((m) => entra(m.de.correo, filtro)) });
   } catch (e) {
     if (e instanceof SinGmail) return c.json({ error: "Gmail no está conectado", campo: "gmail" }, 409);
     if (e instanceof ErrorGmail) {
@@ -305,7 +318,7 @@ correo.get("/correo/importantes", exigirSesion, async (c) => {
   const deCuenta = cuentaPedida === "icloud" ? "mensaje LIKE 'ic-%'" : "mensaje NOT LIKE 'ic-%'";
   const { results } = await c.env.DB.prepare(
     `SELECT mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, opinion FROM correo_importancia
-     WHERE recibido >= ? AND (importante = 1 OR opinion = 'si') AND ${deCuenta} ORDER BY recibido DESC LIMIT 100`,
+     WHERE recibido >= ? AND (importante = 1 OR opinion = 'si') AND filtrado = 0 AND ${deCuenta} ORDER BY recibido DESC LIMIT 100`,
   ).bind(desde).all<FilaImportancia>();
   // Si sigue sin leer se pregunta a Gmail / iCloud en ese momento (D1 no lo sabe). Si no contesta, sin bolita ni filtro.
   let sinLeer: Set<string> | null = null;

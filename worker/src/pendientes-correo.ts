@@ -130,7 +130,7 @@ async function leerD1(env: Cloudflare.Env, ahoraMs: number): Promise<{ filas: Fi
   const [d, f] = await env.DB.batch([
     env.DB.prepare("SELECT origen_id FROM pendientes WHERE origen = 'correo' AND creado >= ?").bind(desde),
     env.DB.prepare(
-      "SELECT mensaje, hilo, de_nombre, asunto, recibido, que_pide FROM correo_importancia WHERE pide = 1 AND resuelto IS NULL AND recibido >= ? ORDER BY recibido DESC",
+      "SELECT mensaje, hilo, de_nombre, asunto, recibido, que_pide FROM correo_importancia WHERE pide = 1 AND filtrado = 0 AND resuelto IS NULL AND recibido >= ? ORDER BY recibido DESC",
     ).bind(desde),
   ]);
   return {

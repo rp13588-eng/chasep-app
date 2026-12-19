@@ -172,3 +172,59 @@ export function textoPermisosGoogle({ agenda, hojas } = {}) {
   const apis = falta.map((f) => f.api).join(" y ");
   return `Falta que la app vea ${que}. Primero activa ${apis} en Google Cloud; luego toca «Conectar de nuevo» y acepta todo.`;
 }
+
+// ---------- Filtro de correos (19-dic-2026; igual que worker/src/correo-filtro.ts) ----------
+
+/** "Nombre <A@B.com>" o "a@b.com" → "a@b.com". */
+const soloCorreo = (c) => (/<([^>]+)>/.exec(String(c ?? ""))?.[1] ?? String(c ?? "")).trim().toLowerCase();
+export const dominioDeCorreo = (c) => { const x = soloCorreo(c); return x.slice(x.lastIndexOf("@") + 1); };
+export const filtroVacio = () => ({ dominios_no: [], remitentes_no: [], remitentes_si: [] });
+/** Lo que llegue (o nada) → un filtro con sus tres listas. */
+export const filtroCompleto = (f) => {
+  const lista = (x) => (Array.isArray(x) ? x.filter((y) => typeof y === "string") : []);
+  return { dominios_no: lista(f?.dominios_no), remitentes_no: lista(f?.remitentes_no), remitentes_si: lista(f?.remitentes_si) };
+};
+
+/** ¿Entra a la app un correo de este remitente? Remitente NO, luego remitente SÍ, luego dominio exacto. */
+export function entraCorreo(remitente, filtro) {
+  const f = filtroCompleto(filtro);
+  const c = soloCorreo(remitente);
+  if (f.remitentes_no.includes(c)) return false;
+  if (f.remitentes_si.includes(c)) return true;
+  return !f.dominios_no.includes(dominioDeCorreo(c));
+}
+
+/**
+ * El filtro después de un cambio: `{ tipo: "remitente" | "dominio", valor, entra }`. Dejar entrar a un remitente de un
+ * dominio apagado lo anota en `remitentes_si`; prender un dominio borra esas excepciones, que ya no hacen falta.
+ */
+export function filtroCon(f, { tipo, valor, entra }) {
+  const v = tipo === "dominio" ? String(valor).trim().toLowerCase().replace(/^@/, "") : soloCorreo(valor);
+  const sin = (lista, x) => lista.filter((y) => y !== x);
+  const con = (lista, x) => (lista.includes(x) ? lista : [...lista, x]);
+  const n = filtroCompleto(f);
+  if (tipo === "dominio") {
+    if (entra) {
+      n.dominios_no = sin(n.dominios_no, v);
+      n.remitentes_si = n.remitentes_si.filter((r) => dominioDeCorreo(r) !== v);
+    } else {
+      n.dominios_no = con(n.dominios_no, v);
+    }
+    return n;
+  }
+  if (entra) {
+    n.remitentes_no = sin(n.remitentes_no, v);
+    if (n.dominios_no.includes(dominioDeCorreo(v))) n.remitentes_si = con(n.remitentes_si, v);
+  } else {
+    n.remitentes_no = con(n.remitentes_no, v);
+    n.remitentes_si = sin(n.remitentes_si, v);
+  }
+  return n;
+}
+
+/** Lo que se escribe en "Agregar": con @ y algo antes es un remitente; si no, un dominio. null si está vacío. */
+export function entradaFiltro(texto) {
+  const t = soloCorreo(texto);
+  if (!t) return null;
+  return /^[^@\s]+@[^@\s]+$/.test(t) ? { tipo: "remitente", valor: t } : { tipo: "dominio", valor: t.replace(/^@/, "") };
+}
