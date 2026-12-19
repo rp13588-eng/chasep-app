@@ -1,0 +1,137 @@
+// Consulta de Pregúntale: CHASEP Oficina (quincenas ya enviadas o cargadas del histórico). Solo lectura, a lo más 3 consultas a D1.
+// Nunca muestra una sucursal en ensayo ni una quincena en ensayo; dinero en centavos en D1.
+import { clave, crecimiento, dinero, porcentaje } from "../historico";
+import { type Presupuesto, type TablaConsulta, tablaVacia } from "./tabla";
+
+export type EntradaOficina = { sucursal: string; quincenas: number; detalle: "totales" | "gastos" };
+
+export const HERR_OFICINA = {
+  name: "oficina",
+  description:
+    "CHASEP Oficina: totales de las últimas quincenas (sueldos, fijos, variables, caja chica, IMSS, impuestos, honorarios) o gastos por concepto " +
+    "de la última quincena contra el promedio de las anteriores. sucursal vacía = todas las que no están en ensayo. quincenas: de 1 a 12.",
+  strict: true,
+  input_schema: {
+    type: "object",
+    properties: {
+      sucursal: { type: "string", description: "Nombre de la sucursal; vacío = todas." },
+      quincenas: { type: "integer", description: "Cuántas quincenas, de 1 a 12." },
+      detalle: { type: "string", enum: ["totales", "gastos"] },
+    },
+    required: ["sucursal", "quincenas", "detalle"],
+    additionalProperties: false,
+  },
+} as const;
+
+const MAX_QUINCENAS = 12;
+const MAX_FILAS = 60;
+const PARTES = ["sueldos", "fijos", "variables", "caja", "imss", "impuestos", "honorarios", "total"] as const;
+const COLUMNAS = ["Sueldos", "Fijos", "Variables", "Caja chica", "IMSS", "Impuestos", "Honorarios", "Total"];
+
+type Sucursal = { id: number; nombre: string };
+type Quincena = { sucursal: number; id: string; fin: string; totales_json: string };
+type Gasto = { sucursal: number; quincena_id: string; nombre: string; monto: number };
+
+const pesos = (centavos: number) => dinero(centavos / 100);
+const dif = (centavos: number) => (Math.round(centavos) < 0 ? `-${pesos(-centavos)}` : pesos(centavos));
+
+export async function consultarOficina(p: Presupuesto, entrada: EntradaOficina): Promise<TablaConsulta> {
+  const gastos = entrada.detalle === "gastos";
+  const titulo = gastos ? "Gastos de Oficina contra el promedio" : "Totales de Oficina por quincena";
+  const faltan: string[] = [];
+  const nombreFuente = (s: Sucursal[]) => (s.length === 1 ? `CHASEP Oficina · ${s[0].nombre}` : "CHASEP Oficina");
+  const vacia = (s: Sucursal[] = []) => ({ ...tablaVacia(titulo, nombreFuente(s), faltan), resumen: faltan.join(" ") || "No hay datos para esa consulta.", ruta: s.length ? `#/oficina/${s[0].id}` : null });
+  const n = Math.min(MAX_QUINCENAS, Math.max(1, Math.trunc(Number(entrada.quincenas)) || 1));
+
+  const todas = (await p.env.DB.prepare("SELECT id, nombre FROM oficina_ajustes WHERE ensayo = 0 ORDER BY id").all<Sucursal>()).results;
+  if (!todas.length) {
+    faltan.push("Todavía no hay sucursales de Oficina fuera de ensayo.");
+    return vacia();
+  }
+  const pedida = typeof entrada.sucursal === "string" ? entrada.sucursal.trim() : "";
+  let suc = todas;
+  if (pedida) {
+    const k = clave(pedida);
+    const s = todas.find((x) => clave(x.nombre) === k) ?? todas.find((x) => clave(x.nombre).includes(k) && k.length >= 3);
+    if (!s) {
+      faltan.push(`No encontré la sucursal ${pedida}. Hay: ${todas.map((x) => x.nombre).join(", ")}.`);
+      return vacia();
+    }
+    suc = [s];
+  }
+
+  const qs = (
+    await p.env.DB.prepare(
+      `SELECT sucursal, id, fin, totales_json FROM (
+         SELECT sucursal, id, fin, totales_json, ROW_NUMBER() OVER (PARTITION BY sucursal ORDER BY id DESC) AS r FROM oficina_quincenas
+          WHERE ensayo = 0 AND totales_json IS NOT NULL AND sucursal IN (SELECT value FROM json_each(?))
+       ) WHERE r <= ? ORDER BY sucursal, id DESC`,
+    ).bind(JSON.stringify(suc.map((s) => s.id)), n).all<Quincena>()
+  ).results;
+  for (const s of suc) if (!qs.some((q) => q.sucursal === s.id)) faltan.push(`${s.nombre} todavía no tiene quincenas enviadas.`);
+  if (!qs.length) return vacia(suc);
+
+  const varias = suc.length > 1;
+  const nombre = (id: number) => suc.find((s) => s.id === id)!.nombre;
+  const corte = qs.reduce((m, q) => (q.fin > m ? q.fin : m), "");
+  const rutaOf = varias ? "#/oficina" : `#/oficina/${suc[0].id}`;
+  const fuente = nombreFuente(suc);
+  const notas: string[] = [];
+
+  if (!gastos) {
+    let filas = qs.map((q) => {
+      const t = JSON.parse(q.totales_json) as Partial<Record<(typeof PARTES)[number], number>>;
+      return { grupo: varias ? `${nombre(q.sucursal)} · ${q.id}` : q.id, celdas: PARTES.map((k) => (typeof t[k] === "number" ? pesos(t[k]!) : "—")), barra: null as number | null };
+    });
+    if (filas.length > MAX_FILAS) {
+      notas.push(`Mostrando ${MAX_FILAS} de ${filas.length} filas.`);
+      filas = filas.slice(0, MAX_FILAS);
+    }
+    return {
+      id: "", titulo, columnas: [varias ? "Sucursal · quincena" : "Quincena", ...COLUMNAS], filas, nota: notas.join(" ") || null, faltan,
+      resumen: filas.slice(0, 3).map((f) => `${f.grupo}: total ${f.celdas.at(-1)}`).join("; ") + ".", fuente, corte, ruta: rutaOf,
+    };
+  }
+
+  const llaves = qs.map((q) => `${q.sucursal}|${q.id}`);
+  const gs = (
+    await p.env.DB.prepare(
+      `SELECT g.sucursal, g.quincena_id, c.nombre, g.monto FROM oficina_gastos g JOIN oficina_conceptos c ON c.id = g.concepto_id
+        WHERE g.sucursal || '|' || g.quincena_id IN (SELECT value FROM json_each(?))`,
+    ).bind(JSON.stringify(llaves)).all<Gasto>()
+  ).results;
+
+  let filas: TablaConsulta["filas"] = [];
+  let ultima = "";
+  for (const s of suc) {
+    const suyas = qs.filter((q) => q.sucursal === s.id); // más nueva primero
+    if (!suyas.length) continue;
+    const [ult, ...antes] = suyas;
+    ultima = ult.id;
+    if (!antes.length) {
+      faltan.push(`${s.nombre} solo tiene una quincena (${ult.id}): no hay anteriores para sacar el promedio.`);
+      continue;
+    }
+    const delSuc = gs.filter((g) => g.sucursal === s.id);
+    for (const c of [...new Set(delSuc.map((g) => g.nombre))].sort()) {
+      const actual = delSuc.filter((g) => g.nombre === c && g.quincena_id === ult.id).reduce((t, g) => t + g.monto, 0);
+      const previos = antes.map((q) => delSuc.filter((g) => g.nombre === c && g.quincena_id === q.id)).filter((l) => l.length).map((l) => l.reduce((t, g) => t + g.monto, 0));
+      if (!previos.length) {
+        filas.push({ grupo: varias ? `${s.nombre} · ${c}` : c, celdas: [pesos(actual), "—", "—", "—"], barra: null });
+        continue;
+      }
+      const prom = previos.reduce((t, x) => t + x, 0) / previos.length;
+      filas.push({ grupo: varias ? `${s.nombre} · ${c}` : c, celdas: [pesos(actual), pesos(prom), dif(actual - prom), porcentaje(crecimiento(actual, prom))], barra: null });
+    }
+    notas.push(`${varias ? `${s.nombre}: ` : ""}promedio de ${antes.length} ${antes.length === 1 ? "quincena anterior" : "quincenas anteriores"} (solo cuenta las que traen ese concepto).`);
+  }
+  if (!filas.length) return vacia(suc);
+  if (filas.length > MAX_FILAS) {
+    notas.push(`Mostrando ${MAX_FILAS} de ${filas.length} filas.`);
+    filas = filas.slice(0, MAX_FILAS);
+  }
+  return {
+    id: "", titulo, columnas: [varias ? "Sucursal · concepto" : "Concepto", varias ? "Última quincena" : ultima, "Promedio anteriores", "Dif.", "%"],
+    filas, nota: notas.join(" ") || null, faltan, resumen: filas.slice(0, 4).map((f) => `${f.grupo}: ${f.celdas[0]} contra ${f.celdas[1]}`).join("; ") + ".", fuente, corte, ruta: rutaOf,
+  };
+}
