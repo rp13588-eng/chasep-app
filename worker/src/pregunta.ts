@@ -44,6 +44,7 @@ export const MODELO_PREGUNTA = "claude-opus-5-5";
 export const MAX_VUELTAS = 6;
 export const MAX_CONSULTAS = 12;
 export const LIMITE_MS = 90_000;
+/** Timeout del SDK por petición: cubre hasta que llegan las cabeceras; el cuerpo en streaming lo acota la señal de LIMITE_MS. */
 export const LIMITE_VUELTA_MS = 60_000;
 export const MAX_ANTES = 3;
 export const MAX_TABLAS = 3;
@@ -362,6 +363,7 @@ export async function responder(env: Cloudflare.Env, pregunta: string, antes: Vu
   for (let vuelta = 1; final === null; vuelta++) {
     const restante = queda();
     if (restante < 1000) throw new Error("se acabó el tiempo de la pregunta");
+    // El timeout del SDK (hasta 60 s) solo cubre hasta las cabeceras; el streaming completo lo corta la señal del total (90 s).
     const m = await cliente(env, Math.min(LIMITE_VUELTA_MS, restante))
       .beta.messages.stream(
         {
@@ -410,12 +412,14 @@ export async function responder(env: Cloudflare.Env, pregunta: string, antes: Vu
     const v = Respuesta.safeParse(JSON.parse(final));
     if (!v.success) throw new Error(v.error.message);
     leida = v.data;
-  } catch (e) {
-    throw new SinRespuesta(`salida ilegible: ${e instanceof Error ? e.message : e}`);
+  } catch {
+    // Sin el detalle: el mensaje de JSON.parse o de zod trae pedazos del texto de Claude (datos del negocio).
+    throw new SinRespuesta("salida ilegible");
   }
   let texto = leida.respuesta.replace(/\[[A-Z]+\d*\]/g, "").replace(/[ \t]+/g, " ").replace(/ ([.,;:])/g, "$1").trim().slice(0, MAX_RESPUESTA);
   if (!texto) throw new SinRespuesta("vacía");
-  const respaldo = [ctx.texto, pregunta, ...antes.flatMap((a) => [a.pregunta, a.respuesta]), ...devueltas.map(textoTabla)];
+  // El índice va en el system, no en ctx.texto, pero Claude lo lee (meses, cortes, "parcial al …"): también respalda.
+  const respaldo = [ctx.texto, ctx.indice, pregunta, ...antes.flatMap((a) => [a.pregunta, a.respuesta]), ...devueltas.map(textoTabla)];
   const faltan = sinRespaldo([texto], respaldo);
   if (faltan.length) throw new SinRespuesta(`cifra sin respaldo: ${faltan.join(", ")}`);
 

@@ -446,6 +446,17 @@ describe("la plática con Opus 5.5", () => {
     expect(cabecerasClaude()[0].get("anthropic-beta")).toContain("server-side-fallback-2026-07-01");
   });
 
+  it("una cifra que solo está en el índice (el que va en el system) sí tiene respaldo", async () => {
+    // Los datos de prueba no pasan por hist_carga: se borra el índice guardado para que se rehaga con ellos.
+    await env.DB.prepare("DELETE FROM config WHERE clave = 'pregunta_indice'").run();
+    encolarClaude(final({ respuesta: "Hay compras cargadas hasta el mes 202611." }));
+    const r = await preguntar("¿Hasta qué mes hay compras?");
+    expect(r.status).toBe(200);
+    const p = peticionesClaude()[0] as any;
+    expect(p.system.at(-1).text).toContain("202611");
+    expect(p.messages[0].content).not.toContain("202611");
+  });
+
   it("una cifra que no está en ninguna tabla: 502", async () => {
     encolarClaude({ content: [usar("toolu_1")] }, final({ respuesta: "ALFA compró $7,777 en noviembre.", tablas: ["T1"] }));
     const r = await preguntar("¿Cuánto compró ALFA?");

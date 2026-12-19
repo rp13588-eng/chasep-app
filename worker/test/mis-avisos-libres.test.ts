@@ -841,15 +841,15 @@ describe("límite de D1 por invocación", () => {
   it("pocas consultas aunque haya 50 avisos", async () => {
     for (let i = 1; i <= 50; i++) await libre(i);
     await yaRevisado();
-    const espia = vi.spyOn(env.DB, "prepare");
-    await revisarAvisosLibres(E, MEDIODIA);
-    const callada = espia.mock.calls.length;
+    // Cuenta ejecuciones (first/all/run/raw y cada batch), como el límite de 50 por invocación.
+    const a = contarConsultas(env.DB);
+    await revisarAvisosLibres({ ...E, DB: a.db } as Cloudflare.Env, MEDIODIA);
+    const callada = a.n();
     await marcarNovedad(E);
-    espia.mockClear();
     contestar(...Array.from({ length: 50 }, (_, i) => ({ id: i + 1, cumple: false, motivo: "Sin cambios" })));
-    await revisarAvisosLibres(E, MEDIODIA);
-    const completa = espia.mock.calls.length;
-    espia.mockRestore();
+    const b = contarConsultas(env.DB);
+    await revisarAvisosLibres({ ...E, DB: b.db } as Cloudflare.Env, MEDIODIA);
+    const completa = b.n(); // medido el 19-dic-2026: 5 y 25
     expect((await fila(50))!.motivo).toBe("Sin cambios");
     expect(callada).toBeLessThanOrEqual(5);
     expect(completa).toBeLessThanOrEqual(35);
