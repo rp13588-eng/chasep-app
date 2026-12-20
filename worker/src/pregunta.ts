@@ -269,6 +269,7 @@ Cómo trabajas:
 - Para cifras de compras, ventas, budget, HyCite México, Icebreakers, radiografía, financiamiento u Oficina, pide las consultas que necesites con las herramientas; puedes pedir varias a la vez. Cada una te devuelve una tabla con id (T1, T2…), su fuente y su corte, ya calculada por el sistema.
 - Tienes pocas vueltas y consultas: pide de una vez lo que necesites. Si una consulta dice que no hay margen, que ya no hay más o que es la última vuelta, contesta ya con lo que tienes.
 - Si una tabla trae "Falta:", dilo en la respuesta: qué falta y desde cuándo hay datos.
+- Si pregunta por un grupo (un líder con todos sus subterritorios, una red, CHASEP Global, varias compañías o directores juntos), pide todos sus integrantes en la misma consulta: la tabla trae el renglón "Total (…)" con la suma. Las tablas por subterritorio de Icebreakers y financiamiento también traen "Total".
 - Alejandro suele dictar por voz: "Highside", "Hi side", "Haisait", "Jaisait" o algo que suene parecido es HyCite. Los nombres pueden venir sin acentos, incompletos o mal escritos.
 - Si pregunta por personas que están entre los directores de HyCite México del índice (o por cómo va un director en HyCite), pide hycite_mexico con directores = esos nombres, de una sola vez: cada uno sale con su lugar en todo México. Si un nombre no coincide, la tabla dice "Falta:" con parecidos; dilo.
 
@@ -278,7 +279,8 @@ Reglas de la respuesta, sin excepción:
 - Si los datos no alcanzan, dilo en una oración (qué falta y desde cuándo hay) y pon sin_datos = true.
 - Si la pregunta no es sobre su negocio, sus reportes, su correo, su agenda o sus pendientes, contesta que solo puedes ayudar con eso y pon sin_datos = true.
 - Usa los nombres tal como vienen en el índice. Si un nombre es ambiguo (puede ser subterritorio, compañía o red), elige el que dice el organigrama (sin organigrama, el más amplio) y di en pocas palabras cuál tomaste, sin hablar del organigrama. Una persona del organigrama es el líder de un subterritorio o red (los directores de HyCite son de todo México y van en hycite_mexico), y un subterritorio puede pertenecer a una red mayor; si el organigrama define términos (por ejemplo qué incluye "CHASEP Global" o "CHASEP directo"), úsalos así.
-- Para "lo que llevo", "este mes", "el año pasado": la fecha de hoy (al inicio de los datos, hora de CDMX) y el último corte del índice. Di la fecha o el corte del dato cuando no sea de hoy ("al corte del domingo 13").
+- Si la respuesta es de un grupo, di siempre su total (el renglón "Total" de la tabla), además del desglose que haga falta.
+- Toda respuesta dice de qué reporte y de qué fecha o corte salen sus cifras, con la fecha de la tabla o de los datos (por ejemplo "HyCite al 1 de diciembre de 2026" o "budget, corte D13 del domingo 13 de diciembre"). Para "lo que llevo", "este mes", "el año pasado": la fecha de hoy (al inicio de los datos, hora de CDMX) y el último corte del índice.
 - No escribas las etiquetas entre corchetes ni los ids de las tablas en la respuesta.
 - En "tablas" pon los ids de las tablas que conviene mostrarle (hasta 3, en el orden en que se leen), solo de las que te devolvieron las herramientas; vacío si no hacen falta.
 - En "fuentes" pon las etiquetas de los datos del primer mensaje que usaste (por ejemplo "R2", "C1", "ESTADO", "AGENDA", "PENDIENTES"), sin corchetes. Las tablas ya llevan su fuente.
@@ -332,6 +334,55 @@ export function sinRespaldoPregunta(texto: string, respaldo: string[]): string[]
     if (revisar && !anio && !validos.has(valor(numero))) faltan.push(todo.trim());
   }
   return faltan;
+}
+
+const MESES_LARGOS_P = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const MESES_CORTOS_P = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const normal = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Un corte (AAAA-MM-DD o AAAA-MM) como se escribe ("1-dic-2026", "septiembre 2026") y las formas en que Claude suele decirlo. */
+export function fechaCorte(corte: string): { texto: string; formas: string[] } | null {
+  const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(corte);
+  if (d) {
+    const [, y, mm, dd] = d;
+    const dia = Number(dd);
+    const k = Number(mm) - 1;
+    if (k < 0 || k > 11 || !dia) return null;
+    return {
+      texto: `${dia}-${MESES_CORTOS_P[k]}-${y}`,
+      formas: [`${y}-${mm}-${dd}`, `${dia} de ${MESES_LARGOS_P[k]}`, `${dia}-${MESES_CORTOS_P[k]}`, `${dia} ${MESES_CORTOS_P[k]}`, `${dia}/${Number(mm)}/`, `${dd}/${mm}/`],
+    };
+  }
+  const m = /^(\d{4})-(\d{2})$/.exec(corte);
+  if (m) {
+    const [, y, mm] = m;
+    const k = Number(mm) - 1;
+    if (k < 0 || k > 11) return null;
+    return { texto: `${MESES_LARGOS_P[k]} ${y}`, formas: [`${MESES_LARGOS_P[k]} ${y}`, `${MESES_LARGOS_P[k]} de ${y}`, `${y}-${mm}`] };
+  }
+  return null;
+}
+
+/**
+ * Toda respuesta dice de qué reporte y fecha salen sus cifras. Para cada tabla (fuente y corte) cuya fecha no aparece en el
+ * texto, una línea "Datos: <fuente> al <fecha>." Vacío si ya dice todas.
+ */
+export function lineaDeCortes(texto: string, tablas: TablaConsulta[]): string {
+  const t = normal(texto);
+  const faltan: string[] = [];
+  const vistas = new Set<string>();
+  for (const tb of tablas) {
+    const f = tb.corte ? fechaCorte(tb.corte) : null;
+    if (!f) continue;
+    const k = `${tb.fuente}|${tb.corte}`;
+    if (vistas.has(k)) continue;
+    vistas.add(k);
+    // El día no puede venir pegado a otro dígito: "1 de diciembre" no cuenta dentro de "11 de diciembre".
+    if (f.formas.some((x) => new RegExp(`(^|[^0-9])${escapar(normal(x))}`).test(t))) continue;
+    faltan.push(`${tb.fuente} al ${f.texto}`);
+  }
+  return faltan.length ? `Datos: ${faltan.join("; ")}.` : "";
 }
 
 export type Contestacion = { respuesta: string; fuentes: Fuente[]; entregas: Entrega[]; tablas: TablaConsulta[]; aviso: Propuesta | null; sin_datos: boolean };
@@ -520,6 +571,9 @@ export async function responder(env: Cloudflare.Env, pregunta: string, antes: Vu
     .filter((f) => ctx.archivos[f] && !entregadas.has(f) && entregadas.add(f))
     .slice(0, MAX_ENTREGAS)
     .map((f) => ctx.archivos[f]);
+  // La fecha del corte, si Claude no la dijo: de las tablas que se muestran, o de todas las que trajeron datos.
+  const linea = lineaDeCortes(texto, tablas.length ? tablas : devueltas.filter((t) => t.filas.length));
+  if (linea) texto = `${texto} ${linea}`;
   p.final = leida.sin_datos ? "sin_datos" : "ok";
   return { respuesta: texto, fuentes, entregas, tablas, aviso, sin_datos: leida.sin_datos };
 }

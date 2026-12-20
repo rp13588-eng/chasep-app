@@ -162,14 +162,26 @@ export async function consultarFinanciamiento(p: Presupuesto, entrada: EntradaFi
         });
       }
     }
+    // Renglón Total por periodo: Σ financiadas ÷ Σ totales de todos los subterritorios de la tabla.
+    if (!unaSub) {
+      for (const per of buenos) {
+        const suyas = datos.filter((r) => r.periodo === per);
+        if (!suyas.length) continue;
+        const a = suyas.reduce((t, r) => t + r.a, 0);
+        const b = suyas.reduce((t, r) => t + r.b, 0);
+        const valor = b > 0 ? (a / b) * 100 : null;
+        filas.push({ grupo: buenos.length === 1 ? "Total" : `Total · ${mes(per)}`, celdas: conDif("TOTAL", valor, ["—", "—", "—", entero(a), entero(b)]), barra: valor });
+      }
+    }
     notas.push("Por subterritorio solo hay financiamiento (órdenes financiadas ÷ totales de sus distribuidores) y órdenes.");
   }
   if (!filas.length) return vacia();
+  const tot = filas.filter((f) => f.grupo.startsWith("Total"));
   if (filas.length > MAX_FILAS) {
-    notas.push(`Mostrando ${MAX_FILAS} de ${filas.length} filas.`);
-    filas = filas.slice(0, MAX_FILAS);
+    notas.push(`Mostrando ${MAX_FILAS - tot.length} de ${filas.length - tot.length} filas, más los totales.`);
+    filas = [...filas.filter((f) => !tot.includes(f)).slice(0, MAX_FILAS - tot.length), ...tot];
   }
-  const resumen = filas.slice(0, 4).map((f) => `${f.grupo}: ${f.celdas[0]} financiado`).join("; ");
+  const resumen = [...tot.slice(-1), ...filas.filter((f) => !tot.includes(f))].slice(0, 4).map((f) => `${f.grupo}: ${f.celdas[0]} financiado`).join("; ");
   return {
     id: "", titulo, columnas: [primera, "Financiamiento %", ...(conColumnaDif ? ["Dif. vs anterior"] : []), "Reserva", "Mora 0–30", "Mora 31+", "Órdenes financiadas", "Órdenes totales"],
     filas, nota: notas.join(" ") || null, faltan, resumen: `${resumen}.`, fuente, corte: ultimo, ruta,

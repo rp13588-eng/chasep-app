@@ -167,9 +167,16 @@ export async function consultarComprasVentas(p: Presupuesto, entrada: EntradaCom
   if (entrada.orden === "mayor") grupos = [...elegidos].sort((x, y) => clave(y) - clave(x));
   else if (entrada.orden === "menor") grupos = [...elegidos].sort((x, y) => clave(x) - clave(y));
   if (grupos.length > limite) {
-    notas.push(`Mostrando ${limite} de ${grupos.length} grupos.`);
+    notas.push(`Mostrando ${limite} de ${grupos.length} grupos (el total suma solo los mostrados).`);
     grupos = grupos.slice(0, limite);
   }
+  // Renglón Total con 2 o más grupos que no se enciman (en "red", CHASEP GLOBAL ya es el total de las dos redes).
+  const conTotal = grupos.length >= 2 && (por !== "red" || !grupos.includes("CHASEP GLOBAL"));
+  const etiquetaTotal = por === "red" ? "Total (CHASEP + MEJAB)" : `Total (${grupos.length} ${ETIQUETA_POR[por]})`;
+  const sumaTotal = (meses: string[]) => grupos.reduce((t, g) => {
+    const x = suma(g, meses);
+    return { a: t.a + x.a, b: t.b + x.b };
+  }, { a: 0, b: 0 });
 
   let columnas: string[];
   let tabla: { grupo: string; celdas: string[]; barra: number | null }[];
@@ -178,14 +185,18 @@ export async function consultarComprasVentas(p: Presupuesto, entrada: EntradaCom
     if (meses.length < usados.length) notas.push(`Solo los últimos ${MAX_PERIODOS} meses.`);
     columnas = [grupos.length === 1 ? "Mes" : "Grupo · mes", fuente === "ventas" ? "Ventas" : "Compras", "Año anterior", "Dif.", "%"];
     tabla = grupos.flatMap((g) => meses.map((m) => ({ grupo: grupos.length === 1 ? nombreMes(m) : `${g} · ${nombreMes(m)}`, celdas: celdas(suma(g, [m])), barra: suma(g, [m]).a })));
-    if (tabla.length > MAX_FILAS) {
-      notas.push(`Mostrando ${MAX_FILAS} de ${tabla.length} filas.`);
-      tabla = tabla.slice(0, MAX_FILAS);
+    const totales = conTotal ? meses.map((m) => ({ grupo: `${etiquetaTotal} · ${nombreMes(m)}`, celdas: celdas(sumaTotal([m])), barra: null })) : [];
+    // Los renglones Total nunca se cortan: si no cabe todo, se cortan los de los grupos.
+    if (tabla.length + totales.length > MAX_FILAS) {
+      notas.push(`Mostrando ${MAX_FILAS - totales.length} de ${tabla.length} filas de grupos, más los totales.`);
+      tabla = tabla.slice(0, MAX_FILAS - totales.length);
     }
+    tabla = [...tabla, ...totales];
   } else {
     const uno = validos.length === 1;
     columnas = ["Grupo", ...validos.flatMap((v) => (uno ? [v.etiqueta, "Año anterior", "Dif.", "%"] : [v.etiqueta, `${v.etiqueta} · Año anterior`, `${v.etiqueta} · Dif.`, `${v.etiqueta} · %`]))];
     tabla = grupos.map((g) => ({ grupo: g, celdas: validos.flatMap((v) => celdas(suma(g, v.meses))), barra: suma(g, validos.at(-1)!.meses).a }));
+    if (conTotal) tabla.push({ grupo: etiquetaTotal, celdas: validos.flatMap((v) => celdas(sumaTotal(v.meses))), barra: null });
   }
 
   for (const d of disponibles.filter((x) => x.parcial && usados.includes(x.mes))) {
@@ -193,7 +204,7 @@ export async function consultarComprasVentas(p: Presupuesto, entrada: EntradaCom
     notas.unshift(`${mayus(nombreMes(d.mes))} es parcial (al ${Number(dia)} de ${MESES_LARGOS[Number(d.mes.slice(4)) - 1]}).`);
   }
   const ultimo = validos.at(-1)!;
-  const resumen = tabla
+  const resumen = [...tabla.filter((f) => f.grupo.startsWith("Total (")).slice(0, 1), ...tabla.filter((f) => !f.grupo.startsWith("Total ("))]
     .slice(0, 4)
     .map((f) => `${f.grupo}: ${f.celdas[0]} (${mesAMes ? "" : `${ultimo.etiqueta}, `}${f.celdas[3]} vs año anterior)`)
     .join("; ");

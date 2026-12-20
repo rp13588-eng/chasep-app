@@ -82,6 +82,13 @@ describe("financiamiento", () => {
     expect(alfa.celdas).toEqual(["50.0%", "—", "—", "—", "4", "8"]);
     expect(t.filas.find((f) => f.grupo === "BETA")!.celdas[0]).toBe("40.0%");
     expect(t.filas.some((f) => f.grupo === "GAMMA")).toBe(false);
+    // Renglón Total: Σ financiadas ÷ Σ totales de los subterritorios de la tabla.
+    const subs = t.filas.filter((f) => f.grupo !== "Total");
+    const tot = t.filas.at(-1)!;
+    expect(tot.grupo).toBe("Total");
+    const suma = (k: number) => subs.reduce((n, f) => n + Number(f.celdas[k]), 0);
+    expect(tot.celdas.slice(4)).toEqual([String(suma(4)), String(suma(5))]);
+    expect(tot.celdas[0]).toBe(`${((suma(4) / suma(5)) * 100).toFixed(1)}%`);
   });
 
   it("un mes con dist_dudoso no da detalle por subterritorio y lo dice en la nota", async () => {
@@ -198,6 +205,9 @@ describe("oficina", () => {
     const todas = await of({});
     expect(todas.columnas[0]).toBe("Sucursal · quincena");
     expect(todas.filas.map((f) => f.grupo)).toContain("Sur Ensayo · 2026-10-2");
+    // Con dos sucursales en la misma quincena, su total; una quincena de una sola no lleva total.
+    expect(todas.filas.find((f) => f.grupo === "Total · 2026-10-2")!.celdas.at(-1)).toBe("$7,234");
+    expect(todas.filas.some((f) => f.grupo === "Total · 2026-11-1")).toBe(false);
   });
 
   it("encuentra la sucursal dictada con otra ortografía", async () => {

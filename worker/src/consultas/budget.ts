@@ -115,12 +115,30 @@ export async function consultarBudget(p: Presupuesto, entrada: EntradaBudget): P
       return { grupo: unCorte ? g : solo ? etiqueta(c) : `${g} · ${etiqueta(c)}`, celdas: cs, barra: r.pct };
     });
   });
-  if (tabla.length > MAX_FILAS) {
-    notas.push(`Mostrando ${MAX_FILAS} de ${tabla.length} filas.`);
-    tabla = tabla.slice(0, MAX_FILAS);
+  // Renglón Total con 2 o más subterritorios pedidos que no son ya un total (CHASEP DIRECTO, MEJAB GLOBAL…): suma meta y compras.
+  const esTotal = (g: string) => /TOTAL|DIRECTO|GLOBAL/.test(g);
+  const totales: typeof tabla = [];
+  if (cadenas(entrada.grupos, MAX_GRUPOS).length && grupos.length >= 2 && !grupos.some(esTotal)) {
+    const etiquetaTotal = `Total (${grupos.length} subterritorios)`;
+    let anterior: number | null = null;
+    elegidos.forEach((c, i) => {
+      const suyas = grupos.map((g) => filas.find((f) => f.sub === g && f.fecha === c.fecha && f.corte === c.corte)).filter((f): f is FilaBudget => !!f);
+      if (!suyas.length) return;
+      const suma = { ...suyas[0], sub: etiquetaTotal, meta: suyas.reduce((t, f) => t + (f.meta ?? 0), 0), compras: suyas.reduce((t, f) => t + (f.compras ?? 0), 0) };
+      const r = celdas(suma, c);
+      const dif = i > 0 && r.pct !== null && anterior !== null ? puntos(r.pct - anterior) : "—";
+      anterior = r.pct;
+      const cs = unCorte ? [r.meta, r.compras, r.falta, porcentaje(r.pct, false), r.ritmo] : [r.meta, r.compras, r.falta, porcentaje(r.pct, false), dif, r.ritmo];
+      totales.push({ grupo: unCorte ? etiquetaTotal : `${etiquetaTotal} · ${etiqueta(c)}`, celdas: cs, barra: r.pct });
+    });
   }
+  if (tabla.length + totales.length > MAX_FILAS) {
+    notas.push(`Mostrando ${MAX_FILAS - totales.length} de ${tabla.length} filas, más los totales.`);
+    tabla = tabla.slice(0, MAX_FILAS - totales.length);
+  }
+  tabla = [...tabla, ...totales];
   const ultimo = elegidos.at(-1)!;
-  const resumen = tabla.slice(0, 4).map((f) => `${f.grupo}: ${f.celdas[3]} de la meta, faltan ${f.celdas[2]}, ritmo ${f.celdas.at(-1)}`).join("; ");
+  const resumen = [...totales.slice(-1), ...tabla.filter((f) => !totales.includes(f))].slice(0, 4).map((f) => `${f.grupo}: ${f.celdas[3]} de la meta, faltan ${f.celdas[2]}, ritmo ${f.celdas.at(-1)}`).join("; ");
   return {
     id: "", titulo, columnas: [unCorte ? "Subterritorio" : solo ? "Corte" : "Subterritorio · corte", "Meta", "Compras", "Falta", "%", ...(unCorte ? [] : ["Dif. vs anterior"]), "Ritmo"],
     filas: tabla, nota: notas.join(" ") || null, faltan, resumen: `${resumen}.`, fuente, corte: ultimo.fecha, ruta,

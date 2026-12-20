@@ -116,8 +116,9 @@ describe("compras y ventas", () => {
 
   it("ordena por mayor o menor y respeta el límite", async () => {
     const mayor = await cv({ periodos: ["202611"], orden: "mayor", limite: 2 });
-    expect(mayor.filas.map((f) => f.grupo)).toEqual(["ALFA", "GAMMA"]);
+    expect(mayor.filas.map((f) => f.grupo)).toEqual(["ALFA", "GAMMA", "Total (2 subterritorios)"]);
     expect(mayor.nota).toContain("2 de 3");
+    expect(mayor.nota).toContain("solo los mostrados");
     const menor = await cv({ periodos: ["202611"], orden: "menor", limite: 1 });
     expect(menor.filas.map((f) => f.grupo)).toEqual(["BETA"]);
   });
@@ -125,8 +126,23 @@ describe("compras y ventas", () => {
   it("por red usa CHASEP GLOBAL, CHASEP y MEJAB; por distribuidor lleva el número", async () => {
     const r = await cv({ por: "red", grupos: ["global", "mejab"], periodos: ["202611"] });
     expect(r.filas.map((f) => f.grupo)).toEqual(["CHASEP GLOBAL", "MEJAB"]);
+    const dos = await cv({ por: "red", grupos: ["chasep", "mejab"], periodos: ["202611"] });
+    expect(dos.filas.map((f) => f.grupo)).toEqual(["CHASEP", "MEJAB", "Total (CHASEP + MEJAB)"]);
+    const g = await cv({ por: "red", grupos: ["global"], periodos: ["202611"] });
+    expect(dos.filas.at(-1)!.celdas[0]).toBe(g.filas[0].celdas[0]);
     const d = await cv({ por: "distribuidor", grupos: ["ana uno (100)"], periodos: ["202611"] });
     expect(d.filas[0].grupo).toBe("Ana Uno (100)");
+  });
+
+  it("varios grupos llevan renglón Total, también mes a mes, sin barra", async () => {
+    const t = await cv({ grupos: ["ALFA", "BETA"], periodos: ["202611"] });
+    const tot = t.filas.at(-1)!;
+    expect(tot.grupo).toBe("Total (2 subterritorios)");
+    expect(tot.barra).toBeNull();
+    expect(t.resumen.startsWith("Total (2 subterritorios)")).toBe(true);
+    const m = await cv({ grupos: ["ALFA", "BETA"], periodos: ["202610-202611"], vista: "mes_a_mes" });
+    expect(m.filas.filter((f) => f.grupo.startsWith("Total (2 subterritorios) · ")).length).toBe(2);
+    expect((await cv({ grupos: ["ALFA"], periodos: ["202611"] })).filas.some((f) => f.grupo.startsWith("Total"))).toBe(false);
   });
 
   it("usa como máximo 3 consultas a D1", async () => {
@@ -184,10 +200,21 @@ describe("budget", () => {
 
   it("varios grupos y cortes: una fila por grupo y corte", async () => {
     const t = await bud({ grupos: ["ALFA", "BETA"], cortes: ["D06", "D13"] });
-    expect(t.filas.map((f) => f.grupo)).toEqual(["ALFA · D06 (2026-12-06)", "ALFA · D13 (2026-12-13)", "BETA · D06 (2026-12-06)", "BETA · D13 (2026-12-13)"]);
-    expect(t.filas.map((f) => f.celdas[4])).toEqual(["—", "+20.0 pts", "—", "+5.0 pts"]);
+    expect(t.filas.map((f) => f.grupo)).toEqual([
+      "ALFA · D06 (2026-12-06)", "ALFA · D13 (2026-12-13)", "BETA · D06 (2026-12-06)", "BETA · D13 (2026-12-13)",
+      "Total (2 subterritorios) · D06 (2026-12-06)", "Total (2 subterritorios) · D13 (2026-12-13)",
+    ]);
+    expect(t.filas.map((f) => f.celdas[4])).toEqual(["—", "+20.0 pts", "—", "+5.0 pts", "—", "+12.5 pts"]);
+    // El total suma meta y compras y saca Falta y % de la suma.
+    expect(t.filas.at(-1)!.celdas.slice(0, 4)).toEqual(["$20,000", "$5,500", "$14,500", "27.5%"]);
+    expect(t.resumen.startsWith("Total (2 subterritorios)")).toBe(true);
     expect(t.resumen).toContain("ritmo");
     expect(t.resumen).not.toContain("ritmo +");
+  });
+
+  it("un solo grupo, todos o un grupo que ya es total no llevan renglón Total", async () => {
+    expect((await bud({ grupos: ["BETA"] })).filas.map((f) => f.grupo)).toEqual(["BETA"]);
+    expect((await bud({})).filas.some((f) => f.grupo.startsWith("Total ("))).toBe(false);
   });
 
   it("un corte que no existe dice cuáles hay", async () => {

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cabecerasClaude, encolarClaude, forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
 import { fijarAgendaSimulada, llamadasGmailSimuladas } from "../src/gmail-simulado";
 import { app } from "../src/index";
-import { armarContexto, fechaHumana, LIMITE_MS, nuevaPlatica, responder, resumenConsulta, sinRespaldoPregunta, textoAgenda } from "../src/pregunta";
+import { armarContexto, fechaCorte, fechaHumana, LIMITE_MS, lineaDeCortes, nuevaPlatica, responder, resumenConsulta, sinRespaldoPregunta, textoAgenda } from "../src/pregunta";
 import { contarConsultas, ingestar, sesionDePrueba, subirArchivo } from "./ayudas";
 
 const E = { ...env, CLAUDE_SIMULADO: "1", CORREO_SIMULADO: "1" } as Cloudflare.Env;
@@ -76,6 +76,24 @@ describe("piezas", () => {
     expect(ok).toBe("Hoy (2026-12-13): todo el día Pago de la renta; 9:00–10:30 Junta (Oficina).");
     expect(textoAgenda("Hoy", "2026-12-13", { estado: "sin_permiso", eventos: [] })).toContain("falta el permiso de Calendar");
     expect(textoAgenda("Mañana", "2026-12-14", { estado: "ok", eventos: [] })).toBe("Mañana (2026-12-14): sin eventos.");
+  });
+});
+
+describe("fecha del corte en la respuesta", () => {
+  const tb = (fuente: string, corte: string | null) => ({ id: "T1", titulo: "", columnas: [], filas: [], nota: null, faltan: [], resumen: "", fuente, corte, ruta: null });
+  it("fechaCorte escribe días y meses", () => {
+    expect(fechaCorte("2026-12-01")?.texto).toBe("1-dic-2026");
+    expect(fechaCorte("2026-09")?.texto).toBe("septiembre 2026");
+    expect(fechaCorte("corte raro")).toBeNull();
+  });
+  it("lineaDeCortes agrega solo las fechas que el texto no dice, una vez por fuente y corte", () => {
+    const tablas = [tb("HyCite · Mexico Purchase Growth", "2026-12-01"), tb("Budget", "2026-12-13"), tb("Budget", "2026-12-13"), tb("Radiografía", null)];
+    expect(lineaDeCortes("Vas bien.", tablas)).toBe("Datos: HyCite · Mexico Purchase Growth al 1-dic-2026; Budget al 13-dic-2026.");
+    expect(lineaDeCortes("HyCite al 1 de diciembre y budget al 13-dic.", tablas)).toBe("");
+    expect(lineaDeCortes("Budget del 13 de diciembre de 2026.", tablas)).toBe("Datos: HyCite · Mexico Purchase Growth al 1-dic-2026.");
+  });
+  it("el 1 de diciembre no cuenta dentro del 11 de diciembre", () => {
+    expect(lineaDeCortes("Al 11 de diciembre.", [tb("HyCite", "2026-12-01")])).toBe("Datos: HyCite al 1-dic-2026.");
   });
 });
 
@@ -374,6 +392,7 @@ describe("la plática con Opus 5.5", () => {
     stop_reason: "end_turn",
     ...extra,
   });
+  const usarSolo = (id: string, name = "compras_ventas", input: unknown = CV) => ({ content: [usar(id, name, input)] });
   const conAntes = (texto: string, antes: unknown, entorno = E) =>
     pedir("/pregunta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto, antes }) }, entorno);
   const hoyCdmx = () => new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 10);
@@ -403,6 +422,23 @@ describe("la plática con Opus 5.5", () => {
     expect(d.respuesta).toContain("$1,200");
     expect(d.fuentes).toEqual([{ titulo: "Portal Hycite · compras · corte 2026-11-28", ruta: "#/reporte/chasep_interno" }]);
     expect(d).not.toHaveProperty("comparativo");
+  });
+
+  it("si Claude no dice la fecha del corte, la respuesta la agrega; si la dice, no se repite", async () => {
+    encolarClaude(usarSolo("toolu_1"), final({ respuesta: "ALFA compró $1,200.", tablas: ["T1"] }));
+    const sin = await (await preguntar("¿Cuánto compró ALFA?")).json<{ respuesta: string }>();
+    expect(sin.respuesta).toBe("ALFA compró $1,200. Datos: Portal Hycite · compras al 28-nov-2026.");
+    encolarClaude(usarSolo("toolu_1"), final({ respuesta: "ALFA compró $1,200 al 28 de noviembre.", tablas: ["T1"] }));
+    const con = await (await preguntar("¿Cuánto compró ALFA?")).json<{ respuesta: string }>();
+    expect(con.respuesta).toBe("ALFA compró $1,200 al 28 de noviembre.");
+  });
+
+  it("un grupo de subterritorios trae su renglón Total en la tabla", async () => {
+    encolarClaude(usarSolo("toolu_1", "compras_ventas", { ...CV, grupos: ["ALFA", "BETA"] }), final({ respuesta: "Juntos van en $1,650 al 28-nov-2026.", tablas: ["T1"] }));
+    const r = await preguntar("¿Cómo van ALFA y BETA juntos?");
+    expect(r.status).toBe(200);
+    const d = await r.json<{ tablas: { filas: { grupo: string; celdas: string[] }[] }[] }>();
+    expect(d.tablas[0].filas.map((f) => [f.grupo, f.celdas[0]])).toEqual([["ALFA", "$1,200"], ["BETA", "$450"], ["Total (2 subterritorios)", "$1,650"]]);
   });
 
   it("la segunda vuelta trae la respuesta de Claude tal cual (con su pensamiento) y el tool_result con la tabla", async () => {

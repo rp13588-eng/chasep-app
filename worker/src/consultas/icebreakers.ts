@@ -1,18 +1,19 @@
 // Consulta de Pregúntale: Icebreakers por subterritorio o en total, un mes o el año acumulado, contra el año anterior.
 // Fuente: el data.json público del dashboard (el del encabezado); si no contesta, la copia historico/icebreakers.json de R2,
 // que es el estado de la Mac (sin subterritorio: solo la red de cada distribuidor). Solo lectura.
-import { agruparIcebreakers, SIN_CLASIFICAR, type SubIce } from "../encabezados";
-import { porcentaje } from "../historico";
+import { agruparIcebreakers, cifra, SIN_CLASIFICAR, type SubIce } from "../encabezados";
+import { buscarGrupo, clave, porcentaje } from "../historico";
 import { type CacheR2, difEntero, entero, leerJson, MESES_LARGOS, mayusc } from "./r2";
 import { type Presupuesto, type TablaConsulta, tablaVacia } from "./tabla";
 
-export type EntradaIcebreakers = { anio: number; mes: number; por: "subterritorio" | "total" };
+export type EntradaIcebreakers = { anio: number; mes: number; por: "subterritorio" | "total"; subterritorios?: string[] };
 
 export const HERR_ICEBREAKERS = {
   name: "icebreakers",
   description:
     "Icebreakers (cantidad) por subterritorio o en total, contra el mismo periodo del año anterior (Año anterior, Dif. y %). " +
-    "anio y mes: 1 a 12, o 0 para enero al último mes cargado de ese año. El mes en curso va parcial y se compara con el mismo tramo del año anterior.",
+    "anio y mes: 1 a 12, o 0 para enero al último mes cargado de ese año. El mes en curso va parcial y se compara con el mismo tramo del año anterior. " +
+    "subterritorios: solo esos (por ejemplo los de un líder), con su renglón Total; vacío = todos, y el Total es de todo el territorio.",
   strict: true,
   input_schema: {
     type: "object",
@@ -20,8 +21,9 @@ export const HERR_ICEBREAKERS = {
       anio: { type: "integer", description: "Año, por ejemplo 2026." },
       mes: { type: "integer", description: "1 a 12, o 0 = acumulado de enero al último mes cargado." },
       por: { type: "string", enum: ["subterritorio", "total"] },
+      subterritorios: { type: "array", items: { type: "string" }, description: "Nombres de subterritorios; vacío = todos." },
     },
-    required: ["anio", "mes", "por"],
+    required: ["anio", "mes", "por", "subterritorios"],
     additionalProperties: false,
   },
 } as const;
@@ -110,10 +112,29 @@ export async function consultarIcebreakers(p: Presupuesto, cache: CacheR2, e: En
   if (sinComparar.length) faltan.push(`No hay datos de ${mes === 0 ? `enero a ${MESES_LARGOS[m - 1]} de ` : `${MESES_LARGOS[m - 1]} de `}${anio - 1} para comparar. ${hay}`);
   const celdas = (c: SubIce["mes"]) =>
     sinComparar.length ? [entero(c.actual), "—", "—", "—"] : [entero(c.actual), entero(c.anterior), difEntero(c.actual - c.anterior), porcentaje(c.pct)];
-  const subs = g.subs.filter((x) => medida(x).actual || medida(x).anterior).sort(
+  // Solo los subterritorios pedidos (por nombre, aunque venga dictado); su Total es la suma de ellos.
+  const pedidos = (Array.isArray(e.subterritorios) ? e.subterritorios : []).filter((x) => typeof x === "string" && x.trim()).slice(0, 30);
+  let elegidos: Set<string> | null = null;
+  if (pedidos.length) {
+    elegidos = new Set();
+    const nombres = g.subs.map((x) => x.sub);
+    for (const n of pedidos) {
+      const h = buscarGrupo(clave(n), nombres);
+      if (h) elegidos.add(h);
+      else faltan.push(`No encontré ${n} en los subterritorios de Icebreakers.`);
+    }
+    if (!elegidos.size) return vacia();
+  }
+  const subs = g.subs.filter((x) => (elegidos ? elegidos.has(x.sub) : medida(x).actual || medida(x).anterior)).sort(
     (a, b) => (a.sub === SIN_CLASIFICAR ? 1 : 0) - (b.sub === SIN_CLASIFICAR ? 1 : 0) || medida(b).actual - medida(a).actual || a.sub.localeCompare(b.sub),
   );
-  const filas = e.por === "total" ? [{ grupo: "Total", celdas: celdas(medida(g.total)), barra: null }] : subs.map((s) => ({ grupo: s.sub, celdas: celdas(medida(s)), barra: null }));
+  const suma = elegidos
+    ? cifra(subs.reduce((t, x) => t + medida(x).actual, 0), subs.reduce((t, x) => t + medida(x).anterior, 0))
+    : medida(g.total);
+  const etiquetaTotal = elegidos ? `Total (${subs.length} subterritorios)` : "Total";
+  const filas = e.por === "total" && !elegidos ? [{ grupo: "Total", celdas: celdas(suma), barra: null as number | null }] : subs.map((s) => ({ grupo: s.sub, celdas: celdas(medida(s)), barra: null as number | null }));
+  // Por subterritorio, siempre con el renglón Total al final.
+  if ((e.por !== "total" || elegidos) && subs.length >= 2) filas.push({ grupo: etiquetaTotal, celdas: celdas(suma), barra: null });
   const periodo = mes === 0 ? (m === 1 ? `enero ${anio}` : `enero a ${MESES_LARGOS[m - 1]} ${anio}`) : `${MESES_LARGOS[m - 1]} ${anio}`;
 
   const notas: string[] = [];
@@ -125,9 +146,10 @@ export async function consultarIcebreakers(p: Presupuesto, cache: CacheR2, e: En
     notas.push(`${mayusc(MESES_LARGOS[m - 1])} es parcial${dia ? ` (al ${dia} de ${MESES_LARGOS[m - 1]})` : ""} y se compara con el mismo tramo del año anterior.`);
   }
   if (respaldo) notas.push("Datos de la copia de respaldo (el dashboard no contestó): sin subterritorio, van por red.");
-  const resumen = filas.slice(0, 4).map((f) => `${f.grupo}: ${f.celdas[0]} (${f.celdas[3]} vs año anterior)`).join("; ");
+  const esTot = (f: { grupo: string }) => f.grupo.startsWith("Total");
+  const resumen = [...filas.filter(esTot), ...filas.filter((f) => !esTot(f))].slice(0, 4).map((f) => `${f.grupo}: ${f.celdas[0]} (${f.celdas[3]} vs año anterior)`).join("; ");
   return {
-    id: "", titulo: `${TITULO} · ${periodo}`, columnas: [respaldo ? "Red" : e.por === "total" ? "Grupo" : "Subterritorio", "Icebreakers", "Año anterior", "Dif.", "%"],
+    id: "", titulo: `${TITULO} · ${periodo}`, columnas: [respaldo ? "Red" : e.por === "total" && !elegidos ? "Grupo" : "Subterritorio", "Icebreakers", "Año anterior", "Dif.", "%"],
     filas, nota: notas.join(" ") || null, faltan, resumen: `${resumen}.`, fuente, corte, ruta,
   };
 }

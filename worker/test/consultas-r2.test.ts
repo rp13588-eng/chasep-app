@@ -159,7 +159,7 @@ describe("hycite_mexico · directores por nombre", () => {
   it("encuentra por parte del nombre y sin acentos, con su lugar real en México y en el orden pedido", async () => {
     await poner("crecimiento", conNombres);
     const t = await pedir(["Alvaro Torres", "ruiz pena"]);
-    expect(celdas(t).map((x) => [x[0], x[1]])).toEqual([["ÁLVARO TORRES DÍAZ", "2"], ["JOSE ÁLVARO RUIZ PEÑA", "4"]]);
+    expect(celdas(t).map((x) => [x[0], x[1]])).toEqual([["ÁLVARO TORRES DÍAZ", "2"], ["JOSE ÁLVARO RUIZ PEÑA", "4"], ["Total (2 directores)", "—"]]);
     expect(celdas(t)[0]).toEqual(["ÁLVARO TORRES DÍAZ", "2", "$750", "$600", "$150", "+25.0%"]);
     expect(t.faltan).toEqual([]);
     expect(t.resumen).toContain("ÁLVARO TORRES DÍAZ");
@@ -199,7 +199,7 @@ describe("hycite_mexico · directores por nombre", () => {
   it("los repetidos salen una vez, los vacíos se ignoran y busca a lo más 10", async () => {
     await poner("crecimiento", conNombres);
     const t = await pedir(["Torres", "ALVARO TORRES DIAZ", "  ", ...Array(10).fill("ruiz")]);
-    expect(celdas(t).map((x) => x[0])).toEqual(["ÁLVARO TORRES DÍAZ", "JOSE ÁLVARO RUIZ PEÑA"]);
+    expect(celdas(t).map((x) => x[0])).toEqual(["ÁLVARO TORRES DÍAZ", "JOSE ÁLVARO RUIZ PEÑA", "Total (2 directores)"]);
     expect(t.faltan.join(" ")).toContain("primeros 10");
   });
 });
@@ -211,15 +211,24 @@ describe("icebreakers", () => {
     dashboard();
     const t = await consultarIcebreakers(presupuesto(), cacheNueva(), { anio: 2026, mes: 11, por: "subterritorio" });
     expect(t.columnas).toEqual(["Subterritorio", "Icebreakers", "Año anterior", "Dif.", "%"]);
-    expect(celdas(t)).toEqual([["ALFA", "12", "9", "3", "+33.3%"], ["BETA", "4", "0", "4", "—"]]);
+    expect(celdas(t)).toEqual([["ALFA", "12", "9", "3", "+33.3%"], ["BETA", "4", "0", "4", "—"], ["Total", "16", "9", "7", "+77.8%"]]);
     expect(t.fuente).toBe("Dashboard Icebreakers");
     expect(t.corte).toBe("2026-12-06");
+  });
+
+  it("solo los subterritorios pedidos, con el Total de ellos (no el del territorio)", async () => {
+    dashboard();
+    const t = await consultarIcebreakers(presupuesto(), cacheNueva(), { anio: 2026, mes: 11, por: "subterritorio", subterritorios: ["alfa", "Beta"] });
+    expect(celdas(t)).toEqual([["ALFA", "12", "9", "3", "+33.3%"], ["BETA", "4", "0", "4", "—"], ["Total (2 subterritorios)", "16", "9", "7", "+77.8%"]]);
+    const uno = await consultarIcebreakers(presupuesto(), cacheNueva(), { anio: 2026, mes: 11, por: "subterritorio", subterritorios: ["ALFA", "ZETA"] });
+    expect(celdas(uno)).toEqual([["ALFA", "12", "9", "3", "+33.3%"]]);
+    expect(uno.faltan.join(" ")).toContain("No encontré ZETA");
   });
 
   it("el mes abierto se compara contra prev_same, con nota de parcial", async () => {
     dashboard();
     const t = await consultarIcebreakers(presupuesto(), cacheNueva(), { anio: 2026, mes: 12, por: "subterritorio" });
-    expect(celdas(t)).toEqual([["ALFA", "3", "5", "-2", "-40.0%"], ["BETA", "1", "1", "0", "0.0%"]]);
+    expect(celdas(t)).toEqual([["ALFA", "3", "5", "-2", "-40.0%"], ["BETA", "1", "1", "0", "0.0%"], ["Total", "4", "6", "-2", "-33.3%"]]);
     expect(t.nota).toContain("parcial");
   });
 

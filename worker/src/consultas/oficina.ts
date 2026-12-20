@@ -94,10 +94,20 @@ export async function consultarOficina(p: Presupuesto, entrada: EntradaOficina):
       const t = JSON.parse(q.totales_json) as Partial<Record<(typeof PARTES)[number], number>>;
       return { grupo: varias ? `${nombre(q.sucursal)} · ${q.id}` : q.id, celdas: PARTES.map((k) => (typeof t[k] === "number" ? pesos(t[k]!) : "—")), barra: null as number | null };
     });
-    if (filas.length > MAX_FILAS) {
-      notas.push(`Mostrando ${MAX_FILAS} de ${filas.length} filas.`);
-      filas = filas.slice(0, MAX_FILAS);
+    // Con varias sucursales, un renglón Total por quincena que tengan dos o más.
+    const totales: typeof filas = [];
+    if (varias) {
+      for (const id of [...new Set(qs.map((q) => q.id))]) {
+        const suyas = qs.filter((q) => q.id === id).map((q) => JSON.parse(q.totales_json) as Partial<Record<(typeof PARTES)[number], number>>);
+        if (suyas.length < 2) continue;
+        totales.push({ grupo: `Total · ${id}`, celdas: PARTES.map((k) => pesos(suyas.reduce((t, x) => t + (typeof x[k] === "number" ? x[k]! : 0), 0))), barra: null });
+      }
     }
+    if (filas.length + totales.length > MAX_FILAS) {
+      notas.push(`Mostrando ${MAX_FILAS - totales.length} de ${filas.length} filas, más los totales.`);
+      filas = filas.slice(0, MAX_FILAS - totales.length);
+    }
+    filas = [...filas, ...totales];
     return {
       id: "", titulo, columnas: [varias ? "Sucursal · quincena" : "Quincena", ...COLUMNAS], filas, nota: notas.join(" ") || null, faltan,
       resumen: filas.slice(0, 3).map((f) => `${f.grupo}: total ${f.celdas.at(-1)}`).join("; ") + ".", fuente, corte, ruta: rutaOf,

@@ -128,6 +128,11 @@ export async function consultarHycite(p: Presupuesto, cache: CacheR2, e: Entrada
     // En el orden del lugar (los que no tienen lugar, como "Otros", al final).
     const hallados = buscarDirectores(todas, pedidos, faltan).sort((a, b) => (a.lugar ?? Infinity) - (b.lugar ?? Infinity));
     filas = e.vista === "total" ? [total, ...hallados] : hallados;
+    // Con 2 o más directores, su suma como renglón Total (sin lugar).
+    if (hallados.length >= 2) {
+      const s = (k: "actual" | "anterior") => hallados.reduce((t, f) => t + f.c[k], 0);
+      filas.push({ id: "SUMA", nombre: `Total (${hallados.length} directores)`, c: cifra(s("actual"), s("anterior")), lugar: null });
+    }
   } else if (e.vista === "total") {
     filas = [total, ...propios];
   } else {
