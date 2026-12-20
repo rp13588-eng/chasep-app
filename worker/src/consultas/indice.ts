@@ -49,10 +49,12 @@ async function armarTexto(env: Cloudflare.Env): Promise<string> {
     env.DB.prepare("SELECT red, MIN(periodo) AS desde, MAX(periodo) AS hasta, COUNT(*) AS n FROM fin_territorio GROUP BY red ORDER BY red").all<{ red: string; desde: string; hasta: string; n: number }>(),
     env.DB
       .prepare(
-        `SELECT a.id, a.nombre, (SELECT COUNT(*) FROM oficina_quincenas q WHERE q.sucursal = a.id AND q.ensayo = 0) AS n
-         FROM oficina_ajustes a WHERE a.ensayo = 0 ORDER BY a.id`,
+        // De una sucursal en ensayo solo cuentan sus quincenas del histórico (lo mismo que consulta la herramienta oficina).
+        `SELECT a.id, a.nombre, a.ensayo,
+                (SELECT COUNT(*) FROM oficina_quincenas q WHERE q.sucursal = a.id AND q.ensayo = 0 AND (q.cargada = 1 OR a.ensayo = 0)) AS n
+           FROM oficina_ajustes a ORDER BY a.id`,
       )
-      .all<{ id: number; nombre: string; n: number }>(),
+      .all<{ id: number; nombre: string; ensayo: number; n: number }>(),
   ]);
   const lineas = [base];
   const anios = crec?.years && typeof crec.years === "object" ? Object.keys(crec.years).sort() : [];
@@ -65,22 +67,24 @@ async function armarTexto(env: Cloudflare.Env): Promise<string> {
   if (fin.results.length) {
     lineas.push(`- FINANCIAMIENTO (por red y periodo): ${fin.results.map((r) => `${r.red} ${r.desde} a ${r.hasta} (${r.n} periodos)`).join("; ")}.`);
   }
-  if (suc.results.length) {
-    lineas.push(`- OFICINA (sucursales ya activas): ${suc.results.map((s) => `${s.nombre} (${s.n} quincenas)`).join("; ")}.`);
+  const conQuincenas = suc.results.filter((s) => s.n > 0);
+  if (conQuincenas.length) {
+    lineas.push(`- OFICINA (quincenas por sucursal): ${conQuincenas.map((s) => `${s.nombre} (${s.n} quincenas${s.ensayo ? ", en ensayo: solo del histórico" : ""})`).join("; ")}.`);
   }
   return lineas.join("\n");
 }
 
 /**
  * La huella cambia cuando se carga el histórico, cambia fin_territorio (el cron de financiamiento no toca hist_carga), hay otra
- * quincena de Oficina fuera de ensayo o se sube otro crecimiento.json (trae los directores de HyCite).
+ * quincena de Oficina fuera de ensayo, una sucursal entra o sale de ensayo, o se sube otro crecimiento.json (trae los directores
+ * de HyCite).
  */
 async function huella(env: Cloudflare.Env): Promise<string> {
   const crec = await env.ARCHIVOS.head("historico/crecimiento.json").catch(() => null);
   const f = await env.DB
-    .prepare("SELECT (SELECT MAX(actualizado) FROM hist_carga) AS carga, (SELECT COUNT(*) FROM oficina_quincenas WHERE ensayo = 0) AS q, (SELECT COUNT(*) FROM fin_territorio) AS fn, (SELECT MAX(periodo) FROM fin_territorio) AS fp")
-    .first<{ carga: string | null; q: number; fn: number; fp: string | null }>();
-  return `${f?.carga ?? ""}|${f?.q ?? 0}|${f?.fn ?? 0}|${f?.fp ?? ""}|${crec?.etag ?? ""}`;
+    .prepare("SELECT (SELECT MAX(actualizado) FROM hist_carga) AS carga, (SELECT COUNT(*) FROM oficina_quincenas WHERE ensayo = 0) AS q, (SELECT GROUP_CONCAT(id || ':' || ensayo) FROM oficina_ajustes) AS oe, (SELECT COUNT(*) FROM fin_territorio) AS fn, (SELECT MAX(periodo) FROM fin_territorio) AS fp")
+    .first<{ carga: string | null; q: number; oe: string | null; fn: number; fp: string | null }>();
+  return `${f?.carga ?? ""}|${f?.q ?? 0}|${f?.oe ?? ""}|${f?.fn ?? 0}|${f?.fp ?? ""}|${crec?.etag ?? ""}`;
 }
 
 export async function indiceGuardado(env: Cloudflare.Env): Promise<string> {

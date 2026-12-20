@@ -1,7 +1,8 @@
 // Consulta de Pregúntale: CHASEP Oficina (quincenas ya enviadas o cargadas del histórico). Solo lectura, a lo más 3 consultas a D1.
-// Nunca muestra una sucursal en ensayo ni una quincena en ensayo; dinero en centavos en D1. Solo cuenta lo firme: quincenas
-// enviadas o aprobadas y las del histórico (`cargada`, que entran aprobadas); una regresada a ajustes o a borrador no.
-import { clave, crecimiento, dinero, porcentaje } from "../historico";
+// Nunca muestra una quincena en ensayo; dinero en centavos en D1. Solo cuenta lo firme: quincenas enviadas o aprobadas y las
+// del histórico (`cargada`, que entran aprobadas); una regresada a ajustes o a borrador no. De una sucursal en ensayo solo
+// cuentan las del histórico (datos reales de los Sheets): lo que ella captura en ensayo es de práctica.
+import { buscarGrupo, clave, crecimiento, dinero, porcentaje } from "../historico";
 import { type Presupuesto, type TablaConsulta, tablaVacia } from "./tabla";
 
 export type EntradaOficina = { sucursal: string; quincenas: number; detalle: "totales" | "gastos" };
@@ -10,7 +11,7 @@ export const HERR_OFICINA = {
   name: "oficina",
   description:
     "CHASEP Oficina: totales de las últimas quincenas (sueldos, fijos, variables, caja chica, IMSS, impuestos, honorarios) o gastos por concepto " +
-    "de la última quincena contra el promedio de las anteriores. sucursal vacía = todas las que no están en ensayo. quincenas: de 1 a 12.",
+    "de la última quincena contra el promedio de las anteriores (al menos 3). sucursal vacía = todas (de una en ensayo, solo sus quincenas del histórico). quincenas: de 1 a 12.",
   strict: true,
   input_schema: {
     type: "object",
@@ -29,7 +30,7 @@ const MAX_FILAS = 60;
 const PARTES = ["sueldos", "fijos", "variables", "caja", "imss", "impuestos", "honorarios", "total"] as const;
 const COLUMNAS = ["Sueldos", "Fijos", "Variables", "Caja chica", "IMSS", "Impuestos", "Honorarios", "Total"];
 
-type Sucursal = { id: number; nombre: string };
+type Sucursal = { id: number; nombre: string; ensayo: number };
 type Quincena = { sucursal: number; id: string; fin: string; totales_json: string };
 type Gasto = { sucursal: number; quincena_id: string; nombre: string; monto: number };
 
@@ -42,18 +43,19 @@ export async function consultarOficina(p: Presupuesto, entrada: EntradaOficina):
   const faltan: string[] = [];
   const nombreFuente = (s: Sucursal[]) => (s.length === 1 ? `CHASEP Oficina · ${s[0].nombre}` : "CHASEP Oficina");
   const vacia = (s: Sucursal[] = []) => ({ ...tablaVacia(titulo, nombreFuente(s), faltan), resumen: faltan.join(" ") || "No hay datos para esa consulta.", ruta: s.length ? `#/oficina/${s[0].id}` : null });
-  const n = Math.min(MAX_QUINCENAS, Math.max(1, Math.trunc(Number(entrada.quincenas)) || 1));
+  // En gastos, la última se compara con las anteriores: pide al menos 4 aunque Claude pida 1.
+  const n = Math.min(MAX_QUINCENAS, Math.max(gastos ? 4 : 1, Math.trunc(Number(entrada.quincenas)) || 1));
 
-  const todas = (await p.env.DB.prepare("SELECT id, nombre FROM oficina_ajustes WHERE ensayo = 0 ORDER BY id").all<Sucursal>()).results;
+  const todas = (await p.env.DB.prepare("SELECT id, nombre, ensayo FROM oficina_ajustes ORDER BY id").all<Sucursal>()).results;
   if (!todas.length) {
-    faltan.push("Todavía no hay sucursales de Oficina fuera de ensayo.");
+    faltan.push("Todavía no hay sucursales de Oficina.");
     return vacia();
   }
   const pedida = typeof entrada.sucursal === "string" ? entrada.sucursal.trim() : "";
   let suc = todas;
   if (pedida) {
-    const k = clave(pedida);
-    const s = todas.find((x) => clave(x.nombre) === k) ?? todas.find((x) => clave(x.nombre).includes(k) && k.length >= 3);
+    const hallada = buscarGrupo(clave(pedida), todas.map((x) => x.nombre));
+    const s = todas.find((x) => x.nombre === hallada);
     if (!s) {
       faltan.push(`No encontré la sucursal ${pedida}. Hay: ${todas.map((x) => x.nombre).join(", ")}.`);
       return vacia();
@@ -65,12 +67,19 @@ export async function consultarOficina(p: Presupuesto, entrada: EntradaOficina):
     await p.env.DB.prepare(
       `SELECT sucursal, id, fin, totales_json FROM (
          SELECT sucursal, id, fin, totales_json, ROW_NUMBER() OVER (PARTITION BY sucursal ORDER BY id DESC) AS r FROM oficina_quincenas
-          WHERE ensayo = 0 AND totales_json IS NOT NULL AND (estado IN ('enviada', 'aprobada') OR cargada = 1) AND sucursal IN (SELECT value FROM json_each(?))
+          WHERE ensayo = 0 AND totales_json IS NOT NULL AND sucursal IN (SELECT value FROM json_each(?))
+            AND (cargada = 1 OR (estado IN ('enviada', 'aprobada') AND sucursal IN (SELECT value FROM json_each(?))))
        ) WHERE r <= ? ORDER BY sucursal, id DESC`,
-    ).bind(JSON.stringify(suc.map((s) => s.id)), n).all<Quincena>()
+    ).bind(JSON.stringify(suc.map((s) => s.id)), JSON.stringify(suc.filter((s) => !s.ensayo).map((s) => s.id)), n).all<Quincena>()
   ).results;
-  for (const s of suc) if (!qs.some((q) => q.sucursal === s.id)) faltan.push(`${s.nombre} todavía no tiene quincenas enviadas.`);
+  for (const s of suc) {
+    if (qs.some((q) => q.sucursal === s.id)) continue;
+    // Sin pedirla, una sucursal en ensayo sin histórico ni se menciona; pedida, se dice por qué no hay datos.
+    if (!s.ensayo) faltan.push(`${s.nombre} todavía no tiene quincenas enviadas.`);
+    else if (pedida) faltan.push(`${s.nombre} está en ensayo y no tiene quincenas del histórico (lo que se captura en ensayo es de práctica).`);
+  }
   if (!qs.length) return vacia(suc);
+  suc = suc.filter((s) => qs.some((q) => q.sucursal === s.id));
 
   const varias = suc.length > 1;
   const nombre = (id: number) => suc.find((s) => s.id === id)!.nombre;
@@ -78,6 +87,7 @@ export async function consultarOficina(p: Presupuesto, entrada: EntradaOficina):
   const rutaOf = varias ? "#/oficina" : `#/oficina/${suc[0].id}`;
   const fuente = nombreFuente(suc);
   const notas: string[] = [];
+  for (const s of suc) if (s.ensayo && qs.some((q) => q.sucursal === s.id)) notas.push(`${s.nombre} está en ensayo: solo cuentan sus quincenas del histórico.`);
 
   if (!gastos) {
     let filas = qs.map((q) => {

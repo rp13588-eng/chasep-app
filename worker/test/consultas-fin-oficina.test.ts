@@ -94,11 +94,13 @@ describe("financiamiento", () => {
     expect(m.nota).toContain("dudoso");
   });
 
-  it("riesgo lista solo en_riesgo = 1 de la última fecha", async () => {
+  it("riesgo lista solo en_riesgo = 1 de la última fecha, con nombre y subterritorio de la estructura", async () => {
+    await env.DB.prepare("INSERT OR REPLACE INTO hist_dist (dist, nombre, sub, compania) VALUES ('1', 'DIST UNO', 'ALFA', NULL)").run();
     const t = await fin({ riesgo: true });
-    expect(t.columnas).toEqual(["Distribuidor", "Rank", "CxC", "Reserva %"]);
+    await env.DB.prepare("DELETE FROM hist_dist WHERE dist = '1' AND nombre = 'DIST UNO'").run();
+    expect(t.columnas).toEqual(["Distribuidor", "Nombre", "Subterritorio", "Rank", "CxC", "Reserva %"]);
     expect(t.filas.map((f) => f.grupo)).toEqual(["1", "3"]);
-    expect(t.filas[0].celdas).toEqual(["5", "$12,345", "12.5%"]);
+    expect(t.filas[0].celdas).toEqual(["DIST UNO", "ALFA", "5", "$12,345", "12.5%"]);
     expect(t.corte).toBe("2026-08-01");
     expect(t.nota).toContain("calculado");
   });
@@ -176,12 +178,31 @@ describe("oficina", () => {
     expect((await of({ quincenas: 1 })).filas.length).toBe(1);
   });
 
-  it("una sucursal en ensayo se trata como que no existe y no se muestra", async () => {
+  it("de una sucursal en ensayo nunca sale lo capturado en ensayo; pedida sin histórico, lo dice", async () => {
     const t = await of({ sucursal: "sur ensayo" });
     expect(t.filas).toEqual([]);
-    expect(t.faltan[0]).toContain("No encontré");
-    expect(t.faltan[0]).toContain("Norte");
-    expect(JSON.stringify(t)).not.toContain("Sur Ensayo");
+    expect(t.faltan[0]).toContain("Sur Ensayo está en ensayo");
+    expect(JSON.stringify(t)).not.toContain("8,888");
+    // Sin pedirla, ni se menciona.
+    expect(JSON.stringify(await of({}))).not.toContain("Sur Ensayo");
+  });
+
+  it("de una sucursal en ensayo sí cuentan sus quincenas del histórico, con nota", async () => {
+    const sur = (await env.DB.prepare("SELECT id FROM oficina_ajustes WHERE nombre = 'Sur Ensayo'").first<{ id: number }>())!.id;
+    await Q("2026-10-2", 0, T(123400), 1, sur).run();
+    const t = await of({ sucursal: "Sur Ensayo" });
+    expect(t.filas.map((f) => f.grupo)).toEqual(["2026-10-2"]);
+    expect(t.filas[0].celdas.at(-1)).toBe("$1,234");
+    expect(t.nota).toContain("Sur Ensayo está en ensayo");
+    expect(JSON.stringify(t)).not.toContain("8,888");
+    const todas = await of({});
+    expect(todas.columnas[0]).toBe("Sucursal · quincena");
+    expect(todas.filas.map((f) => f.grupo)).toContain("Sur Ensayo · 2026-10-2");
+  });
+
+  it("encuentra la sucursal dictada con otra ortografía", async () => {
+    await env.DB.prepare("UPDATE oficina_ajustes SET nombre = 'Boulevares' WHERE id = 1").run();
+    expect((await of({ sucursal: "Bulevares" })).filas.length).toBe(3);
   });
 
   it("sucursal inexistente → faltan con las que hay", async () => {
@@ -205,9 +226,17 @@ describe("oficina", () => {
     expect(JSON.stringify(t)).not.toContain("777");
   });
 
-  it("gastos con una sola quincena dice que falta para comparar", async () => {
+  it("gastos con quincenas 1 igual compara contra las anteriores", async () => {
     const t = await of({ detalle: "gastos", quincenas: 1 });
-    expect(t.faltan.join(" ")).toContain("anteriores");
+    expect(t.faltan).toEqual([]);
+    expect(t.filas.find((f) => f.grupo === "Luz")!.celdas).toEqual(["$300", "$150", "$150", "+100.0%"]);
+  });
+
+  it("gastos de una sucursal con una sola quincena dice que falta para comparar", async () => {
+    const sur = (await env.DB.prepare("SELECT id FROM oficina_ajustes WHERE nombre = 'Sur Ensayo'").first<{ id: number }>())!.id;
+    await Q("2026-10-2", 0, T(123400), 1, sur).run();
+    const t = await of({ sucursal: "Sur Ensayo", detalle: "gastos", quincenas: 1 });
+    expect(t.faltan.join(" ")).toContain("solo tiene una quincena");
   });
 
   it("usa a lo más 3 consultas y respeta el presupuesto", async () => {

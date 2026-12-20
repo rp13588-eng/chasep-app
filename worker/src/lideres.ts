@@ -10,6 +10,7 @@
 import { Hono } from "hono";
 import { exigirSesion } from "./auth";
 import { cifra, type Cifra } from "./encabezados";
+import { NOMBRE_PORTAL } from "./historico";
 
 const CLAVE_NOMBRES = "lideres_nombres";
 const MAX_NOMBRE = 120;
@@ -19,14 +20,8 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0
 const numONull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const redondear = (n: number) => Math.round(n * 10) / 10;
 
-/** Nombre del subterritorio en el budget → su nombre en el portal (hist_sub), cuando no son iguales. */
-export const NOMBRE_PORTAL: Record<string, string> = {
-  AVANTRA: "HL AVANTRA",
-  "H IMPACT": "HL IMPACT",
-  VENTURES: "HL VENTURE",
-  CICLYCO: "CYCLICO",
-  "JOHN PHILIP": "JONPHILIP",
-};
+// Nombre del subterritorio en el budget → su nombre en el portal (hist_sub): vive en historico.ts, que también lo usa para buscar grupos.
+export { NOMBRE_PORTAL };
 const VISIBLE: Record<string, string> = { JONPHILIP: "JonPhilip" };
 const SIGLAS = new Set(["HL", "HLC", "MEJAB", "CHASEP"]);
 /** Cómo se muestra: el nombre del portal en tipo título ("HL Avantra"), salvo los de VISIBLE. */

@@ -10,7 +10,7 @@ export type EntradaBudget = { grupos: string[]; cortes: string[]; desde: string;
 export const HERR_BUDGET = {
   name: "budget",
   description:
-    "Cortes de budget por subterritorio: Meta, Compras, % de la meta y Ritmo (100 = al ritmo del mes). " +
+    "Cortes de budget por subterritorio: Meta, Compras, Falta (lo que le queda para la meta), % de la meta y Ritmo (100 = al ritmo del mes). " +
     "cortes: \"último\", una fecha AAAA-MM-DD o un código (D13). desde/hasta (AAAA-MM-DD o \"\") piden la serie de cortes entre dos fechas. " +
     "Todo vacío = último corte. grupos vacío = todos.",
   strict: true,
@@ -100,7 +100,9 @@ export async function consultarBudget(p: Presupuesto, entrada: EntradaBudget): P
     const pct = meta && meta > 0 && compras !== null ? (compras / meta) * 100 : null;
     const esperado = esperadoAl(c.fecha);
     const ritmo = pct !== null && esperado ? (pct / esperado) * 100 : null;
-    return { meta: meta === null ? "—" : dinero(meta), compras: compras === null ? "—" : dinero(compras), pct, ritmo: porcentaje(ritmo, false) };
+    // Falta: lo que le queda para llegar a la meta (cero si ya llegó).
+    const falta = meta === null || meta <= 0 || compras === null ? "—" : dinero(Math.max(0, meta - compras));
+    return { meta: meta === null ? "—" : dinero(meta), compras: compras === null ? "—" : dinero(compras), falta, pct, ritmo: porcentaje(ritmo, false) };
   };
   // Toda serie trae su Dif.: puntos del % contra el corte anterior del mismo subterritorio (el primero, "—").
   let tabla = grupos.flatMap((g) => {
@@ -109,7 +111,7 @@ export async function consultarBudget(p: Presupuesto, entrada: EntradaBudget): P
       const r = celdas(filas.find((f) => f.sub === g && f.fecha === c.fecha && f.corte === c.corte), c);
       const dif = i > 0 && r.pct !== null && anterior !== null ? puntos(r.pct - anterior) : "—";
       anterior = r.pct;
-      const cs = unCorte ? [r.meta, r.compras, porcentaje(r.pct, false), r.ritmo] : [r.meta, r.compras, porcentaje(r.pct, false), dif, r.ritmo];
+      const cs = unCorte ? [r.meta, r.compras, r.falta, porcentaje(r.pct, false), r.ritmo] : [r.meta, r.compras, r.falta, porcentaje(r.pct, false), dif, r.ritmo];
       return { grupo: unCorte ? g : solo ? etiqueta(c) : `${g} · ${etiqueta(c)}`, celdas: cs, barra: r.pct };
     });
   });
@@ -118,9 +120,9 @@ export async function consultarBudget(p: Presupuesto, entrada: EntradaBudget): P
     tabla = tabla.slice(0, MAX_FILAS);
   }
   const ultimo = elegidos.at(-1)!;
-  const resumen = tabla.slice(0, 4).map((f) => `${f.grupo}: ${f.celdas[2]} de la meta, ritmo ${f.celdas.at(-1)}`).join("; ");
+  const resumen = tabla.slice(0, 4).map((f) => `${f.grupo}: ${f.celdas[3]} de la meta, faltan ${f.celdas[2]}, ritmo ${f.celdas.at(-1)}`).join("; ");
   return {
-    id: "", titulo, columnas: [unCorte ? "Subterritorio" : solo ? "Corte" : "Subterritorio · corte", "Meta", "Compras", "%", ...(unCorte ? [] : ["Dif. vs anterior"]), "Ritmo"],
+    id: "", titulo, columnas: [unCorte ? "Subterritorio" : solo ? "Corte" : "Subterritorio · corte", "Meta", "Compras", "Falta", "%", ...(unCorte ? [] : ["Dif. vs anterior"]), "Ritmo"],
     filas: tabla, nota: notas.join(" ") || null, faltan, resumen: `${resumen}.`, fuente, corte: ultimo.fecha, ruta,
   };
 }

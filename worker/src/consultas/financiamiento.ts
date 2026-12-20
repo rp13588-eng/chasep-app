@@ -43,20 +43,23 @@ const redes = (r: EntradaFinanciamiento["red"]) => (r === "chasep" ? ["chasep"] 
 async function riesgo(p: Presupuesto): Promise<TablaConsulta> {
   const titulo = "Distribuidores en riesgo";
   const { results } = await p.env.DB.prepare(
-    "SELECT fecha, dist, rank, calculado, cxc, reserva_pct FROM fin_riesgo WHERE fecha = (SELECT MAX(fecha) FROM fin_riesgo) AND en_riesgo = 1 ORDER BY CAST(dist AS INTEGER), dist",
-  ).all<{ fecha: string; dist: string; rank: string | null; calculado: number; cxc: number | null; reserva_pct: number | null }>();
+    // El correo solo trae el número; el nombre y el subterritorio salen de la estructura (hist_dist).
+    `SELECT r.fecha, r.dist, r.rank, r.calculado, r.cxc, r.reserva_pct, h.nombre, h.sub FROM fin_riesgo r
+       LEFT JOIN hist_dist h ON CAST(h.dist AS TEXT) = CAST(r.dist AS TEXT)
+      WHERE r.fecha = (SELECT MAX(fecha) FROM fin_riesgo) AND r.en_riesgo = 1 ORDER BY CAST(r.dist AS INTEGER), r.dist`,
+  ).all<{ fecha: string; dist: string; rank: string | null; calculado: number; cxc: number | null; reserva_pct: number | null; nombre: string | null; sub: string | null }>();
   if (!results.length) {
     const faltan = ["No hay distribuidores en riesgo cargados (o todavía no llega el correo de fortalecimiento de la red)."];
     return { ...tablaVacia(titulo, fuente, faltan), resumen: faltan[0], ruta };
   }
   const filas = results.slice(0, MAX_FILAS).map((r) => ({
-    grupo: r.dist, celdas: [r.rank ?? "—", r.cxc === null ? "—" : dinero(r.cxc), pct(r.reserva_pct)], barra: null,
+    grupo: r.dist, celdas: [r.nombre ?? "—", r.sub ?? "—", r.rank ?? "—", r.cxc === null ? "—" : dinero(r.cxc), pct(r.reserva_pct)], barra: null,
   }));
   const notas = [`Del correo del ${results[0].fecha}; el riesgo cubre las dos redes.`];
   if (results.some((r) => r.calculado)) notas.push("En algunos el riesgo es calculado (reserva menor a 15%): el Excel no traía el estado.");
   if (results.length > MAX_FILAS) notas.push(`Mostrando ${MAX_FILAS} de ${results.length} filas.`);
   return {
-    id: "", titulo, columnas: ["Distribuidor", "Rank", "CxC", "Reserva %"], filas, nota: notas.join(" "), faltan: [],
+    id: "", titulo, columnas: ["Distribuidor", "Nombre", "Subterritorio", "Rank", "CxC", "Reserva %"], filas, nota: notas.join(" "), faltan: [],
     resumen: `${results.length} distribuidores en riesgo al ${results[0].fecha}.`, fuente, corte: results[0].fecha, ruta,
   };
 }

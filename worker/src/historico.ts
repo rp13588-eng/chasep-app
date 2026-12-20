@@ -211,8 +211,60 @@ export const clavePedida = (por: Pedido["por"], g: string) => (por === "red" && 
 /** Como se llama en el budget el grupo pedido: CHASEP es CHASEP DIRECTO y MEJAB es MEJAB GLOBAL. */
 export const claveBudget = (g: string) => (REDES[clave(g)] === "CHASEP" ? "CHASEP DIRECTO" : REDES[clave(g)] === "MEJAB" ? "MEJAB GLOBAL" : clave(g));
 
-/** Busca un nombre (ya en `clave`) entre los grupos: igual, o que lo contenga (desde 3 letras). */
-export const buscarGrupo = (k: string, grupos: string[]) => grupos.find((x) => clave(x) === k) ?? grupos.find((x) => clave(x).includes(k) && k.length >= 3);
+/** Los nombres del budget y del portal no siempre coinciden (budget → portal). Lo usan Líderes y la búsqueda de grupos. */
+export const NOMBRE_PORTAL: Record<string, string> = {
+  AVANTRA: "HL AVANTRA",
+  "H IMPACT": "HL IMPACT",
+  VENTURES: "HL VENTURE",
+  CICLYCO: "CYCLICO",
+  "JOHN PHILIP": "JONPHILIP",
+};
+
+/**
+ * Cómo suena un nombre, para lo dictado o mal escrito ("Ciclico" = CICLYCO = CYCLICO, "Jonfilip" = JOHN PHILIP,
+ * "Bulevares" = BOULEVARES): sin acentos ni espacios, PH = F, QU y K = C, OU = U, Y = I, V = B, Z = S, sin H, sin letras dobles.
+ */
+export const claveSonido = (s: string) =>
+  clave(s)
+    .replace(/PH/g, "F").replace(/QU/g, "C").replace(/K/g, "C").replace(/OU/g, "U")
+    .replace(/Y/g, "I").replace(/V/g, "B").replace(/Z/g, "S").replace(/H/g, "")
+    .replace(/[^A-Z0-9]/g, "").replace(/(.)\1+/g, "$1");
+
+/** Letras distintas entre dos textos (Levenshtein). */
+export function distancia(a: string, b: string): number {
+  let fila = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const nueva = [i];
+    for (let j = 1; j <= b.length; j++) nueva[j] = Math.min(fila[j] + 1, nueva[j - 1] + 1, fila[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    fila = nueva;
+  }
+  return fila[b.length];
+}
+
+/**
+ * Busca un nombre (ya en `clave`) entre los grupos, de lo más seguro a lo menos: igual; que lo contenga (desde 3 letras);
+ * su otro nombre (budget ↔ portal); el mismo sonido; o, desde 5 letras, que su sonido esté dentro del nombre o a una letra
+ * de distancia. Por sonido solo cuenta si hay uno solo: con dos parecidos no adivina.
+ */
+export function buscarGrupo(k: string, grupos: string[]): string | undefined {
+  const directo = grupos.find((x) => clave(x) === k) ?? grupos.find((x) => clave(x).includes(k) && k.length >= 3);
+  if (directo) return directo;
+  for (const [budget, portal] of Object.entries(NOMBRE_PORTAL)) {
+    const otro = clave(budget) === k ? portal : clave(portal) === k ? budget : null;
+    const g = otro && grupos.find((x) => clave(x) === otro);
+    if (g) return g;
+  }
+  const s = claveSonido(k);
+  if (s.length < 3) return undefined;
+  const iguales = grupos.filter((x) => claveSonido(x) === s);
+  if (iguales.length) return iguales.length === 1 ? iguales[0] : undefined;
+  if (s.length < 5) return undefined;
+  // Parte del nombre con otra ortografía ("Carolina Vanesa García" en CAROLINA VANESSA GARCIA GUARDADO).
+  const dentro = grupos.filter((x) => claveSonido(x).includes(s));
+  if (dentro.length) return dentro.length === 1 ? dentro[0] : undefined;
+  const cerca = grupos.filter((x) => distancia(claveSonido(x), s) <= 1);
+  return cerca.length === 1 ? cerca[0] : undefined;
+}
 
 /** Meses que pide un periodo: "202611" → ese mes; "2026" → todos los meses de 2026 cargados (acumulado). */
 export function mesesDe(periodo: string, disponibles: string[]): string[] | null {

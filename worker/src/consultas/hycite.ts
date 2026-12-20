@@ -125,7 +125,8 @@ export async function consultarHycite(p: Presupuesto, cache: CacheR2, e: Entrada
   const pedidos = Array.isArray(e.directores) ? e.directores.filter((d) => typeof d === "string" && d.trim()) : [];
   let filas: Fila[];
   if (pedidos.length) {
-    const hallados = buscarDirectores(todas, pedidos, faltan);
+    // En el orden del lugar (los que no tienen lugar, como "Otros", al final).
+    const hallados = buscarDirectores(todas, pedidos, faltan).sort((a, b) => (a.lugar ?? Infinity) - (b.lugar ?? Infinity));
     filas = e.vista === "total" ? [total, ...hallados] : hallados;
   } else if (e.vista === "total") {
     filas = [total, ...propios];
