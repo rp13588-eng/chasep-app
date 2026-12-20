@@ -27,3 +27,9 @@ VAPID_PUBLICA = "BIFsz-YKHCwsrHHdDk8ZYBZYTu8QcJHjejR44vFE0E6tAoo__KOTzV2B0zIyEGk
 # scripts/regresar.sh.
 [triggers]
 crons = ["*/10 * * * *", "5-59/10 * * * *"]
+
+# Workers Logs: guarda los console.log/console.error del Worker (en el plan gratis, 3 días y hasta 200 mil al día) para revisar
+# después qué pasó con una pregunta o un cron. El log de Pregúntale no lleva el texto de la pregunta (ver `resumenConsulta`).
+[observability]
+enabled = true
+head_sampling_rate = 1

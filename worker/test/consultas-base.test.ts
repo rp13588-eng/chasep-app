@@ -84,6 +84,24 @@ describe("indiceGuardado", () => {
     expect(await indiceGuardado(env)).toContain("2026-10 a 2026-11");
   });
 
+  it("lista los directores de HyCite del año más reciente (sin Otros, CHASEP y MEJAB marcados) y se rehace al subir otro crecimiento.json", async () => {
+    await env.DB.prepare("INSERT INTO hist_carga (fuente, actualizado, resumen) VALUES ('hycite', '2026-12-01T00:00:00Z', 'x')").run();
+    const anio = (T: object[]) => ({ cur: 2, T });
+    const crec = (T: object[]) => ({ current: 2026, years: { "2025": anio([{ id: "9", n: "DIRECTOR VIEJO" }]), "2026": anio(T) } });
+    await env.ARCHIVOS.put("historico/crecimiento.json", JSON.stringify(crec([
+      { id: "OTROS", n: "Otros (sin director asignado)" },
+      { id: "13588", n: "DIRECTOR  ALFA" },
+      { id: "29365", n: "DIRECTOR BETA" },
+      { id: "7", n: "DIRECTORA GAMA <x>" },
+    ])));
+    const a = await indiceGuardado(env);
+    expect(a).toContain("Directores (2026): DIRECTOR ALFA (CHASEP); DIRECTOR BETA (MEJAB); DIRECTORA GAMA x.");
+    expect(a).not.toContain("Otros");
+    expect(a).not.toContain("DIRECTOR VIEJO");
+    await env.ARCHIVOS.put("historico/crecimiento.json", JSON.stringify(crec([{ id: "8", n: "DIRECTOR NUEVO" }])));
+    expect(await indiceGuardado(env)).toContain("Directores (2026): DIRECTOR NUEVO.");
+  });
+
   it("cuenta quincenas sin ensayo en la huella", async () => {
     await env.DB.prepare("INSERT INTO hist_carga (fuente, actualizado, resumen) VALUES ('hycite', '2026-12-01T00:00:00Z', 'x')").run();
     const a = await indiceGuardado(env);

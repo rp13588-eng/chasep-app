@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cabecerasClaude, encolarClaude, forzarRespuestaClaude, mensajeClaude, peticionesClaude, reiniciarClaudeSimulado } from "../src/claude-simulado";
 import { fijarAgendaSimulada, llamadasGmailSimuladas } from "../src/gmail-simulado";
 import { app } from "../src/index";
-import { armarContexto, fechaHumana, LIMITE_MS, nuevaPlatica, responder, sinRespaldoPregunta, textoAgenda } from "../src/pregunta";
+import { armarContexto, fechaHumana, LIMITE_MS, nuevaPlatica, responder, resumenConsulta, sinRespaldoPregunta, textoAgenda } from "../src/pregunta";
 import { contarConsultas, ingestar, sesionDePrueba, subirArchivo } from "./ayudas";
 
 const E = { ...env, CLAUDE_SIMULADO: "1", CORREO_SIMULADO: "1" } as Cloudflare.Env;
@@ -633,6 +633,40 @@ describe("la plática con Opus 5.5", () => {
     expect((await preguntar("¿Cuánto compró ALFA?")).status).toBe(200);
     const uso = await env.DB.prepare("SELECT * FROM pregunta_uso WHERE dia = ?").bind(hoyCdmx()).first<Record<string, number>>();
     expect(uso).toMatchObject({ preguntas: 1, entrada: 2500, salida: 120 });
+  });
+
+  it("el log dice cómo terminó y qué consultas pidió, sin la pregunta, nombres ni cifras", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const H = { anio: 2026, mes: 0, vista: "ranking", limite: 0, directores: ["Ana Uno", "Beto Dos"] };
+    encolarClaude(
+      { content: [usar("toolu_1"), usar("toolu_2", "hycite_mexico", H)], usage: { input_tokens: 1000, output_tokens: 50 } },
+      final({ respuesta: "ALFA compró $1,200.", tablas: ["T1"] }),
+    );
+    expect((await preguntar("¿Cómo van Ana Uno y Beto Dos?")).status).toBe(200);
+    const linea = log.mock.calls.find((c) => c[0] === "pregunta")?.[1] as string;
+    log.mockRestore();
+    const d = JSON.parse(linea);
+    expect(d.final).toBe("ok");
+    expect(d.registro).toEqual([
+      { h: "compras_ventas", e: { fuente: "compras", por: "subterritorio", grupos: "1 textos", periodos: "1 textos", vista: "total", orden: "ninguno", limite: 0 }, filas: 1, faltan: 0, error: false },
+      { h: "hycite_mexico", e: { anio: 2026, mes: 0, vista: "ranking", limite: 0, directores: "2 textos" }, filas: 0, faltan: 1, error: false },
+    ]);
+    expect(linea).not.toMatch(/Ana|Beto|ALFA|1,200|Cómo/);
+  });
+
+  it("resumenConsulta: textos libres y listas solo como cuántos; nombres de herramienta raros como ?", () => {
+    expect(resumenConsulta("oficina", { sucursal: "Sucursal ALFA", quincenas: 2, detalle: "totales" }, null, false)).toEqual({ h: "oficina", e: { sucursal: "1 texto", quincenas: 2, detalle: "totales" }, filas: 0, faltan: 0, error: false });
+    expect(resumenConsulta("borrar todo", "x", null, true)).toEqual({ h: "?", e: {}, filas: 0, faltan: 0, error: true });
+    expect(resumenConsulta("budget", { grupos: [], cortes: [], desde: "", hasta: "2026-12-13" }, null, false).e).toEqual({ grupos: "0 textos", cortes: "0 textos", desde: "0 texto", hasta: "1 texto" });
+  });
+
+  it("el log del tope del día dice 'tope'", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await env.DB.prepare("INSERT INTO pregunta_uso (dia, preguntas) VALUES (?, 60)").bind(hoyCdmx()).run();
+    expect((await preguntar("¿Cómo va ALFA?")).status).toBe(429);
+    const linea = log.mock.calls.find((c) => c[0] === "pregunta")?.[1] as string;
+    log.mockRestore();
+    expect(JSON.parse(linea).final).toBe("tope");
   });
 
   it("'tablas' con ids inventados o repetidos se ignoran, y nunca más de 3", async () => {

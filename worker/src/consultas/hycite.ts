@@ -4,17 +4,20 @@ import { cifra, type Cifra, cifrasHycite, MEJAB, CHASEP, nombreHycite, sinDirect
 import { dinero, porcentaje } from "../historico";
 import { type CacheR2, difDinero, leerJson, MESES_LARGOS, mayusc } from "./r2";
 import { type Presupuesto, type TablaConsulta, tablaVacia } from "./tabla";
+import { plegar } from "../util";
 
 export { type CacheR2, leerJson } from "./r2";
 
-export type EntradaHycite = { anio: number; mes: number; vista: "ranking" | "total"; limite: number };
+export type EntradaHycite = { anio: number; mes: number; vista: "ranking" | "total"; limite: number; directores: string[] };
 
 export const HERR_HYCITE = {
   name: "hycite_mexico",
   description:
     "HyCite México (correo Mexico Purchase Growth): compras por director contra el mismo periodo del año anterior (Año anterior, Dif. y %). " +
     "anio: 2020 en adelante (2020 solo trae el año completo). mes: 1 a 12, o 0 para el año acumulado hasta el corte. " +
-    "vista \"ranking\": los primeros lugares (limite, 0 = 10, máximo 30) más CHASEP y MEJAB siempre; \"total\": total de México, CHASEP y MEJAB.",
+    "vista \"ranking\": los primeros lugares (limite, 0 = 10, máximo 30) más CHASEP y MEJAB siempre; \"total\": total de México, CHASEP y MEJAB. " +
+    "directores: para preguntar por directores con nombre (hasta 10, como vienen en el índice o parte del nombre, sin importar acentos): " +
+    "devuelve solo esos, cada uno con su lugar en México (con \"total\", también el total de México). Vacío = sin filtro.",
   strict: true,
   input_schema: {
     type: "object",
@@ -23,18 +26,57 @@ export const HERR_HYCITE = {
       mes: { type: "integer", description: "1 a 12, o 0 = año acumulado hasta el corte." },
       vista: { type: "string", enum: ["ranking", "total"] },
       limite: { type: "integer", description: "Cuántos lugares del ranking; 0 = 10; máximo 30." },
+      directores: { type: "array", items: { type: "string" }, description: "Nombres de directores a buscar (hasta 10); vacío = sin filtro." },
     },
-    required: ["anio", "mes", "vista", "limite"],
+    required: ["anio", "mes", "vista", "limite", "directores"],
     additionalProperties: false,
   },
 } as const;
 
 const MAX_LIMITE = 30;
+const MAX_DIRECTORES = 10;
+/** Un nombre que coincide con más directores que esto no se adivina: se pide más completo. */
+const MAX_COINCIDENCIAS = 3;
 const ruta = "#/reporte/hycite";
 const TITULO = "HyCite México";
 const FUENTE = "HyCite · Mexico Purchase Growth";
 
 type Fila = { id: string; nombre: string; c: Cifra; lugar: number | null };
+
+/** Palabras de un nombre para buscar: sin acentos, minúsculas, solo letras y números. */
+const palabras = (t: string) => plegar(t).split(/[^a-z0-9]+/).filter(Boolean);
+
+/**
+ * Los directores que pidió, en su orden y sin repetir. Coincide un director cuando todas las palabras de lo pedido están entre
+ * las de su nombre (o es su id exacto). Lo que no coincide o coincide con demasiados va a `faltan`, con nombres parecidos.
+ */
+export function buscarDirectores(lista: Fila[], pedidos: string[], faltan: string[]): Fila[] {
+  const out: Fila[] = [];
+  const conPalabras = lista.map((f) => ({ f, p: new Set(palabras(f.nombre)) }));
+  for (const pedido of pedidos.slice(0, MAX_DIRECTORES)) {
+    const q = palabras(pedido);
+    if (!q.length) continue;
+    const id = pedido.trim();
+    const hallados = conPalabras.filter(({ f, p }) => f.id === id || q.every((w) => p.has(w))).map(({ f }) => f);
+    if (hallados.length > MAX_COINCIDENCIAS) {
+      faltan.push(`"${pedido.trim()}" coincide con ${hallados.length} directores (${hallados.slice(0, 5).map((f) => f.nombre).join("; ")}…): pide el nombre más completo.`);
+      continue;
+    }
+    if (!hallados.length) {
+      const parecidos = conPalabras
+        .map(({ f, p }) => ({ f, n: q.filter((w) => p.has(w) || [...p].some((x) => x.length > 3 && w.length > 3 && (x.startsWith(w) || w.startsWith(x)))).length }))
+        .filter((x) => x.n > 0)
+        .sort((a, b) => b.n - a.n || a.f.nombre.localeCompare(b.f.nombre))
+        .slice(0, 3)
+        .map((x) => x.f.nombre);
+      faltan.push(`No encontré a "${pedido.trim()}" en HyCite México.${parecidos.length ? ` Parecidos: ${parecidos.join("; ")}.` : ""}`);
+      continue;
+    }
+    for (const f of hallados) if (!out.includes(f)) out.push(f);
+  }
+  if (pedidos.length > MAX_DIRECTORES) faltan.push(`Solo busqué los primeros ${MAX_DIRECTORES} directores.`);
+  return out;
+}
 
 export async function consultarHycite(p: Presupuesto, cache: CacheR2, e: EntradaHycite): Promise<TablaConsulta> {
   const faltan: string[] = [];
@@ -80,8 +122,12 @@ export async function consultarHycite(p: Presupuesto, cache: CacheR2, e: Entrada
   const total: Fila = { id: "TOTAL", nombre: "Total México", c: cifra(suma("actual"), suma("anterior")), lugar: null };
   const propios = ranqueadas.filter((t) => t.id === CHASEP || t.id === MEJAB);
 
+  const pedidos = Array.isArray(e.directores) ? e.directores.filter((d) => typeof d === "string" && d.trim()) : [];
   let filas: Fila[];
-  if (e.vista === "total") {
+  if (pedidos.length) {
+    const hallados = buscarDirectores(todas, pedidos, faltan);
+    filas = e.vista === "total" ? [total, ...hallados] : hallados;
+  } else if (e.vista === "total") {
     filas = [total, ...propios];
   } else {
     const lim = Math.min(MAX_LIMITE, Number(e.limite) > 0 ? Math.trunc(Number(e.limite)) : 10);
@@ -110,6 +156,6 @@ export async function consultarHycite(p: Presupuesto, cache: CacheR2, e: Entrada
   return {
     id: "", titulo: `${TITULO} · ${periodo}`, columnas: ["Director", "Lugar", "Compras", "Año anterior", "Dif.", "%"],
     filas: filas.map((f) => ({ grupo: f.nombre, celdas: celdas(f), barra: null })),
-    nota: notas.join(" ") || null, faltan, resumen: `${resumen}.`, fuente: FUENTE, corte, ruta,
+    nota: notas.join(" ") || null, faltan, resumen: resumen ? `${resumen}.` : faltan.join(" "), fuente: FUENTE, corte, ruta,
   };
 }

@@ -269,13 +269,15 @@ Cómo trabajas:
 - Para cifras de compras, ventas, budget, HyCite México, Icebreakers, radiografía, financiamiento u Oficina, pide las consultas que necesites con las herramientas; puedes pedir varias a la vez. Cada una te devuelve una tabla con id (T1, T2…), su fuente y su corte, ya calculada por el sistema.
 - Tienes pocas vueltas y consultas: pide de una vez lo que necesites. Si una consulta dice que no hay margen, que ya no hay más o que es la última vuelta, contesta ya con lo que tienes.
 - Si una tabla trae "Falta:", dilo en la respuesta: qué falta y desde cuándo hay datos.
+- Alejandro suele dictar por voz: "Highside", "Hi side", "Haisait", "Jaisait" o algo que suene parecido es HyCite. Los nombres pueden venir sin acentos, incompletos o mal escritos.
+- Si pregunta por personas que están entre los directores de HyCite México del índice (o por cómo va un director en HyCite), pide hycite_mexico con directores = esos nombres, de una sola vez: cada uno sale con su lugar en todo México. Si un nombre no coincide, la tabla dice "Falta:" con parecidos; dilo.
 
 Reglas de la respuesta, sin excepción:
 - En español, de tú, directa y breve: hasta 5 oraciones, máximo 900 caracteres, sin emojis, viñetas, tablas ni marcas de formato. Las tablas llevan el detalle.
 - Toda cifra sale de una tabla o de los datos, copiada tal cual viene (mismo formato y signo, por ejemplo "$1,234,567" o "+12.3 %"). Nunca sumes, restes, dividas, redondees, abrevies ("$1.2M") ni saques porcentajes: si quieres una diferencia que la tabla no trae, pide otra consulta. No agregues causas, consejos u opiniones que los datos no traen.
 - Si los datos no alcanzan, dilo en una oración (qué falta y desde cuándo hay) y pon sin_datos = true.
 - Si la pregunta no es sobre su negocio, sus reportes, su correo, su agenda o sus pendientes, contesta que solo puedes ayudar con eso y pon sin_datos = true.
-- Usa los nombres tal como vienen en el índice. Si un nombre es ambiguo (puede ser subterritorio o compañía), elige el que dice el organigrama y dilo en la respuesta. Una persona es el líder de un subterritorio o red, y un subterritorio puede pertenecer a una red mayor; si el organigrama define términos (por ejemplo qué incluye "CHASEP Global" o "CHASEP directo"), úsalos así.
+- Usa los nombres tal como vienen en el índice. Si un nombre es ambiguo (puede ser subterritorio o compañía), elige el que dice el organigrama y dilo en la respuesta. Una persona del organigrama es el líder de un subterritorio o red (los directores de HyCite son de todo México y van en hycite_mexico), y un subterritorio puede pertenecer a una red mayor; si el organigrama define términos (por ejemplo qué incluye "CHASEP Global" o "CHASEP directo"), úsalos así.
 - Para "lo que llevo", "este mes", "el año pasado": la fecha de hoy (al inicio de los datos, hora de CDMX) y el último corte del índice. Di la fecha o el corte del dato cuando no sea de hoy ("al corte del domingo 13").
 - No escribas las etiquetas entre corchetes ni los ids de las tablas en la respuesta.
 - En "tablas" pon los ids de las tablas que conviene mostrarle (hasta 3, en el orden en que se leen), solo de las que te devolvieron las herramientas; vacío si no hacen falta.
@@ -351,11 +353,33 @@ export function limpiarAntes(v: unknown): Vuelta[] {
   return out;
 }
 
-/** Lo que lleva una pregunta: presupuesto de D1, tokens de todas las vueltas y cuántas vueltas y consultas van. */
-export type Platica = { inicio: number; presupuesto: Presupuesto; tokens: Tokens; vueltas: number; consultas: number };
+/**
+ * Lo que lleva una pregunta: presupuesto de D1, tokens de todas las vueltas, cuántas vueltas y consultas van y, para el log,
+ * qué consultas pidió Claude (`registro`, sin nombres ni texto: ver `resumenConsulta`) y cómo terminó (`final`).
+ */
+export type Platica = { inicio: number; presupuesto: Presupuesto; tokens: Tokens; vueltas: number; consultas: number; registro: RegistroConsulta[]; final: string };
 
 export function nuevaPlatica(env: Cloudflare.Env, inicio = Date.now()): Platica {
-  return { inicio, presupuesto: conPresupuesto(env), tokens: { entrada: 0, cache_lectura: 0, cache_escritura: 0, salida: 0 }, vueltas: 0, consultas: 0 };
+  return { inicio, presupuesto: conPresupuesto(env), tokens: { entrada: 0, cache_lectura: 0, cache_escritura: 0, salida: 0 }, vueltas: 0, consultas: 0, registro: [], final: "" };
+}
+
+export type RegistroConsulta = { h: string; e: Record<string, string | number | boolean>; filas: number; faltan: number; error: boolean };
+
+/**
+ * Una consulta para el log, sin datos del negocio ni lo que escribió Alejandro: números, booleanos y valores tipo enum
+ * ("ranking", "compras") van tal cual; cualquier otro texto, o una lista, solo como cuántos trae ("directores": "3 textos").
+ */
+export function resumenConsulta(nombre: string, entrada: unknown, tabla: TablaConsulta | null, error: boolean): RegistroConsulta {
+  const e: Record<string, string | number | boolean> = {};
+  if (entrada && typeof entrada === "object" && !Array.isArray(entrada)) {
+    for (const [k, v] of Object.entries(entrada).slice(0, 12)) {
+      const clave = k.slice(0, 20);
+      if (typeof v === "number" || typeof v === "boolean") e[clave] = v;
+      else if (typeof v === "string") e[clave] = /^[a-z_]{1,20}$/.test(v) ? v : `${v.length ? 1 : 0} texto`;
+      else if (Array.isArray(v)) e[clave] = `${v.length} textos`;
+    }
+  }
+  return { h: /^[a-z_]{1,30}$/.test(nombre) ? nombre : "?", e, filas: tabla?.filas.length ?? 0, faltan: tabla?.faltan.length ?? 0, error };
 }
 
 function sumarUso(t: Tokens, u: BetaUsage): void {
@@ -438,6 +462,7 @@ export async function responder(env: Cloudflare.Env, pregunta: string, antes: Vu
           if (r.tabla) devueltas.push(r.tabla);
           texto = r.texto;
           error = r.error;
+          p.registro.push(resumenConsulta(b.name, b.input, r.tabla, r.error));
         }
         resultados.push({ type: "tool_result", tool_use_id: b.id, content: ultima ? `${texto}\n${ULTIMA}` : texto, ...(error ? { is_error: true } : {}) });
       }
@@ -495,6 +520,7 @@ export async function responder(env: Cloudflare.Env, pregunta: string, antes: Vu
     .filter((f) => ctx.archivos[f] && !entregadas.has(f) && entregadas.add(f))
     .slice(0, MAX_ENTREGAS)
     .map((f) => ctx.archivos[f]);
+  p.final = leida.sin_datos ? "sin_datos" : "ok";
   return { respuesta: texto, fuentes, entregas, tablas, aviso, sin_datos: leida.sin_datos };
 }
 
@@ -532,16 +558,20 @@ pregunta.post("/pregunta", exigirSesion, async (c) => {
   const p = nuevaPlatica(c.env, ahora);
   try {
     const ctx = await armarContexto(p.presupuesto.env, ahora);
-    if (!(await apartarPregunta(c.env, ahora))) return c.json({ error: `Llegaste al tope de ${TOPE_DIA} preguntas de hoy. Mañana se reinicia.` }, 429);
+    if (!(await apartarPregunta(c.env, ahora))) {
+      p.final = "tope";
+      return c.json({ error: `Llegaste al tope de ${TOPE_DIA} preguntas de hoy. Mañana se reinicia.` }, 429);
+    }
     return c.json(await responder(c.env, texto, antes, ctx, p));
   } catch (e) {
     // Nunca el texto de la pregunta en el log.
     console.error("pregunta", e instanceof Error ? `${e.name}: ${e.message}` : e);
+    p.final = e instanceof SinRespuesta ? "sin_respuesta" : e instanceof SinTerminar ? "sin_terminar" : "error";
     if (e instanceof SinRespuesta) return c.json({ error: "No pude contestar con datos seguros. Prueba preguntarlo de otra forma." }, 502);
     return c.json({ error: "Claude no contestó. Intenta en un momento." }, 502);
   } finally {
     const t = p.tokens;
     if (t.entrada || t.salida || t.cache_lectura || t.cache_escritura) await sumarTokens(c.env, ahora, t).catch((e) => console.error("pregunta uso", e));
-    console.log("pregunta", JSON.stringify({ vueltas: p.vueltas, consultas: p.consultas, d1: p.presupuesto.usadas(), tokens: t }));
+    console.log("pregunta", JSON.stringify({ final: p.final, vueltas: p.vueltas, consultas: p.consultas, d1: p.presupuesto.usadas(), tokens: t, registro: p.registro }));
   }
 });

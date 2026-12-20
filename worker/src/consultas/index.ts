@@ -32,7 +32,7 @@ export const ESQUEMAS_ENTRADA = {
     limite: z.int(),
   }),
   budget: z.strictObject({ grupos: textos, cortes: textos, desde: z.string(), hasta: z.string() }),
-  hycite_mexico: z.strictObject({ anio: z.int(), mes: z.int(), vista: z.enum(["ranking", "total"]), limite: z.int() }),
+  hycite_mexico: z.strictObject({ anio: z.int(), mes: z.int(), vista: z.enum(["ranking", "total"]), limite: z.int(), directores: textos }),
   icebreakers: z.strictObject({ anio: z.int(), mes: z.int(), por: z.enum(["subterritorio", "total"]) }),
   radiografia: z.strictObject({}),
   financiamiento: z.strictObject({ red: z.enum(["chasep", "mejab", "ambas"]), periodos: textos, por: z.enum(["red", "subterritorio"]), riesgo: z.boolean() }),

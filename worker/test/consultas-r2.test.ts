@@ -64,15 +64,15 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("hycite_mexico", () => {
-  it("el schema es estricto y pide anio, mes, vista y limite", () => {
+  it("el schema es estricto y pide anio, mes, vista, limite y directores", () => {
     expect(HERR_HYCITE.name).toBe("hycite_mexico");
     expect(HERR_HYCITE.strict).toBe(true);
-    expect(HERR_HYCITE.input_schema.required).toEqual(["anio", "mes", "vista", "limite"]);
+    expect(HERR_HYCITE.input_schema.required).toEqual(["anio", "mes", "vista", "limite", "directores"]);
   });
 
   it("2023 acumulado: ranking por compras, CHASEP con su lugar aunque el límite lo deje fuera, Otros sin lugar", async () => {
     await poner("crecimiento", CREC);
-    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2023, mes: 0, vista: "ranking", limite: 3 });
+    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2023, mes: 0, vista: "ranking", limite: 3, directores: [] });
     expect(t.columnas).toEqual(["Director", "Lugar", "Compras", "Año anterior", "Dif.", "%"]);
     const f = celdas(t);
     // Acumulado ene–mar (cur = 2): DIRECTOR CUATRO 2,700; TRES 750; CHASEP 390; DOS 320; MEJAB 170; CORPORATIVO 30.
@@ -85,7 +85,7 @@ describe("hycite_mexico", () => {
 
   it("un mes: compara contra ese mes del año anterior; el mes en curso parcial lleva nota", async () => {
     await poner("crecimiento", CREC);
-    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2026, mes: 3, vista: "ranking", limite: 0 });
+    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2026, mes: 3, vista: "ranking", limite: 0, directores: [] });
     expect(celdas(t)[0]).toEqual(["DIRECTOR CUATRO", "1", "$900", "$5", "$895", "+17900.0%"]);
     expect(t.nota).toContain("parcial");
     expect(t.nota).toContain("15 de marzo");
@@ -93,7 +93,7 @@ describe("hycite_mexico", () => {
 
   it("vista total: México completo (con Otros), CHASEP y MEJAB", async () => {
     await poner("crecimiento", CREC);
-    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2023, mes: 1, vista: "total", limite: 0 });
+    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2023, mes: 1, vista: "total", limite: 0, directores: [] });
     expect(celdas(t).map((x) => x[0])).toEqual(["Total México", "CHASEP DIRECTOR", "MEJAB DIRECTOR"]);
     // Enero 2023: 900+10+110+40+300+250+900 = 2,510 contra 500+10+100+50+20+200+5 = 885.
     expect(celdas(t)[0]).toEqual(["Total México", "—", "$2,510", "$885", "$1,625", "+183.6%"]);
@@ -101,7 +101,7 @@ describe("hycite_mexico", () => {
 
   it("un año que no está dice qué años hay", async () => {
     await poner("crecimiento", ANIOS_2020_2026);
-    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2019, mes: 0, vista: "ranking", limite: 0 });
+    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2019, mes: 0, vista: "ranking", limite: 0, directores: [] });
     expect(t.filas).toEqual([]);
     expect(t.faltan[0]).toContain("2019");
     expect(t.faltan[0]).toContain("2020 a 2026");
@@ -109,30 +109,98 @@ describe("hycite_mexico", () => {
 
   it("un mes que no está cargado dice hasta qué mes hay", async () => {
     await poner("crecimiento", CREC);
-    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2023, mes: 9, vista: "ranking", limite: 0 });
+    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2023, mes: 9, vista: "ranking", limite: 0, directores: [] });
     expect(t.filas).toEqual([]);
     expect(t.faltan[0]).toContain("enero a marzo");
   });
 
   it("un año solo anual no da meses pero sí el acumulado del año", async () => {
     await poner("crecimiento", CREC);
-    const mes = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2020, mes: 5, vista: "ranking", limite: 0 });
+    const mes = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2020, mes: 5, vista: "ranking", limite: 0, directores: [] });
     expect(mes.filas).toEqual([]);
     expect(mes.faltan[0]).toContain("solo anual");
-    const anual = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2020, mes: 0, vista: "ranking", limite: 0 });
+    const anual = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2020, mes: 0, vista: "ranking", limite: 0, directores: [] });
     expect(celdas(anual)[0]).toEqual(["DIRECTOR DOS", "1", "$1,300", "$1,000", "$300", "+30.0%"]);
   });
 
   it("sin el archivo en R2 lo dice en faltan", async () => {
-    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2026, mes: 0, vista: "ranking", limite: 0 });
+    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: 2026, mes: 0, vista: "ranking", limite: 0, directores: [] });
     expect(t.filas).toEqual([]);
     expect(t.faltan).toHaveLength(1);
   });
 
   it("limite se recorta a 30 y entradas raras no truenan", async () => {
     await poner("crecimiento", CREC);
-    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: "2023" as any, mes: 0, vista: "rara" as any, limite: 999 });
+    const t = await consultarHycite(presupuesto(), cacheNueva(), { anio: "2023" as any, mes: 0, vista: "rara" as any, limite: 999, directores: [] });
     expect(t.filas.length).toBeGreaterThan(0);
+  });
+});
+
+describe("hycite_mexico · directores por nombre", () => {
+  // Nombres inventados con acentos y nombres compuestos; el ranking de 2023 acumulado: CUATRO 1, TRES 2, CHASEP 3, DOS 4, MEJAB 5, CORPORATIVO 6.
+  const conNombres = {
+    ...CREC,
+    years: {
+      ...CREC.years,
+      "2023": {
+        ...anioCrec(2023, 2, 1),
+        T: [
+          ...anioCrec(2023, 2, 1).T.filter((t) => !["2", "3", "4"].includes(t.id)),
+          T("2", "JOSE ÁLVARO RUIZ PEÑA", [20, 20, 20], [300, 10, 10]),
+          T("3", "ÁLVARO TORRES DÍAZ", [200, 200, 200], [250, 250, 250]),
+          T("4", "LUIS ÁLVARO GÓMEZ", [5, 5, 5], [900, 900, 900]),
+        ],
+      },
+    },
+  };
+  const pedir = (directores: string[], vista: "ranking" | "total" = "ranking") =>
+    consultarHycite(presupuesto(), cacheNueva(), { anio: 2023, mes: 0, vista, limite: 0, directores });
+
+  it("encuentra por parte del nombre y sin acentos, con su lugar real en México y en el orden pedido", async () => {
+    await poner("crecimiento", conNombres);
+    const t = await pedir(["Alvaro Torres", "ruiz pena"]);
+    expect(celdas(t).map((x) => [x[0], x[1]])).toEqual([["ÁLVARO TORRES DÍAZ", "2"], ["JOSE ÁLVARO RUIZ PEÑA", "4"]]);
+    expect(celdas(t)[0]).toEqual(["ÁLVARO TORRES DÍAZ", "2", "$750", "$600", "$150", "+25.0%"]);
+    expect(t.faltan).toEqual([]);
+    expect(t.resumen).toContain("ÁLVARO TORRES DÍAZ");
+  });
+
+  it("un director fuera de los primeros 30 lugares también sale", async () => {
+    const muchos = Array.from({ length: 35 }, (_, i) => T(String(100 + i), `DIRECTOR RELLENO ${i}`, [1000], [1000 + i]));
+    await poner("crecimiento", { ...CREC, years: { "2023": { ...anioCrec(2023, 2, 1), T: [...anioCrec(2023, 2, 1).T, ...muchos] } } });
+    const t = await pedir(["director dos"]);
+    expect(celdas(t).map((x) => [x[0], x[1]])).toEqual([["DIRECTOR DOS", "39"]]);
+  });
+
+  it("con vista total agrega el total de México arriba; también busca por id", async () => {
+    await poner("crecimiento", conNombres);
+    const t = await pedir(["29365"], "total");
+    expect(celdas(t).map((x) => x[0])).toEqual(["Total México", "MEJAB DIRECTOR"]);
+  });
+
+  it("lo que no encuentra va a Falta con parecidos y no tumba a los demás", async () => {
+    await poner("crecimiento", conNombres);
+    const t = await pedir(["Torres", "Alvaro Ruis"]);
+    expect(celdas(t).map((x) => x[0])).toEqual(["ÁLVARO TORRES DÍAZ"]);
+    expect(t.faltan).toHaveLength(1);
+    expect(t.faltan[0]).toContain('No encontré a "Alvaro Ruis"');
+    expect(t.faltan[0]).toContain("JOSE ÁLVARO RUIZ PEÑA");
+  });
+
+  it("un nombre que coincide con muchos pide más detalle; sin ninguno encontrado la tabla queda vacía con Falta", async () => {
+    const otro = { ...conNombres, years: { "2023": { ...conNombres.years["2023"], T: [...conNombres.years["2023"].T, T("5", "ÁLVARO NIEVES", [1], [1])] } } };
+    await poner("crecimiento", otro);
+    const t = await pedir(["Álvaro"]);
+    expect(t.filas).toEqual([]);
+    expect(t.faltan[0]).toContain("coincide con 4 directores");
+    expect(t.resumen).toContain("coincide con 4 directores");
+  });
+
+  it("los repetidos salen una vez, los vacíos se ignoran y busca a lo más 10", async () => {
+    await poner("crecimiento", conNombres);
+    const t = await pedir(["Torres", "ALVARO TORRES DIAZ", "  ", ...Array(10).fill("ruiz")]);
+    expect(celdas(t).map((x) => x[0])).toEqual(["ÁLVARO TORRES DÍAZ", "JOSE ÁLVARO RUIZ PEÑA"]);
+    expect(t.faltan.join(" ")).toContain("primeros 10");
   });
 });
 
@@ -239,8 +307,8 @@ describe("leerJson", () => {
     const espia = vi.spyOn(env.ARCHIVOS, "get");
     const cache = cacheNueva();
     const p = presupuesto();
-    await consultarHycite(p, cache, { anio: 2023, mes: 0, vista: "ranking", limite: 0 });
-    await consultarHycite(p, cache, { anio: 2026, mes: 1, vista: "total", limite: 0 });
+    await consultarHycite(p, cache, { anio: 2023, mes: 0, vista: "ranking", limite: 0, directores: [] });
+    await consultarHycite(p, cache, { anio: 2026, mes: 1, vista: "total", limite: 0, directores: [] });
     expect(espia.mock.calls.filter((c) => c[0] === "historico/crecimiento.json")).toHaveLength(1);
     expect(await leerJson(env, cache, "crecimiento")).toMatchObject({ current: 2026 });
   });

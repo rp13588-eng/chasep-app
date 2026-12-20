@@ -1,4 +1,5 @@
 // Índice guardado de lo que hay en la app (sin cifras): va en el system de Pregúntale, así que debe cambiar poco.
+import { CHASEP, MEJAB, nombreHycite, sinDirectorHycite } from "../encabezados";
 import { indiceHistorico } from "../historico";
 import { ahoraISO } from "../util";
 
@@ -11,6 +12,21 @@ async function leerJson(env: Cloudflare.Env, ruta: string): Promise<any | null> 
   } catch {
     return null;
   }
+}
+
+const MAX_DIRECTORES_INDICE = 80;
+
+/** Los directores de HyCite México del año más reciente, para que Claude reconozca sus nombres (sin cifras). */
+export function directoresHycite(j: any): string {
+  const anios = j?.years && typeof j.years === "object" ? Object.keys(j.years).filter((a) => /^\d{4}$/.test(a)).sort() : [];
+  const lista = anios.length ? j.years[anios.at(-1)!]?.T : null;
+  if (!Array.isArray(lista)) return "";
+  const nombres = lista
+    .map((x: any) => ({ id: String(x?.id ?? ""), nombre: nombreHycite(x).replace(/[\[\]<>]/g, "").slice(0, 60) }))
+    .filter((t) => t.nombre && !sinDirectorHycite(t))
+    .slice(0, MAX_DIRECTORES_INDICE)
+    .map((t) => (t.id === CHASEP ? `${t.nombre} (CHASEP)` : t.id === MEJAB ? `${t.nombre} (MEJAB)` : t.nombre));
+  return nombres.length ? `Directores (${anios.at(-1)}): ${nombres.join("; ")}.` : "";
 }
 
 /** Meses de icebreakers.json: las claves anidadas de `cum` (año → número de mes), como AAAA-MM y en orden numérico. */
@@ -40,7 +56,10 @@ async function armarTexto(env: Cloudflare.Env): Promise<string> {
   ]);
   const lineas = [base];
   const anios = crec?.years && typeof crec.years === "object" ? Object.keys(crec.years).sort() : [];
-  if (anios.length) lineas.push(`- HYCITE MÉXICO (crecimiento por territorio, mes a mes): años ${anios.join(", ")}.`);
+  if (anios.length) {
+    const dir = directoresHycite(crec);
+    lineas.push(`- HYCITE MÉXICO (compras por director de todo México, mes a mes; hycite_mexico): años ${anios.join(", ")}.${dir ? ` ${dir}` : ""}`);
+  }
   const meses = mesesIcebreakers(ice);
   if (meses.length) lineas.push(`- ICEBREAKERS (por subterritorio): meses ${meses.join(", ")}.`);
   if (fin.results.length) {
@@ -52,12 +71,16 @@ async function armarTexto(env: Cloudflare.Env): Promise<string> {
   return lineas.join("\n");
 }
 
-/** La huella cambia cuando se carga el histórico, cambia fin_territorio (el cron de financiamiento no toca hist_carga) o hay otra quincena de Oficina fuera de ensayo. */
+/**
+ * La huella cambia cuando se carga el histórico, cambia fin_territorio (el cron de financiamiento no toca hist_carga), hay otra
+ * quincena de Oficina fuera de ensayo o se sube otro crecimiento.json (trae los directores de HyCite).
+ */
 async function huella(env: Cloudflare.Env): Promise<string> {
+  const crec = await env.ARCHIVOS.head("historico/crecimiento.json").catch(() => null);
   const f = await env.DB
     .prepare("SELECT (SELECT MAX(actualizado) FROM hist_carga) AS carga, (SELECT COUNT(*) FROM oficina_quincenas WHERE ensayo = 0) AS q, (SELECT COUNT(*) FROM fin_territorio) AS fn, (SELECT MAX(periodo) FROM fin_territorio) AS fp")
     .first<{ carga: string | null; q: number; fn: number; fp: string | null }>();
-  return `${f?.carga ?? ""}|${f?.q ?? 0}|${f?.fn ?? 0}|${f?.fp ?? ""}`;
+  return `${f?.carga ?? ""}|${f?.q ?? 0}|${f?.fn ?? 0}|${f?.fp ?? ""}|${crec?.etag ?? ""}`;
 }
 
 export async function indiceGuardado(env: Cloudflare.Env): Promise<string> {
