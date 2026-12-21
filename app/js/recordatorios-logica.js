@@ -1,7 +1,6 @@
 // Recordatorios de iCloud (14-dic-2026; maqueta docs/diseno/recordatorios.html): lógica sin DOM, probada en
 // tests/app/recordatorios-logica.test.mjs. Los días son "AAAA-MM-DD" de CDMX (diaHoy de pendientes-logica.js).
 const DIAS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
-const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
 /** "Mié 16" de un día "AAAA-MM-DD". */
 const nombreDia = (dia) => {
@@ -25,12 +24,28 @@ export function gruposRecordatorios(lista, hoy) {
   return grupos;
 }
 
+/** Igual que VIEJA_MS del Worker (recordatorios-icloud.ts): sin lectura en 2 h, la foto ya no es de fiar. */
+const VIEJA_MS = 2 * 3_600_000;
+
+/** "jue 17, 16:22" en CDMX (UTC−6 todo el año). */
+function cuandoLeyo(ms) {
+  const d = new Date(ms - 6 * 3_600_000);
+  return `${DIAS[d.getUTCDay()].toLowerCase()} ${d.getUTCDate()}, ${d.toISOString().slice(11, 16)}`;
+}
+
+/** La nota de Pendientes si los recordatorios están viejos; null si están al día o nunca se han leído. */
+export function notaLecturaVieja(leido, ahora = new Date()) {
+  const ms = Date.parse(leido ?? "");
+  if (Number.isNaN(ms) || ahora.getTime() - ms < VIEJA_MS) return null;
+  return `Tus Recordatorios son del ${cuandoLeyo(ms)}: la Mac mini no los ha leído desde entonces.`;
+}
+
 /** De cuándo fue la última lectura de la Mac mini. Más de 30 min: puede estar apagada o sin permiso. */
 export function textoLeido(leido, ahora = new Date()) {
   const ms = Date.parse(leido ?? "");
   if (Number.isNaN(ms)) return { texto: "La Mac mini todavía no ha leído tus Recordatorios. La primera vez te pide permiso en la Mac mini.", alerta: true };
   const min = Math.max(0, Math.round((ahora.getTime() - ms) / 60_000));
-  const hace = min < 1 ? "hace un momento" : min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : `el ${new Date(ms).getUTCDate()} ${MESES[new Date(ms).getUTCMonth()]}`;
+  const hace = min < 1 ? "hace un momento" : min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : `el ${cuandoLeyo(ms)}`;
   if (min > 30) return { texto: `Última lectura ${hace}: revisa que la Mac mini esté prendida.`, alerta: true };
   return { texto: `Actualizado ${hace} desde la Mac mini`, alerta: false };
 }

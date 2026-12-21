@@ -1,6 +1,6 @@
 // Recordatorios de iCloud (14-dic-2026; maqueta docs/diseno/recordatorios.html): #/recordatorios.
 // Lo que tiene fecha en la app Recordatorios (vencidos, hoy y los próximos 3 días), por día, y "Nuevo recordatorio".
-// La Mac mini lee Recordatorios cada 5 min; palomear aquí lo completa allá en menos de un minuto. Nada aquí envía nada.
+// La Mac mini lee Recordatorios cada 10 min; palomear aquí lo completa allá en menos de un minuto. Nada aquí envía nada.
 import { pedir, SinConexion } from "./api.js";
 import { textoErrorCarga } from "./logica.js";
 import { mensajePanel, esqueleto } from "./lista.js";

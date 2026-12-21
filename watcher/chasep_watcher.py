@@ -153,7 +153,7 @@ def abrir_estado(parar, ruta, pausa: Optional[float] = None):
 def _ordenes(cliente, estado) -> None:
     """Lo que se revisa en cada vuelta: la orden del portal, los recordatorios por crear y los de iCloud (leer y palomear)."""
     portal.revisar_orden(cliente, estado)
-    if recordatorio.revisar(cliente):
+    if not recordatorios_icloud.en_pausa(time.monotonic()) and recordatorio.revisar(cliente):
         recordatorios_icloud.pedir_lectura()  # el nuevo sale en la app sin esperar 5 min
     recordatorios_icloud.revisar(cliente)
 

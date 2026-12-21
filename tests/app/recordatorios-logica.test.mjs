@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gruposRecordatorios, textoLeido, notaRecordatorios } from "../../app/js/recordatorios-logica.js";
+import { gruposRecordatorios, notaLecturaVieja, textoLeido, notaRecordatorios } from "../../app/js/recordatorios-logica.js";
 import { cuentasFila, etiquetaOrigen, textoVence } from "../../app/js/pendientes-logica.js";
 
 const rec = (id, vence, fecha, extra = {}) => ({ id: `rec:${id}`, texto: id, origen: "recordatorio", vence, fecha_limite: fecha, lista: "Trabajo", hora: null, ...extra });
@@ -16,6 +16,15 @@ test("última lectura de la Mac mini", () => {
   assert.deepEqual(textoLeido(null, ahora).alerta, true);
   assert.equal(textoLeido("2026-12-15T17:58:00Z", ahora).texto, "Actualizado hace 2 min desde la Mac mini");
   assert.equal(textoLeido("2026-12-15T15:00:00Z", ahora).alerta, true);
+  // Con días de atraso dice el día y la hora de CDMX, no el día de UTC.
+  assert.equal(textoLeido("2026-12-12T03:30:00Z", ahora).texto, "Última lectura el vie 11, 21:30: revisa que la Mac mini esté prendida.");
+});
+
+test("Pendientes avisa si los recordatorios llevan 2 h sin leerse", () => {
+  const ahora = new Date("2026-12-21T18:00:00Z");
+  assert.equal(notaLecturaVieja("2026-12-21T16:01:00Z", ahora), null);
+  assert.equal(notaLecturaVieja(null, ahora), null);
+  assert.equal(notaLecturaVieja("2026-12-17T22:22:12Z", ahora), "Tus Recordatorios son del jue 17, 16:22: la Mac mini no los ha leído desde entonces.");
 });
 
 test("etiqueta, hora y cuentas de los recordatorios", () => {

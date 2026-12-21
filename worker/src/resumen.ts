@@ -14,7 +14,7 @@ import { claudeListo, cliente, MODELO } from "./importantes";
 import { contarPorReenviar, enviarATodos, resumenDeLas7 } from "./notificar";
 import { abiertos, type Pendiente } from "./pendientes";
 import { deCorreoSoloD1 } from "./pendientes-correo";
-import { deRecordatoriosSeguro } from "./recordatorios-icloud";
+import { cuandoLeyo, deRecordatoriosSeguro, lecturaVieja } from "./recordatorios-icloud";
 import { minutoCdmx, primeraHoraTrasSilencio } from "./silencio";
 import type { Config } from "./tipos";
 import type { DatosAviso } from "./webpush";
@@ -221,15 +221,17 @@ const diaCorto = (dia: string) => `${DIAS_CORTOS[new Date(`${dia}T12:00:00Z`).ge
 
 /**
  * La sección: hasta 8 líneas, en este orden: vencidos, de hoy, correos que piden algo, y eventos y pendientes de los
- * próximos 3 días (por día; los eventos primero). `abiertos` cuenta todos los pendientes, también los que no salen.
+ * próximos 3 días (por día; los eventos primero). Con `leidoViejo` (Recordatorios lleva 2 h sin leerse), la primera
+ * línea dice de cuándo son. `abiertos` cuenta todos los pendientes, también los que no salen.
  */
-export function seccionPendientes(lista: Pendiente[], correo: Pendiente[], proxima: Agenda): NonNullable<Contenido["pendientes"]> {
+export function seccionPendientes(lista: Pendiente[], correo: Pendiente[], proxima: Agenda, leidoViejo: string | null = null): NonNullable<Contenido["pendientes"]> {
   const RUTA = "#/pendientes";
   const proximos = [
     ...(proxima.estado === "ok" ? proxima.eventos : []).map((e) => ({ dia: e.dia, texto: `${diaCorto(e.dia)} · ${e.titulo}`, ruta: `https://calendar.google.com/calendar/r/day/${e.dia.slice(0, 4)}/${e.dia.slice(5, 7)}/${e.dia.slice(8, 10)}` })),
     ...lista.filter((p) => p.vence === "pronto").map((p) => ({ dia: p.fecha_limite!, texto: `${diaCorto(p.fecha_limite!)} · ${p.texto}`, ruta: RUTA })),
   ].sort((a, b) => (a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0));
   const lineas = [
+    ...(leidoViejo ? [{ texto: `Recordatorios sin leer desde el ${cuandoLeyo(leidoViejo)}`, ruta: "#/recordatorios" }] : []),
     ...lista.filter((p) => p.vence === "vencido").map((p) => ({ texto: `Venció ${diaCorto(p.fecha_limite!)} · ${p.texto}`, ruta: RUTA })),
     ...lista.filter((p) => p.vence === "hoy").map((p) => ({ texto: `Hoy · ${p.texto}`, ruta: RUTA })),
     ...correo.map((p) => ({ texto: p.texto, ruta: p.ruta ?? RUTA })),
@@ -242,7 +244,7 @@ export function seccionPendientes(lista: Pendiente[], correo: Pendiente[], proxi
 async function pendientesDelResumen(env: Cloudflare.Env, ahoraMs: number, proxima: Agenda, errores: string[]): Promise<Contenido["pendientes"]> {
   try {
     const [lista, correo, rec] = await Promise.all([abiertos(env, ahoraMs), deCorreoSoloD1(env, ahoraMs), deRecordatoriosSeguro(env, ahoraMs)]);
-    return seccionPendientes([...lista, ...rec.abiertos], correo, proxima);
+    return seccionPendientes([...lista, ...rec.abiertos], correo, proxima, lecturaVieja(rec.leido, ahoraMs) ? rec.leido : null);
   } catch (e) {
     console.error("resumen pendientes", e);
     errores.push(`pendientes: ${String(e).slice(0, 200)}`);

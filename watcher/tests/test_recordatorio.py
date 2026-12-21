@@ -61,7 +61,7 @@ class PruebaCrear(unittest.TestCase):
 
 class PruebaRevisar(unittest.TestCase):
     def setUp(self):
-        recordatorio._ultima = None
+        recordatorio._ultima = recordatorio._pausa_hasta = None
 
     def test_crea_y_marca_hecho_una_vez(self):
         cli, c = ClienteFalso([R]), Corredor()
@@ -92,6 +92,15 @@ class PruebaRevisar(unittest.TestCase):
         with self.assertLogs("chasep", level="ERROR"):
             recordatorio.revisar(cli, ahora=lambda: 100.0, correr=Corredor(falla=subprocess.TimeoutExpired("osascript", 60)))
         self.assertEqual(cli.hechos, [])
+
+    def test_si_no_contesta_deja_los_demas_y_espera_10_min(self):
+        # Cada intento detiene el bucle del watcher hasta 60 s: con la app trabada no se insiste cada minuto.
+        cli, c = ClienteFalso([R, dict(R, uid="otro")]), Corredor(falla=subprocess.TimeoutExpired("osascript", 60))
+        with self.assertLogs("chasep", level="ERROR"):
+            recordatorio.revisar(cli, ahora=lambda: 100.0, correr=c)
+        self.assertEqual(recordatorio.revisar(cli, ahora=lambda: 699.0, correr=c), 0)
+        self.assertEqual(len(c.llamadas), 1)
+        self.assertEqual(recordatorio.revisar(cli, ahora=lambda: 700.0, correr=Corredor()), 2)
 
 
 if __name__ == "__main__":

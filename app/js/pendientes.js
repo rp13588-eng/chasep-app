@@ -6,6 +6,7 @@ import { pedir, SinConexion } from "./api.js";
 import { textoErrorCarga } from "./logica.js";
 import { mensajePanel, esqueleto } from "./lista.js";
 import { etiquetaOrigen, textoFila, cuentasFila, textoVence, fechaValida, diaHoy, textoDeslizar, llevaCirculo, colaQuitar, esRecordatorio } from "./pendientes-logica.js";
+import { notaLecturaVieja } from "./recordatorios-logica.js";
 import { h, aviso } from "./ui.js";
 
 const MAX_TEXTO = 200;
@@ -57,7 +58,7 @@ export function vistaPendientes({ soloLectura = false } = {}) {
     try {
       const d = await pedir("/pendientes");
       if (t !== turno) return;
-      datos = { abiertos: (d.abiertos ?? []).filter((x) => !quitados.has(x.id)), por_venir: d.por_venir ?? [], hechos: d.hechos ?? [], correo: d.correo };
+      datos = { abiertos: (d.abiertos ?? []).filter((x) => !quitados.has(x.id)), por_venir: d.por_venir ?? [], hechos: d.hechos ?? [], correo: d.correo, recordatorios: d.recordatorios ?? null };
       error = null;
       reintentos = 0;
     } catch (err) {
@@ -268,6 +269,7 @@ export function vistaPendientes({ soloLectura = false } = {}) {
     }
     const hoy = diaHoy();
     const c = cuentasFila(datos);
+    const recViejos = notaLecturaVieja(datos.recordatorios);
     subtitulo.textContent = textoFila(c.abiertos, c.hoy, c.vencidos);
     const hechos = h("details", { class: "pendientes-hechos", open: hechosAbierto, ontoggle: (e) => { hechosAbierto = e.currentTarget.open; } },
       h("summary", {}, `Hechos (${datos.hechos.length})`),
@@ -276,6 +278,7 @@ export function vistaPendientes({ soloLectura = false } = {}) {
         : h("p", { class: "inicio-vacio" }, "Lo que palomees en los últimos 7 días sale aquí."));
     cuerpo.replaceChildren(...[
       datos.correo === "sin_conexion" ? h("p", { class: "pendientes-nota", role: "status" }, "No pude revisar si ya contestaste algunos correos.") : null,
+      recViejos ? h("p", { class: "pendientes-nota", role: "status" }, recViejos) : null,
       h("section", { class: "inicio-tema pendientes-abiertos", "aria-label": "Abiertos" },
         datos.abiertos.length
           ? h("div", { class: "pendientes-lista" }, datos.abiertos.map((p) => filaAbierta(p, hoy)))

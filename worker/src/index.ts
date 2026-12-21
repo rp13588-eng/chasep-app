@@ -31,7 +31,7 @@ import { vanessa } from "./vanessa";
 import { oficina, origenPermitido } from "./oficina";
 import { revisarOficina } from "./oficina/avisos";
 import { recordatorios } from "./recordatorios";
-import { recordatoriosIcloud } from "./recordatorios-icloud";
+import { recordatoriosIcloud, vigilarRecordatorios } from "./recordatorios-icloud";
 
 const app = new Hono<{ Bindings: Cloudflare.Env }>();
 
@@ -91,6 +91,7 @@ export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise
  */
 export async function alCronAvisos(env: Cloudflare.Env, programadoMs: number): Promise<void> {
   await vigilarPortal(env, programadoMs).catch((e) => console.error("portal vigía", e));
+  await vigilarRecordatorios(env, programadoMs).catch((e) => console.error("recordatorios vigía", e));
   const organigrama = await revisarOrganigramaLunes(env, programadoMs).catch((e) => {
     console.error("organigrama drive", e);
     return true;
@@ -101,8 +102,8 @@ export async function alCronAvisos(env: Cloudflare.Env, programadoMs: number): P
 export default {
   fetch: app.fetch,
   // Dos crons, cada uno cada 10 min:
-  // - CRON_AVISOS, 5 min después del principal: revisa la última orden de "Entrar al portal" (portal-vigia.ts; casi
-  //   siempre una consulta) y luego los avisos libres (mis-avisos-libres.ts).
+  // - CRON_AVISOS, 5 min después del principal: revisa la última orden de "Entrar al portal" (portal-vigia.ts) y
+  //   si la Mac mini dejó de leer Recordatorios (casi siempre una consulta cada una), y luego los avisos libres (mis-avisos-libres.ts).
   // - El principal (alCron): revisa los reportes que no llegaron, recuerda el portal pendiente y clasifica el correo
   //   nuevo (Importantes), entre otras cosas. En el minuto 0 de cada hora corre además el resumen de la mañana
   //   (resumen.ts), que solo sale en la primera hora después del silencio (6:00 CDMX).

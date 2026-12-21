@@ -18,6 +18,7 @@ from cliente import ErrorPermanente, ErrorRed
 log = logging.getLogger("chasep")
 
 CADA_S = 60
+PAUSA_S = 600         # si Recordatorios no contesta, el siguiente intento es a los 10 min (cada uno detiene el bucle 60 s)
 TIEMPO_GUION_S = 60   # la primera vez macOS pide permiso para controlar Recordatorios
 FECHA = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 
@@ -37,6 +38,7 @@ end run
 '''
 
 _ultima: Optional[float] = None
+_pausa_hasta: Optional[float] = None
 
 
 def crear(r: dict, correr: Callable = subprocess.run) -> None:
@@ -51,8 +53,10 @@ def crear(r: dict, correr: Callable = subprocess.run) -> None:
 
 def revisar(cliente, ahora: Callable[[], float] = time.monotonic, correr: Callable = subprocess.run) -> int:
     """Lee las órdenes del Worker (a lo más cada minuto) y crea cada recordatorio. Devuelve cuántos creó."""
-    global _ultima
+    global _ultima, _pausa_hasta
     t = ahora()
+    if _pausa_hasta is not None and t < _pausa_hasta:
+        return 0
     if _ultima is not None and t - _ultima < CADA_S:
         return 0
     _ultima = t
@@ -67,6 +71,10 @@ def revisar(cliente, ahora: Callable[[], float] = time.monotonic, correr: Callab
             cliente.recordatorio_hecho(r["uid"])
             log.info("RECORDATORIO creado %s", r.get("uid"))
             hechos += 1
+        except subprocess.TimeoutExpired as error:
+            log.error("RECORDATORIO %s no se creó: Recordatorios no contestó en %s s", r.get("uid"), error.timeout)
+            _pausa_hasta = t + PAUSA_S
+            break
         except (ValueError, RuntimeError, OSError, subprocess.SubprocessError, ErrorRed, ErrorPermanente, KeyError) as error:
             log.error("RECORDATORIO %s no se creó (%s: %s)", r.get("uid"), type(error).__name__, error)
     return hechos

@@ -1,8 +1,10 @@
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { diaCdmx } from "../src/agenda";
-import { venceRec } from "../src/recordatorios-icloud";
-import { conToken, pedir, sesionDePrueba } from "./ayudas";
+import { alCronAvisos } from "../src/index";
+import { cuandoLeyo, venceRec, VIEJA_MS, vigilarRecordatorios } from "../src/recordatorios-icloud";
+import { seccionPendientes } from "../src/resumen";
+import { conToken, contarConsultas, pedir, sesionDePrueba, suscripcionDePrueba } from "./ayudas";
 
 let auth: Record<string, string>;
 const json = (h: Record<string, string>) => ({ ...h, "Content-Type": "application/json" });
@@ -101,5 +103,66 @@ describe("recordatorios de iCloud", () => {
     expect(venceRec({ vence: todoElDia(0), todo_el_dia: 1 }, ahora)).toBe("hoy");
     expect(venceRec({ vence: todoElDia(3), todo_el_dia: 1 }, ahora)).toBe("pronto");
     expect(venceRec({ vence: todoElDia(4), todo_el_dia: 1 }, ahora)).toBeNull();
+  });
+});
+
+describe("la Mac mini dejó de leer Recordatorios", () => {
+  let pushes: string[];
+  const leidoHace = (ms: number) =>
+    env.DB.prepare("INSERT OR REPLACE INTO icloud_recordatorios_lectura (id, leido, n) VALUES (1, ?, 0)").bind(new Date(ahora - ms).toISOString()).run();
+  const silencio = (activo: boolean) =>
+    env.DB.prepare("UPDATE config SET valor = ? WHERE clave = 'silencio'").bind(JSON.stringify({ activo, inicio: "00:00", fin: "23:59" })).run();
+
+  beforeEach(async () => {
+    await env.DB.batch([env.DB.prepare("DELETE FROM config WHERE clave = 'recordatorios_aviso'"), env.DB.prepare("DELETE FROM suscripciones")]);
+    await silencio(false);
+    pushes = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      pushes.push(String(url));
+      return new Response(null, { status: 201 });
+    });
+    const r = await pedir("/subscribe", { method: "POST", headers: json(auth), body: JSON.stringify(await suscripcionDePrueba("https://web.push.apple.com/iphone")) });
+    expect(r.status).toBe(201);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("a las 2 h avisa una sola vez; si vuelve a leer y se detiene otra vez, avisa de nuevo", async () => {
+    await leidoHace(VIEJA_MS - 60_000);
+    expect(await vigilarRecordatorios(env, ahora)).toBe(false);
+    await leidoHace(VIEJA_MS);
+    await alCronAvisos(env, ahora); // el cron de los avisos libres lo corre
+    expect(pushes).toHaveLength(1);
+    expect(await vigilarRecordatorios(env, ahora + 600_000)).toBe(false);
+    expect(pushes).toHaveLength(1);
+    await leidoHace(0);
+    expect(await vigilarRecordatorios(env, ahora)).toBe(false);
+    expect(await vigilarRecordatorios(env, ahora + VIEJA_MS)).toBe(true);
+    expect(pushes).toHaveLength(2);
+  });
+
+  it("en silencio espera; sin ninguna lectura no avisa; al día gasta una consulta", async () => {
+    expect(await vigilarRecordatorios(env, ahora)).toBe(false);
+    await leidoHace(0);
+    const c = contarConsultas(env.DB);
+    await vigilarRecordatorios({ ...env, DB: c.db }, ahora);
+    expect(c.n()).toBe(1);
+    await leidoHace(VIEJA_MS);
+    // Silencio las 24 h salvo un minuto: si la prueba cae justo en ese minuto, se mueve.
+    await silencio(true);
+    const enSilencio = new Date(ahora).toISOString().slice(11, 16) === "05:59" ? ahora + 120_000 : ahora;
+    expect(await vigilarRecordatorios(env, enSilencio)).toBe(false);
+    expect(pushes).toHaveLength(0);
+    await silencio(false);
+    expect(await vigilarRecordatorios(env, enSilencio)).toBe(true);
+  });
+
+  it("dice el día y la hora de CDMX, y el resumen lo pone en la primera línea", () => {
+    expect(cuandoLeyo("2026-12-17T22:22:12.000Z")).toBe("jue 17, 16:22");
+    expect(cuandoLeyo("2026-12-18T03:00:00.000Z")).toBe("jue 17, 21:00");
+    const nada = { estado: "ok", eventos: [] } as unknown as Parameters<typeof seccionPendientes>[2];
+    expect(seccionPendientes([], [], nada, "2026-12-17T22:22:12.000Z")).toEqual({
+      abiertos: 0, lineas: [{ texto: "Recordatorios sin leer desde el jue 17, 16:22", ruta: "#/recordatorios" }],
+    });
+    expect(seccionPendientes([], [], nada).lineas).toEqual([]);
   });
 });

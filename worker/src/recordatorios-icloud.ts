@@ -2,7 +2,7 @@
  * Recordatorios de iCloud en la app (14-dic-2026; maqueta docs/diseno/recordatorios.html, punto 5 de la Fila de PLAN.md).
  *
  * iCloud no deja leer los Recordatorios desde internet, así que el watcher de la Mac mini lee la app Recordatorios cada
- * 5 min y sube la foto (`POST /ingest/recordatorios/lista`): los que no están completados y tienen fecha hasta dentro de
+ * 10 min y sube la foto (`POST /ingest/recordatorios/lista`): los que no están completados y tienen fecha hasta dentro de
  * 4 días. En la app salen como pendientes (`origen: "recordatorio"`, id `rec:<id del recordatorio>`): vencidos y de hoy
  * en la lista, los de mañana a 3 días en "Por venir". Palomear deja una acción que el watcher aplica en Recordatorios
  * (`GET /ingest/recordatorios/acciones`); mientras tanto la fila ya no sale. "Nuevo recordatorio" usa la orden de
@@ -11,10 +11,13 @@
 import { Hono } from "hono";
 import { DESFASE_CDMX_MS, diaCdmx } from "./agenda";
 import { exigirSesion } from "./auth";
+import { leerConfig } from "./config";
 import { exigirIngest } from "./ingest";
+import { contarPorReenviar, enviarATodos } from "./notificar";
 import type { Pendiente } from "./pendientes";
 import { fechaValida, MAX_TEXTO } from "./pendientes-datos";
 import { crearRecordatorio } from "./recordatorios";
+import { enSilencio } from "./silencio";
 
 type Ambiente = { Bindings: Cloudflare.Env };
 
@@ -128,6 +131,46 @@ export async function palomearRec(env: Cloudflare.Env, rid: string, hecho: boole
   ];
   await env.DB.batch(lote);
   return aPendienteRec(ultima, ahoraMs);
+}
+
+/** Sin una lectura en este tiempo, la foto ya no es de fiar: se avisa y las pantallas dicen de cuándo es. */
+export const VIEJA_MS = 2 * 3_600_000;
+const CLAVE_AVISO = "recordatorios_aviso";
+const DIAS_CORTOS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+
+export const lecturaVieja = (leido: string | null, ahoraMs: number): leido is string =>
+  leido !== null && ahoraMs - Date.parse(leido) >= VIEJA_MS;
+
+/** "jue 17, 16:22" en CDMX. */
+export function cuandoLeyo(leido: string): string {
+  const d = new Date(Date.parse(leido) - DESFASE_CDMX_MS);
+  return `${DIAS_CORTOS[d.getUTCDay()]} ${d.getUTCDate()}, ${d.toISOString().slice(11, 16)}`;
+}
+
+/**
+ * Cron (el de los avisos libres): si la Mac mini lleva 2 h sin leer Recordatorios, un push, una vez por cada vez que se
+ * detiene (`config.recordatorios_aviso` guarda la lectura que ya se avisó). En silencio espera a que acabe. Casi siempre
+ * es una sola consulta. Del 17 al 21-dic-2026 estuvo detenida sin que nada avisara.
+ */
+export async function vigilarRecordatorios(env: Cloudflare.Env, ahoraMs: number): Promise<boolean> {
+  const f = await env.DB
+    .prepare("SELECT leido, (SELECT valor FROM config WHERE clave = ?) AS avisado FROM icloud_recordatorios_lectura WHERE id = 1")
+    .bind(CLAVE_AVISO)
+    .first<{ leido: string; avisado: string | null }>();
+  if (!f || !lecturaVieja(f.leido, ahoraMs) || f.avisado === JSON.stringify(f.leido)) return false;
+  if (enSilencio((await leerConfig(env.DB)).silencio, ahoraMs)) return false;
+  await env.DB
+    .prepare("INSERT INTO config (clave, valor, actualizado) VALUES (?1, ?2, ?3) ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado")
+    .bind(CLAVE_AVISO, JSON.stringify(f.leido), new Date(ahoraMs).toISOString())
+    .run();
+  await enviarATodos(env, {
+    titulo: "⚠️ Recordatorios sin leer",
+    cuerpo: `La Mac mini no los lee desde el ${cuandoLeyo(f.leido)}. Lo que ves en la app es de esa hora.`,
+    url: "#/recordatorios",
+    badge: await contarPorReenviar(env.DB),
+    tag: "recordatorios-sin-leer",
+  });
+  return true;
 }
 
 type Entrada = { id?: unknown; titulo?: unknown; lista?: unknown; vence?: unknown; todo_el_dia?: unknown };
