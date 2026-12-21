@@ -1,4 +1,5 @@
 // Pregúntale a Claude (13-dic-2026): lógica sin DOM, probada en tests/app/pregunta-logica.test.mjs.
+import { cuandoLlego } from "./logica.js";
 
 export const MIN_PREGUNTA = 3;
 export const MAX_PREGUNTA = 300;
@@ -56,4 +57,26 @@ export function lineaFuente(t) {
   if (f && c) return `Fuente: ${f} · corte ${c}`;
   if (f) return `Fuente: ${f}`;
   return c ? `Corte ${c}` : "";
+}
+
+const ERRORES_ORGANIGRAMA = {
+  sin_archivo: "falta el archivo de distribuidores (Ajustes › Oficina)",
+  sin_permiso: "Google no deja leer el archivo: conecta Google de nuevo en Ajustes › Correo",
+  sin_filas: "el archivo no trajo filas",
+};
+
+/**
+ * Ajustes › Pregúntale › organigrama del Drive (20-dic-2026): `linea` dice cuándo se leyó y cuántos subterritorios trae;
+ * `error`, si la última lectura falló (se queda el último bueno). `drive` es el de `GET /organigrama`.
+ */
+export function estadoOrganigramaDrive(drive, ahora = Date.now()) {
+  if (!drive) return { linea: "Aún no se ha leído. Se lee solo cada lunes a las 7:00.", error: "" };
+  const linea = drive.fecha
+    ? `Leído ${cuandoLlego(drive.fecha, ahora)} · ${drive.subs} subterritorios · se actualiza cada lunes a las 7:00`
+    : "Aún no se ha podido leer. Se intenta cada lunes a las 7:00.";
+  if (!drive.error) return { linea, error: "" };
+  const google = /^google_(\d+)$/.exec(drive.error);
+  const motivo = ERRORES_ORGANIGRAMA[drive.error] ?? (google ? `Google respondió con error (${google[1]})` : "no se pudo leer el archivo");
+  const cuando = drive.revisado ? ` (${cuandoLlego(drive.revisado, ahora)})` : "";
+  return { linea, error: `La última lectura${cuando} falló: ${motivo}.${drive.fecha ? " Claude sigue usando el anterior." : ""}` };
 }

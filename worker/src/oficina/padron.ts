@@ -18,7 +18,7 @@ export type FilaPadron = { numero: string; nombre: string; nivel: string; sucurs
 export type Sugerencia = FilaPadron & { renta: number; otra_sucursal: boolean };
 export type EstadoPadron = { fecha: string; n: number; error: string | null };
 
-const PESTANAS = ["CHASEP", "MEJAB"];
+export const PESTANAS = ["CHASEP", "MEJAB"];
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 
 /** Mayúsculas, sin acentos ni espacios de más: "Boulevares " y "BOULEVARES" son la misma sucursal. */
@@ -76,6 +76,29 @@ export async function guardarPadron(db: D1Database, filas: FilaPadron[]): Promis
 
 type Pedir = (env: Cloudflare.Env, url: string) => Promise<Response>;
 
+export type Hojas = { ok: true; rangos: string[][][] } | { ok: false; error: string };
+
+/**
+ * Las pestañas CHASEP y MEJAB del archivo de Drive (A1:H3000, en ese orden). Nunca lanza. También la usa el organigrama
+ * del Drive (organigrama-drive.ts), que lee el mismo archivo.
+ */
+export async function leerHojas(env: Cloudflare.Env, pedir: Pedir = pedirConAcceso): Promise<Hojas> {
+  const archivo = await config(env.DB, "padron_archivo");
+  if (!archivo) return { ok: false, error: "sin_archivo" };
+  try {
+    if (pedir === pedirConAcceso && !tieneHojas(await cuenta(env))) return { ok: false, error: "sin_permiso" };
+    const p = new URLSearchParams();
+    for (const t of PESTANAS) p.append("ranges", `'${t}'!A1:H3000`);
+    const r = await pedir(env, `${SHEETS}/${encodeURIComponent(archivo)}/values:batchGet?${p}`);
+    if (r.status === 403) return { ok: false, error: "sin_permiso" };
+    if (!r.ok) return { ok: false, error: `google_${r.status}` };
+    const datos = (await r.json()) as { valueRanges?: { values?: string[][] }[] };
+    return { ok: true, rangos: PESTANAS.map((_t, i) => datos.valueRanges?.[i]?.values ?? []) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message.slice(0, 80) : "error" };
+  }
+}
+
 /** Lee el archivo de Drive y guarda el padrón. Nunca lanza: deja el resultado en `padron_estado`. */
 export async function actualizarPadron(env: Cloudflare.Env, pedir: Pedir = pedirConAcceso): Promise<EstadoPadron> {
   const db = env.DB;
@@ -85,17 +108,10 @@ export async function actualizarPadron(env: Cloudflare.Env, pedir: Pedir = pedir
     await ponerConfig(db, "padron_estado", JSON.stringify(e)).run();
     return e;
   };
-  const archivo = await config(db, "padron_archivo");
-  if (!archivo) return fallo("sin_archivo");
-  if (pedir === pedirConAcceso && !tieneHojas(await cuenta(env))) return fallo("sin_permiso");
+  const hojas = await leerHojas(env, pedir);
+  if (!hojas.ok) return fallo(hojas.error);
   try {
-    const p = new URLSearchParams();
-    for (const t of PESTANAS) p.append("ranges", `'${t}'!A1:H3000`);
-    const r = await pedir(env, `${SHEETS}/${encodeURIComponent(archivo)}/values:batchGet?${p}`);
-    if (r.status === 403) return fallo("sin_permiso");
-    if (!r.ok) return fallo(`google_${r.status}`);
-    const datos = (await r.json()) as { valueRanges?: { values?: string[][] }[] };
-    const filas = (datos.valueRanges ?? []).flatMap((v, i) => filasDeHoja(v.values ?? [], PESTANAS[i] ?? ""));
+    const filas = hojas.rangos.flatMap((v, i) => filasDeHoja(v, PESTANAS[i] ?? ""));
     if (!filas.length) return fallo("sin_filas");
     const n = await guardarPadron(db, filas);
     return { fecha: new Date().toISOString(), n, error: null };

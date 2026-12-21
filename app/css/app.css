@@ -904,6 +904,12 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 .organigrama-campo:focus { outline: 2px solid var(--azul); outline-offset: 1px; background: var(--panel); }
 .boton.boton-suave { background: var(--azul-etiqueta); color: var(--azul-etiqueta-texto); }
 .panel-organigrama .boton { width: 100%; }
+.panel-organigrama .boton-suave { margin-bottom: 16px; }
+.organigrama-error { color: var(--rojo); }
+.organigrama-drive { margin: 0 0 10px; font-size: 13px; color: var(--navy); }
+.organigrama-drive summary { cursor: pointer; font-weight: 600; color: var(--azul); padding: 4px 0; }
+.organigrama-drive-texto { margin: 6px 0 0; padding: 10px 12px; max-height: 280px; overflow: auto; white-space: pre-wrap; border: 1px solid var(--linea); border-radius: 12px;
+  background: var(--fondo); font: inherit; font-size: 12.5px; line-height: 1.45; }
 /* Comparativo (fase 2): la tabla que calcula el Worker con el histórico; la barra de fondo es la columna principal. */
 .comparativo { margin: 4px 0 10px; padding: 12px; border: 1px solid var(--linea); border-radius: 16px; background: var(--fondo); }
 .comparativo-titulo { margin: 0 2px 8px; font-size: 14px; font-weight: 700; color: var(--navy); }

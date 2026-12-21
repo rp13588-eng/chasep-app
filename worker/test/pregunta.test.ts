@@ -285,9 +285,9 @@ describe("organigrama y entregas", () => {
     pedir("/organigrama", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto }) });
 
   it("guarda y lee el organigrama (texto libre, hasta 4000 caracteres), con sesión", async () => {
-    expect(await (await pedir("/organigrama")).json()).toEqual({ texto: "" });
+    expect(await (await pedir("/organigrama")).json()).toEqual({ texto: "", drive: null });
     expect((await ponerOrganigrama("  Red Uno: ALFA (líder Ana) y BETA (líder Beto).\r\n ")).status).toBe(200);
-    expect(await (await pedir("/organigrama")).json()).toEqual({ texto: "Red Uno: ALFA (líder Ana) y BETA (líder Beto)." });
+    expect(await (await pedir("/organigrama")).json()).toEqual({ texto: "Red Uno: ALFA (líder Ana) y BETA (líder Beto).", drive: null });
     expect((await ponerOrganigrama("x".repeat(4001))).status).toBe(400);
     expect((await ponerOrganigrama(5)).status).toBe(400);
     auth = {};

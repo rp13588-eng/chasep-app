@@ -9,6 +9,7 @@
 // Inteligente, fase 1 (19-dic-2026; docs/superpowers/specs/2026-12-19-preguntale-inteligente-fase1-design.md): Claude Opus 5.5
 // con herramientas de consulta de solo lectura (`consultas/`). El servidor calcula y formatea cada tabla; Claude solo elige
 // qué consultar, redacta y dice qué tablas mostrar. Hasta 6 vueltas, 12 consultas y 90 s por pregunta; 60 preguntas al día.
+import { actualizarOrganigrama, CLAVE_ORGANIGRAMA_DRIVE, interpretar, type OrganigramaDrive } from "./organigrama-drive";
 import { PRIVADOS_JSON } from "./privado";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { BetaMessageParam, BetaTextBlockParam, BetaToolResultBlockParam, BetaUsage } from "@anthropic-ai/sdk/resources/beta/messages/messages";
@@ -63,13 +64,23 @@ export type Contexto = { texto: string; fuentes: Record<string, Fuente>; archivo
 
 /** El organigrama que escribió Alejandro (texto libre). Vacío si no hay. */
 export async function leerOrganigrama(env: Cloudflare.Env): Promise<string> {
-  const f = await env.DB.prepare("SELECT valor FROM config WHERE clave = ?").bind(CLAVE_ORGANIGRAMA).first<{ valor: string }>();
+  return (await leerOrganigramas(env)).notas;
+}
+
+/** Sus notas y el organigrama del Drive (organigrama-drive.ts), en una sola consulta. */
+export async function leerOrganigramas(env: Cloudflare.Env): Promise<{ notas: string; drive: OrganigramaDrive | null }> {
+  const filas = (
+    await env.DB.prepare("SELECT clave, valor FROM config WHERE clave IN (?1, ?2)").bind(CLAVE_ORGANIGRAMA, CLAVE_ORGANIGRAMA_DRIVE).all<{ clave: string; valor: string }>()
+  ).results;
+  const valor = (clave: string) => filas.find((f) => f.clave === clave)?.valor ?? null;
+  let notas = "";
   try {
-    const v = JSON.parse(f?.valor ?? "{}") as { texto?: unknown };
-    return typeof v.texto === "string" ? v.texto : "";
+    const v = JSON.parse(valor(CLAVE_ORGANIGRAMA) ?? "{}") as { texto?: unknown };
+    notas = typeof v.texto === "string" ? v.texto : "";
   } catch {
-    return "";
+    notas = "";
   }
+  return { notas, drive: interpretar(valor(CLAVE_ORGANIGRAMA_DRIVE)) };
 }
 
 const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -131,14 +142,14 @@ export async function armarContexto(env: Cloudflare.Env, ahoraMs: number): Promi
   const nombre = (tipo: string) => config.tipos.find((t) => t.id === tipo)?.nombre ?? tipo;
   const fuentes: Record<string, Fuente> = {};
   const archivos: Record<string, Entrega> = {};
-  const organigrama = (await leerOrganigrama(env)).trim();
-  const partes: string[] = [
-    `Hoy es ${fechaHumana(ahoraMs)} (hora de CDMX).`,
-    "",
-    "ORGANIGRAMA (lo escribió Alejandro):",
-    organigrama || "(Alejandro no ha cargado su organigrama)",
-    "",
-  ];
+  const { notas, drive } = await leerOrganigramas(env);
+  const organigrama = notas.trim();
+  const delDrive = drive?.texto.trim() && drive.fecha ? drive : null;
+  const partes: string[] = [`Hoy es ${fechaHumana(ahoraMs)} (hora de CDMX).`, ""];
+  if (delDrive) {
+    partes.push(`ORGANIGRAMA (del archivo de distribuidores de Drive, leído el ${fechaHumana(Date.parse(delDrive.fecha!))}):`, delDrive.texto.trim(), "");
+    if (organigrama) partes.push("NOTAS DE ALEJANDRO SOBRE SU ORGANIGRAMA (si chocan con el archivo, mandan sus notas):", organigrama, "");
+  } else partes.push("ORGANIGRAMA (lo escribió Alejandro):", organigrama || "(Alejandro no ha cargado su organigrama)", "");
 
   // Reportes: la última tarjeta de cada tipo de los últimos 40 días, con la explicación si Alejandro no la marcó como incorrecta.
   const reportes = (
@@ -582,7 +593,14 @@ export async function responder(env: Cloudflare.Env, pregunta: string, antes: Vu
 
 export const pregunta = new Hono<{ Bindings: Cloudflare.Env }>();
 
-pregunta.get("/organigrama", exigirSesion, async (c) => c.json({ texto: await leerOrganigrama(c.env) }));
+/** `{ texto, drive }`: sus notas y el organigrama del Drive (`null` si nunca se ha leído). */
+pregunta.get("/organigrama", exigirSesion, async (c) => {
+  const { notas, drive } = await leerOrganigramas(c.env);
+  return c.json({ texto: notas, drive });
+});
+
+/** "Actualizar ahora" de Ajustes: lee el archivo de Drive y responde lo guardado (con `error` si falló). */
+pregunta.post("/organigrama/actualizar", exigirSesion, async (c) => c.json(await actualizarOrganigrama(c.env)));
 
 /** `{ texto }`: el organigrama en palabras de Alejandro (redes, subterritorios, líderes). Hasta 4000 caracteres. */
 pregunta.put("/organigrama", exigirSesion, async (c) => {

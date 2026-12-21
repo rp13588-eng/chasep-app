@@ -15,6 +15,7 @@ import { financiero, revisarFinanciero } from "./financiero";
 import { lideres } from "./lideres";
 import { misAvisos, revisarMisAvisos } from "./mis-avisos";
 import { CRON_AVISOS, revisarAvisosLibres } from "./mis-avisos-libres";
+import { revisarOrganigramaLunes } from "./organigrama-drive";
 import { minutas } from "./minutas";
 import { encabezados } from "./encabezados";
 import { pendientes } from "./pendientes";
@@ -84,10 +85,17 @@ export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise
   if (new Date(programadoMs).getUTCMinutes() === 0) await resumenDeLas6(env, programadoMs);
 }
 
-/** El segundo cron: la orden del portal y los avisos libres. Una falla en uno no detiene al otro. */
+/**
+ * El segundo cron: la orden del portal y los avisos libres. Una falla en uno no detiene al otro. Los lunes a las 7:05
+ * (y 8:05 y 9:05 si falló) lee el organigrama del Drive; ese disparo no corre los avisos libres (tope de D1 por disparo).
+ */
 export async function alCronAvisos(env: Cloudflare.Env, programadoMs: number): Promise<void> {
   await vigilarPortal(env, programadoMs).catch((e) => console.error("portal vigía", e));
-  await revisarAvisosLibres(env, programadoMs).catch((e) => console.error("avisos libres", e));
+  const organigrama = await revisarOrganigramaLunes(env, programadoMs).catch((e) => {
+    console.error("organigrama drive", e);
+    return true;
+  });
+  if (!organigrama) await revisarAvisosLibres(env, programadoMs).catch((e) => console.error("avisos libres", e));
 }
 
 export default {

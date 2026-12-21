@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { preguntaLista, textoErrorPregunta, EJEMPLOS, MAX_PREGUNTA, LIMITE_PREGUNTA_MS, MAX_ANTES, sumarVuelta, cuerpoPregunta, textoUso, tablasDe, lineaFuente } from "../../app/js/pregunta-logica.js";
+import { preguntaLista, textoErrorPregunta, EJEMPLOS, MAX_PREGUNTA, LIMITE_PREGUNTA_MS, MAX_ANTES, sumarVuelta, cuerpoPregunta, textoUso, tablasDe, lineaFuente, estadoOrganigramaDrive } from "../../app/js/pregunta-logica.js";
 
 test("pregunta: junta espacios y pide de 3 a 300 caracteres", () => {
   assert.equal(preguntaLista("  ¿Cómo va   el budget? "), "¿Cómo va el budget?");
@@ -75,4 +75,16 @@ test("pregunta: lineaFuente junta fuente y corte, omite lo que falta", () => {
   assert.equal(lineaFuente({ corte: "14 dic" }), "Corte 14 dic");
   assert.equal(lineaFuente({}), "");
   assert.equal(lineaFuente(null), "");
+});
+
+test("organigrama del Drive: cuándo se leyó y el error en palabras", () => {
+  const ahora = Date.parse("2026-12-21T20:00:00Z"); // lunes 21, 14:00 CDMX
+  assert.deepEqual(estadoOrganigramaDrive(null, ahora), { linea: "Aún no se ha leído. Se lee solo cada lunes a las 7:00.", error: "" });
+  const bueno = { texto: "…", fecha: "2026-12-21T13:05:00Z", subs: 12, revisado: "2026-12-21T13:05:00Z", error: null };
+  assert.deepEqual(estadoOrganigramaDrive(bueno, ahora), { linea: "Leído hoy 7:05 · 12 subterritorios · se actualiza cada lunes a las 7:00", error: "" });
+  const mal = { ...bueno, fecha: "2026-12-14T13:05:00Z", revisado: "2026-12-21T15:05:00Z", error: "sin_permiso" };
+  const e = estadoOrganigramaDrive(mal, ahora);
+  assert.match(e.error, /^La última lectura \(hoy 9:05\) falló: Google no deja leer el archivo: conecta Google de nuevo en Ajustes › Correo\. Claude sigue usando el anterior\.$/);
+  assert.equal(estadoOrganigramaDrive({ ...mal, fecha: null, error: "google_500" }, ahora).error, "La última lectura (hoy 9:05) falló: Google respondió con error (500).");
+  assert.equal(estadoOrganigramaDrive({ ...mal, fecha: null }, ahora).linea, "Aún no se ha podido leer. Se intenta cada lunes a las 7:00.");
 });
