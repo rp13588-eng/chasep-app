@@ -1,7 +1,7 @@
 // Google y Gmail de mentira para el Correo: solo con CORREO_SIMULADO = "1" (vista previa local y pruebas). Responde
 // como las rutas reales que usa `gmail.ts` (token, revocar, perfil, lista y metadatos de un mensaje), con correos
 // inventados cuya edad se cuenta desde ahora. Nada de aquí es de Alejandro.
-type Ficticio = { recibidos?: boolean; papelera?: boolean; adjunto?: { nombre: string; datos: string }; id: string; de: string; asunto: string; extracto: string; horas: number; cat: "principal" | "promo" | "avisos"; no_leido: boolean; estrella: boolean };
+type Ficticio = { recibidos?: boolean; papelera?: boolean; adjunto?: { nombre: string; datos: string }; adjuntos?: string[]; id: string; de: string; asunto: string; extracto: string; horas: number; cat: "principal" | "promo" | "avisos"; no_leido: boolean; estrella: boolean };
 
 const ORIGINALES: Ficticio[] = [
   { id: "s01", de: '"Distribuidores Hycite" <avisos@hycite.com>', asunto: "Estado de cuenta de noviembre", extracto: "Adjuntamos el estado de cuenta del periodo. Cualquier duda, escríbanos.", horas: 2, cat: "principal", no_leido: true, estrella: false },
@@ -81,6 +81,14 @@ function cuerpo(f: Ficticio) {
       parts: [{ partId: "0", ...alternativa }, { partId: "1", mimeType: "application/octet-stream", filename: f.adjunto.nombre, body: { size: f.adjunto.datos.length, attachmentId: `adj-${f.id}` } }],
     };
   }
+  // Corte desde el correo de Muse: varios adjuntos, solo con nombre (el Worker no los baja).
+  if (f.adjuntos) {
+    return {
+      mimeType: "multipart/mixed",
+      headers: cabeceras,
+      parts: [{ partId: "0", ...alternativa }, ...f.adjuntos.map((nombre, i) => ({ partId: String(i + 1), mimeType: "application/vnd.ms-excel", filename: nombre, body: { size: 1000, attachmentId: `x${i}-${f.id}` } }))],
+    };
+  }
   if (f.id !== "s01") return { ...alternativa, headers: [...cabeceras, ...baja] };
   return {
     mimeType: "multipart/mixed",
@@ -114,7 +122,10 @@ function coincide(f: Ficticio, q: string): boolean {
   if (/(?:^| )-category:promotions/.test(q) && f.cat === "promo") return false;
   if (/(?:^| )category:promotions/.test(q) && f.cat !== "promo") return false;
   if (/(?:^| |\{)category:updates/.test(q) && f.cat !== "avisos") return false;
-  if (q.includes("has:attachment") && !f.adjunto && f.id !== "s01") return false;
+  if (q.includes("has:attachment") && !f.adjunto && !f.adjuntos && f.id !== "s01") return false;
+  // subject:"frase" (Corte desde el correo de Muse).
+  const frase = /subject:"([^"]+)"/.exec(q);
+  if (frase && !f.asunto.toLowerCase().includes(frase[1].toLowerCase())) return false;
   // subject:("A" OR "B"): alguna de las frases en el asunto (Parámetros financieros).
   const asunto = /subject:\(([^)]*)\)/.exec(q);
   if (asunto) {

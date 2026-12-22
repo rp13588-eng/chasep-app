@@ -19,18 +19,23 @@ const CLAVE_CORTE = "portal_corte"; // la hora de la última orden que pidió el
 
 export const portalAbrir = new Hono<Ambiente>();
 
+/** Las consultas que dejan una orden nueva (y, con `corte`, el pedido del corte). También la usa muse-correo.ts. */
+export function ordenPortal(db: D1Database, pedido: string, corte: boolean): D1PreparedStatement[] {
+  const guardar = db.prepare(
+    "INSERT INTO config (clave, valor, actualizado) VALUES (?1, ?2, ?2) ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado",
+  );
+  return [
+    guardar.bind(CLAVE, pedido),
+    ...(corte ? [guardar.bind(CLAVE_CORTE, pedido)] : []),
+    guardarResultado(db, resultadoNuevo(pedido, corte), pedido),
+  ];
+}
+
 portalAbrir.post("/portal/abrir", exigirSesion, async (c) => {
   const pedido = ahoraISO();
   const cuerpo = await c.req.json().catch(() => null) as { corte?: unknown } | null;
   const corte = cuerpo?.corte === true;
-  const guardar = c.env.DB.prepare(
-    "INSERT INTO config (clave, valor, actualizado) VALUES (?1, ?2, ?2) ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado",
-  );
-  await c.env.DB.batch([
-    guardar.bind(CLAVE, pedido),
-    ...(corte ? [guardar.bind(CLAVE_CORTE, pedido)] : []),
-    guardarResultado(c.env.DB, resultadoNuevo(pedido, corte), pedido),
-  ]);
+  await c.env.DB.batch(ordenPortal(c.env.DB, pedido, corte));
   return c.json({ ok: true, pedido, corte });
 });
 

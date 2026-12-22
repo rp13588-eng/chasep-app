@@ -33,6 +33,7 @@ import { oficina, origenPermitido } from "./oficina";
 import { revisarOficina } from "./oficina/avisos";
 import { recordatorios } from "./recordatorios";
 import { recordatoriosIcloud, vigilarRecordatorios } from "./recordatorios-icloud";
+import { revisarMuseCorreo } from "./muse-correo";
 
 const app = new Hono<{ Bindings: Cloudflare.Env }>();
 
@@ -82,6 +83,7 @@ export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise
   await revisarImportantesIcloud(env, programadoMs).catch((e) => console.error("importantes icloud", e));
   await revisarExplicaciones(env, programadoMs).catch((e) => console.error("explicaciones", e));
   await revisarFinanciero(env, programadoMs).catch((e) => console.error("financiero", e));
+  await revisarMuseCorreo(env, programadoMs).catch((e) => console.error("muse correo", e));
   await revisarOficina(env, programadoMs).catch((e) => console.error("oficina", e));
   await revisarMisAvisos(env, programadoMs).catch((e) => console.error("mis avisos", e));
   if (new Date(programadoMs).getUTCMinutes() === 0) await resumenDeLas6(env, programadoMs);
