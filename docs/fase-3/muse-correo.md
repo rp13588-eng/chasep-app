@@ -26,7 +26,7 @@ después.
 ## Antes de pegarlo
 1. ~~Publicar la rama `muse-correo` de hycite-reportes~~: hecho el 22-dic-2026 (main fc6a86e).
 2. ~~Que Muse agregue `compras_total_*.xls`~~: ya los manda (complemento del 21-dic-2026).
-3. En la Mac mini: `pip3 install --user xlrd` (lee los `.xls`).
+3. ~~Instalar `xlrd`~~: desde el 22-dic-2026 el convertidor la instala solo si le falta (una vez, en `~/.cache/muse-correo/py`); sin internet se detiene con "ERROR" y la tarea entra al portal.
 
 ## En 🖥 Workflow
 
