@@ -17,6 +17,7 @@ import { misAvisos, revisarMisAvisos } from "./mis-avisos";
 import { CRON_AVISOS, revisarAvisosLibres } from "./mis-avisos-libres";
 import { revisarOrganigramaLunes } from "./organigrama-drive";
 import { minutas } from "./minutas";
+import { bonosPin } from "./bonos-pin";
 import { encabezados } from "./encabezados";
 import { pendientes } from "./pendientes";
 import { pregunta } from "./pregunta";
@@ -39,7 +40,7 @@ app.use(
   "*",
   cors({
     origin: (_origin, c) => origenPermitido(new URL(c.req.url).pathname, c.env),
-    allowHeaders: ["Authorization", "Content-Type", "X-Sucursal"],
+    allowHeaders: ["Authorization", "Content-Type", "X-Sucursal", "X-Bonos-Llave"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     maxAge: 86400,
   }),
@@ -68,6 +69,7 @@ app.route("/", encabezados);
 app.route("/", financiero);
 app.route("/", lideres);
 app.route("/", minutas);
+app.route("/", bonosPin);
 app.route("/", oficina);
 app.route("/", recordatorios);
 app.route("/", recordatoriosIcloud);

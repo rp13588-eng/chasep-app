@@ -1,9 +1,11 @@
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { linkDe, pieConDashboard } from "./dashboards";
 import { exigirSesion } from "./auth";
 import { textoBusqueda } from "./busqueda";
 import { recalcularEstado } from "./estado";
 import { resumenAviso } from "./pie";
+import { esPrivado } from "./privado";
+import { CABECERA, llaveVigente, SIN_LLAVE } from "./bonos-pin";
 import type { AccionPlaud, Cambiada, DetalleCard, Destino, ResumenCard } from "./tipos";
 import { aBase64Url, ahoraISO, deBase64Url, nfc, plegar } from "./util";
 import { esObjeto } from "./validar-ingest";
@@ -77,6 +79,11 @@ function dashboardDe(tipo: string, link: string | null, linkBoton: string | null
   if (linkBoton) return null;
   const l = linkDe(tipo, link).link;
   return l && /^https?:\/\//i.test(l) ? l : null;
+}
+
+/** Una tarjeta privada sin la contraseña de Mis bonos: el título y su estado, sin cifras ni vista previa. */
+function cerrada(r: ResumenCard): ResumenCard {
+  return { ...r, kpi: null, resumen: null, miniatura: null, explicacion_breve: null, dashboard: null, cerrada: true };
 }
 
 function resumen(f: FilaResumen, origen: string, ahora: number): ResumenCard {
@@ -201,6 +208,15 @@ tarjetas.use("/cards", exigirSesion);
 tarjetas.use("/cards/*", exigirSesion);
 tarjetas.use("/bandeja/*", exigirSesion);
 
+// El detalle de una tarjeta privada (y todo lo que lo devuelve) pide la contraseña de Mis bonos (21-dic-2026).
+const cerrarPrivada: MiddlewareHandler<Ambiente> = async (c, next) => {
+  const f = await c.env.DB.prepare("SELECT tipo FROM cards WHERE id = ?").bind(c.req.param("id")).first<{ tipo: string }>();
+  if (f && esPrivado(f.tipo) && !(await llaveVigente(c.env.DB, c.req.header(CABECERA)))) return c.json(SIN_LLAVE, 423);
+  await next();
+};
+tarjetas.use("/cards/:id", cerrarPrivada);
+tarjetas.use("/cards/:id/*", cerrarPrivada);
+
 type FilaConteo = { tipo: string; n: number; nuevos: number; por_reenviar: number };
 type FilaUltima = { tipo: string; id: string; titulo: string; fecha: string };
 
@@ -308,8 +324,10 @@ tarjetas.get("/cards", async (c) => {
   const origen = new URL(c.req.url).origin;
   const ahora = Date.now();
   const ultima = visibles[visibles.length - 1];
+  // La contraseña de Mis bonos solo se revisa si en esta página hay una tarjeta privada.
+  const abierto = visibles.some((f) => esPrivado(f.tipo)) && (await llaveVigente(db, c.req.header(CABECERA)));
   return c.json({
-    cards: visibles.map((f) => resumen(f, origen, ahora)),
+    cards: visibles.map((f) => (esPrivado(f.tipo) && !abierto ? cerrada(resumen(f, origen, ahora)) : resumen(f, origen, ahora))),
     siguiente: hayMas && ultima ? aBase64Url(new TextEncoder().encode(`${ultima.fecha}|${ultima.id}`)) : null,
     por_reenviar: (contador.results[0] as { n: number }).n,
     cambiadas: cambiadas.results as Cambiada[],

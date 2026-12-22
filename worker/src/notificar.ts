@@ -3,6 +3,7 @@
 import { leerConfig } from "./config";
 import { consultaLlegada, desdeDe, leerHorarios, proximaCorrida, toleranciaMs, ultimaCorrida } from "./horarios";
 import { resumenAviso } from "./pie";
+import { esPrivado } from "./privado";
 import { enSilencio, minutoCdmx, primeraHoraTrasSilencio } from "./silencio";
 import type { Config } from "./tipos";
 import { ahoraISO } from "./util";
@@ -62,6 +63,7 @@ export type CardAviso = { id: string; tipo: string; titulo: string; kpi: string 
  * líneas de su pie (pie.ts). Sin eso, un aviso llegaba solo con el título.
  */
 export function cuerpoAviso(card: CardAviso, motivo: Motivo): string {
+  if (esPrivado(card.tipo)) return "🔒 Ábrelo en Mis bonos con tu contraseña"; // sin cifras en la pantalla bloqueada (21-dic-2026)
   const resumen = card.estado === "aviso" ? resumenAviso(card.pie ?? null) : null;
   return card.kpi ?? resumen ?? (motivo === "cambio" ? "Cambió después de reenviar" : "");
 }

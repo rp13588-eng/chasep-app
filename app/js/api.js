@@ -1,6 +1,7 @@
 import { API } from "./config.js";
 import { obtener, cerrar } from "./sesion.js";
 import { anotarToquePortal } from "./portal-logica.js";
+import { llaveBonos, olvidarLlave } from "./bonos-llave.js";
 
 export class SinConexion extends Error {
   constructor() { super("Sin conexión"); this.name = "SinConexion"; }
@@ -29,6 +30,8 @@ export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false, 
   const headers = {};
   const s = obtener();
   if (s) headers.Authorization = `Bearer ${s.token}`;
+  const llave = llaveBonos(); // Mis bonos abierto con su contraseña (bonos-pin.js)
+  if (llave) headers["X-Bonos-Llave"] = llave;
   const op = { method: metodo, headers, signal: limite(limiteMs, senal) };
   if (keepalive) op.keepalive = true; // sigue aunque la página se cierre (pagehide)
   if (cuerpo !== undefined) {
@@ -53,6 +56,8 @@ export async function pedir(ruta, { metodo = "GET", cuerpo, sinBloqueo = false, 
     cerrar();
     globalThis.dispatchEvent(new Event("chasep:bloquear"));
   }
+  // El Worker ya no acepta la llave de Mis bonos (venció o se cerró): se olvida y la pantalla pide la contraseña.
+  if (r.status === 423 && datos?.error === "bonos_pin") olvidarLlave();
   if (!r.ok) throw new ErrorApi(r.status, datos);
   return datos;
 }

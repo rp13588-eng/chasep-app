@@ -2,6 +2,8 @@
 // En ≥1024 px vive en el panel derecho (#detalle), junto a la bandeja; en el iPhone es una vista completa.
 // Cada cambio guardado se avisa con `chasep:tarjeta`, y la bandeja se actualiza.
 import { pedir, pedirPortal, SinConexion, ErrorApi } from "./api.js";
+import { conLlaveBonos } from "./bonos-pin.js";
+import { pideLlave } from "./bonos-pin-logica.js";
 import { obtener } from "./sesion.js";
 import {
   SIN_DESTINO, TEXTO_FALTA_MARCA, TEXTO_PORTAL, accionReenviar, enlaceDeApp, enlaceSeguro, esPortal, linkDeAviso, textoBotonLink, mismoPie, nombreTipo, partirKpi, precargaTras, seccionPortal,
@@ -195,7 +197,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
       return d;
     },
     alLlegar: (d, primera) => (primera ? construir(d) : aplicar(d)),
-    alFallar: (err) => contenido.replaceChildren(mensajeError(err)),
+    // Tarjeta de Mis bonos sin la contraseña: el teclado, y al abrir se vuelve a pedir.
+    alFallar: (err) => (pideLlave(err) ? conLlaveBonos(contenido, cargar) : contenido.replaceChildren(mensajeError(err))),
   });
   const cargar = () => fuente.cargar();
 

@@ -7,6 +7,8 @@ import { textoErrorCarga, textoFechaHora } from "./logica.js";
 import { mensajePanel, esqueleto } from "./lista.js";
 import { notaMinutas, pideRevision, textoAcciones, textoActualizado } from "./minutas-logica.js";
 import { h, icono } from "./ui.js";
+import { conLlaveBonos } from "./bonos-pin.js";
+import { pideLlave } from "./bonos-pin-logica.js";
 
 const REGRESAR = ["M15 6l-6 6 6 6"];
 
@@ -16,13 +18,14 @@ function marco(titulo, subtitulo) {
     h("header", { class: "inicio-saludo" }, h("div", {}, h("h1", { class: "inicio-titulo" }, titulo), subtitulo)));
 }
 
-/** Carga `ruta` y pinta con `pintar(datos)`; con error, el panel de Reintentar. */
-function conCarga(cuerpo, ruta, que, pintar) {
+/** Carga `ruta` y pinta con `pintar(datos)`; con error, el panel de Reintentar. `alSinLlave`: si falta la contraseña de Mis bonos. */
+function conCarga(cuerpo, ruta, que, pintar, alSinLlave = null) {
   let reintentos = 0;
   const cargar = async () => {
     try {
       pintar(await pedir(ruta));
     } catch (err) {
+      if (alSinLlave && pideLlave(err)) return alSinLlave(cargar);
       cuerpo.replaceChildren(mensajePanel(textoErrorCarga(que, err instanceof SinConexion, reintentos, false), { alReintentar: () => { reintentos += 1; cargar(); } }));
     }
   };
@@ -56,7 +59,10 @@ export function vistaBonos() {
   const cuerpo = h("div", { class: "minutas-cuerpo" });
   const vista = marco("Mis bonos y fondo NL", subtitulo);
   vista.append(cuerpo);
-  conCarga(cuerpo, "/bonos/ultimo", "tus bonos", ({ ultimo, anteriores = [] }) => {
+  // Primero la contraseña (bonos-pin.js); si la llave vence mientras tanto, se pide otra vez.
+  const pedirLlave = (despues) => conLlaveBonos(cuerpo, despues);
+  pedirLlave(() => conCarga(cuerpo, "/bonos/ultimo", "tus bonos", pintarBonos, pedirLlave));
+  function pintarBonos({ ultimo, anteriores = [] }) {
     if (!ultimo) {
       cuerpo.replaceChildren(h("p", { class: "inicio-vacio pendientes-vacio" }, "Todavía no llega tu reporte. Sale con el siguiente corte de CHASEP interno."));
       return;
@@ -77,6 +83,6 @@ export function vistaBonos() {
           h("h2", { class: "pendientes-seccion" }, "Cortes anteriores"),
           anteriores.map((a) => h("a", { class: "minuta-abrir", href: `#/tarjeta/${encodeURIComponent(a.id)}` }, h("b", {}, a.titulo), h("small", {}, textoActualizado(a.fecha)))))
         : null);
-  });
+  }
   return vista;
 }

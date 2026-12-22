@@ -57,12 +57,21 @@ describe("GET /plaud/minutas", () => {
 });
 
 describe("GET /bonos/ultimo", () => {
+  // Con la contraseña de Mis bonos (bonos-pin.test.ts): cada prueba la crea y abre.
+  let conLlave: Record<string, string>;
+  beforeEach(async () => {
+    await env.DB.prepare("DELETE FROM config WHERE clave = 'bonos_pin'").run();
+    const post = (ruta: string) => pedir(ruta, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ pin: "4821" }) });
+    await post("/bonos/pin");
+    conLlave = { ...auth, "X-Bonos-Llave": (await (await post("/bonos/abrir")).json<{ llave: string }>()).llave };
+  });
+
   it("pide sesión", async () => {
     expect((await pedir("/bonos/ultimo")).status).toBe(401);
   });
 
   it("sin tarjetas: null", async () => {
-    expect(await (await pedir("/bonos/ultimo", { headers: auth })).json()).toEqual({ ultimo: null, anteriores: [] });
+    expect(await (await pedir("/bonos/ultimo", { headers: conLlave })).json()).toEqual({ ultimo: null, anteriores: [] });
   });
 
   it("la más reciente con su HTML y su PDF, y las anteriores", async () => {
@@ -70,7 +79,7 @@ describe("GET /bonos/ultimo", () => {
     const html = await archivo("Mis_Bonos_NL_2026-12-21.html", "<p>hola</p>", "text/html");
     await ingestar({ id: "bonos-2026-12-14", tipo: "bonos", titulo: "14-dic", fecha: fecha(14) });
     await ingestar({ id: "bonos-2026-12-21", tipo: "bonos", titulo: "21-dic", fecha: fecha(21), archivos: [pdf, html], kpi: "Bono: $1", pie: "texto" });
-    const r = await (await pedir("/bonos/ultimo", { headers: auth })).json<any>();
+    const r = await (await pedir("/bonos/ultimo", { headers: conLlave })).json<any>();
     expect(r.ultimo).toMatchObject({ id: "bonos-2026-12-21", kpi: "Bono: $1", pie: "texto", html: { nombre: "Mis_Bonos_NL_2026-12-21.html" }, pdf: { nombre: "Mis_Bonos_NL_2026-12-21.pdf" } });
     expect(r.anteriores.map((a: any) => a.id)).toEqual(["bonos-2026-12-14"]);
   });

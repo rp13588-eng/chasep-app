@@ -27,6 +27,9 @@ const ARCHIVOS_SHELL = [
   "js/api.js",
   "js/bandeja.js",
   "js/bloqueo.js",
+  "js/bonos-llave.js",
+  "js/bonos-pin-logica.js",
+  "js/bonos-pin.js",
   "js/config.js",
   "js/detalle.js",
   "js/dispositivos.js",
@@ -257,6 +260,8 @@ function guardarApi(e, k, r, n) {
 function seGuarda(url) {
   if (url.pathname === "/portal/estado") return false; // lo que contestó la Mac: una copia vieja diría algo falso
   if (url.pathname === "/pregunta/uso") return false; // el gasto de hoy: una copia vieja diría otra cifra
+  // Mis bonos (21-dic-2026): lo que pide la contraseña nunca se guarda en el equipo, ni la copia de antes de pedirla.
+  if (url.pathname.startsWith("/bonos/") || url.pathname.startsWith("/cards/bonos-")) return false;
   if (url.pathname === "/correo/filtro") return false; // se lee para cambiarlo: una copia vieja borraría lo de después
   if (url.pathname !== "/cards") return true;
   const p = url.searchParams;
@@ -272,7 +277,7 @@ const SIN_CUERPO = [101, 103, 204, 205, 304];
 async function redPrimero(e, req, url) {
   const k = clave(url);
   const n = ++salidas;
-  const guardable = seGuarda(url);
+  const guardable = seGuarda(url) && !req.headers.has("X-Bonos-Llave");
   let r;
   try {
     const red = await fetch(req, { signal: limite(LIMITE_RED_MS) });
@@ -293,7 +298,7 @@ async function redPrimero(e, req, url) {
 async function patchTarjeta(e, req, url) {
   const n = ++salidas;
   const r = await fetch(req);
-  if (r.ok) guardarApi(e, clave(url), r, n);
+  if (r.ok && seGuarda(url) && !req.headers.has("X-Bonos-Llave")) guardarApi(e, clave(url), r, n);
   return r;
 }
 

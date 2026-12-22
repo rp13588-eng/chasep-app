@@ -1250,6 +1250,24 @@ a.pendiente-textos b { color: var(--navy); }
 .bonos-acciones .boton { height: 40px; display: inline-flex; align-items: center; text-decoration: none; font-size: 14px; }
 .bonos-acciones .boton-claro { background: var(--panel); border: 1px solid var(--linea); }
 .bonos-marco { display: block; width: 100%; height: calc(100dvh - 300px); min-height: 420px; border: 1px solid var(--linea); border-radius: 20px; background: #FFFFFF; }
+
+/* Contraseña de Mis bonos (bonos-pin.js, 21-dic-2026): azul, blanco y plata, en claro y en oscuro. */
+.pin-bonos { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 18px 0 10px; }
+.pin-titulo { margin: 0; font: 600 22px var(--fuente-titulo); color: var(--navy); }
+.pin-ayuda { margin: 4px 0 0; font-size: 13px; color: var(--plata); min-height: 18px; }
+.pin-puntos { display: flex; gap: 16px; margin: 22px 0 26px; }
+.pin-puntos i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--azul); }
+.pin-puntos i.on { background: var(--azul); }
+.pin-puntos.error { animation: pin-temblor .35s; }
+@keyframes pin-temblor { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+@media (prefers-reduced-motion: reduce) { .pin-puntos.error { animation: none; } }
+.pin-teclado { display: grid; grid-template-columns: repeat(3, 68px); gap: 14px 22px; }
+.pin-teclado button { width: 68px; height: 68px; border-radius: 50%; border: 1px solid var(--linea); background: var(--panel); color: var(--navy); font: 500 26px var(--fuente-titulo); font-variant-numeric: tabular-nums; cursor: pointer; box-shadow: 0 1px 2px rgba(var(--sombra-rgb), .08); }
+.pin-teclado button:active { background: var(--azul-etiqueta); }
+.pin-teclado button:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
+.pin-teclado .pin-borrar { border: 0; background: transparent; box-shadow: none; font: 600 14px var(--fuente-texto); color: var(--plata); }
+.pin-mensaje { margin: 18px 0 0; min-height: 20px; font-size: 14px; color: var(--rojo); }
+.panel-bonos .pin-bonos { padding-top: 6px; }
 .bonos-pie { white-space: pre-wrap; font: inherit; font-size: 14px; background: var(--panel); border-radius: 20px; padding: 16px 20px; margin: 0; }
 .bonos-anteriores { margin-top: 16px; padding: 6px 0; display: flex; flex-direction: column; }
 .bonos-anteriores .minuta-abrir { padding: 10px 20px; border-top: 1px solid var(--linea); }

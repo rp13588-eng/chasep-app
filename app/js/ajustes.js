@@ -19,6 +19,7 @@ import { panelOficina } from "./oficina.js";
 import { panelEstadoPortal } from "./portal-estado.js";
 import { imagenesJpeg, ponerImagenesJpeg } from "./reenviar.js";
 import { leerTema, guardarTema, aplicarTema, OPCIONES_TEMA } from "./tema.js";
+import { tecladoPin } from "./bonos-pin.js";
 
 const SOLO_LECTURA = "Sin conexión: solo lectura";
 const CERRAR = ["M6 6l12 12", "M18 6L6 18"];
@@ -51,6 +52,30 @@ function panelApariencia() {
     h("h2", { class: "seccion-titulo" }, "Apariencia"),
     h("div", { class: "filtros", role: "group", "aria-label": "Modo claro u oscuro" }, ...botones),
     h("p", { class: "ayuda-pie" }, "Solo en este equipo. Automático sigue el modo claro u oscuro del iPhone o la Mac."));
+}
+
+/**
+ * Ajustes › Mis bonos: cambiar la contraseña de 4 dígitos (bonos-pin.js). Se crea la primera vez que se abre Mis bonos;
+ * si se olvida, se borra desde la Mac con `scripts/bonos-pin-borrar.sh` y se crea otra. Se arma una vez.
+ */
+function panelBonos() {
+  const cuerpo = h("div");
+  const inicial = () => cuerpo.replaceChildren(
+    h("button", { class: "boton boton-claro", type: "button", onclick: cambiar }, "Cambiar contraseña"),
+    h("p", { class: "ayuda-pie" }, "La pide cada vez que abres Mis bonos. Si la olvidas, se borra desde la Mac mini y la creas otra vez."));
+  async function cambiar() {
+    try {
+      const { configurado } = await pedir("/bonos/pin");
+      if (!configurado) return aviso("Todavía no hay contraseña: se crea al abrir Mis bonos");
+      cuerpo.replaceChildren(tecladoPin({ modo: "cambiar", alListo: inicial }),
+        h("button", { class: "enlace-aparte", type: "button", onclick: inicial }, "Cancelar"));
+    } catch (err) {
+      aviso(err instanceof SinConexion ? "Sin conexión" : "No se pudo revisar la contraseña");
+    }
+  }
+  inicial();
+  return h("section", { class: "panel panel-bonos", "aria-label": "Mis bonos" },
+    h("h2", { class: "seccion-titulo" }, "Contraseña de Mis bonos"), cuerpo);
 }
 
 /** Lo que dice la fila cerrada de un tipo: "Dom y mié · 17:05", "Lun · 9:28 · excepto día 1 · espera 2 h", "Sin horario" u "Horario incompleto". */
@@ -342,6 +367,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
   const horarios = panelHorarios({ soloLectura });
   const correo = panelCorreo({ soloLectura });
   const organigrama = panelOrganigrama({ soloLectura });
+  const bonos = soloLectura ? null : panelBonos();
   const oficina = panelOficina({ soloLectura });
 
   async function cargar() {
@@ -602,6 +628,7 @@ export function vistaAjustes({ soloLectura = false } = {}) {
       horarios,
       correo,
       organigrama,
+      bonos,
       oficina,
       dispositivos,
       sesion,

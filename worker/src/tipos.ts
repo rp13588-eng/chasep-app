@@ -73,6 +73,8 @@ export type ResumenCard = {
   explicacion_breve: string | null;
   /** El dashboard de la tarjeta (el suyo o el de su tipo), solo http(s); null si no tiene o si su link es otra cosa. */
   dashboard: string | null;
+  /** Tarjeta privada (Mis bonos) pedida sin la contraseña: sin KPI, resumen, miniatura ni dashboard. */
+  cerrada?: boolean;
 };
 
 /** Tarjeta por reenviar que cambió después de reenviarse; `GET /cards` trae hasta 10 (primera página). */

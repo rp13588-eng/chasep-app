@@ -5,6 +5,7 @@
 //   antes llegaban como aviso (`avisos-plaud-minuta-…`). Una minuta corregida (`…-v2`) tapa a la de antes.
 // - GET /bonos/ultimo: la última tarjeta `bonos`, con su HTML (el interactivo) y su PDF, y las anteriores.
 import { Hono } from "hono";
+import { CABECERA, llaveVigente, SIN_LLAVE } from "./bonos-pin";
 import { exigirSesion } from "./auth";
 import type { AccionPlaud } from "./tipos";
 
@@ -115,4 +116,7 @@ export async function leerBonos(db: D1Database, origen: string): Promise<Bonos> 
 
 export const minutas = new Hono<{ Bindings: Cloudflare.Env }>();
 minutas.get("/plaud/minutas", exigirSesion, async (c) => c.json({ minutas: await leerMinutas(c.env.DB, new URL(c.req.url).origin) }));
-minutas.get("/bonos/ultimo", exigirSesion, async (c) => c.json(await leerBonos(c.env.DB, new URL(c.req.url).origin)));
+minutas.get("/bonos/ultimo", exigirSesion, async (c) => {
+  if (!(await llaveVigente(c.env.DB, c.req.header(CABECERA)))) return c.json(SIN_LLAVE, 423);
+  return c.json(await leerBonos(c.env.DB, new URL(c.req.url).origin));
+});
