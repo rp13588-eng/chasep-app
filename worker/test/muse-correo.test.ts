@@ -111,6 +111,35 @@ describe("cron", () => {
     expect((await revisarMuseCorreo(E, A_LAS_10 + 30 * 60_000))?.id).toBe("m4");
   });
 
+  it("dos correos del mismo día (el segundo, complemento): junta sus adjuntos y no avisa de más", async () => {
+    // Lo que pasó el 21-dic: primero los seis Excel y, horas después, otro correo con solo los del total.
+    correo("c1", "CHASEP interno – 2026-12-21 – semanal", OBLIGATORIOS, 3);
+    correo("c2", "CHASEP interno – 2026-12-21 – semanal", ["compras_total_MTD.xls", "compras_total_YTD.xls"], 1);
+    const r = await revisarMuseCorreo(E, A_LAS_10);
+    expect(r).toMatchObject({ id: "c2", fecha: "2026-12-21", faltan: [], sin_total: false });
+    expect(pushes).toHaveLength(1);
+  });
+
+  it("el complemento que completa un correo incompleto avisa otra vez y pide el corte si está activo", async () => {
+    await activar();
+    correo("d1", "CHASEP interno – 2026-12-21 – semanal", OBLIGATORIOS.slice(1), 3);
+    expect((await revisarMuseCorreo(E, A_LAS_10))?.faltan).toEqual([OBLIGATORIOS[0]]);
+    expect(await pidioCorte()).toBe(false);
+    correo("d2", "CHASEP interno – 2026-12-21 – semanal", [OBLIGATORIOS[0]], 0);
+    expect((await revisarMuseCorreo(E, A_LAS_10 + 30 * 60_000))?.faltan).toEqual([]);
+    expect(pushes).toHaveLength(2);
+    expect(await pidioCorte()).toBe(true);
+  });
+
+  it("un complemento que no cambia nada no vuelve a avisar ni a pedir el corte", async () => {
+    correo("e1", "CHASEP interno – 2026-12-21 – semanal", COMPLETO, 3);
+    await revisarMuseCorreo(E, A_LAS_10);
+    correo("e2", "CHASEP interno – 2026-12-21 – semanal", ["estado_cuenta.pdf"], 0);
+    expect(await revisarMuseCorreo(E, A_LAS_10 + 30 * 60_000)).toBeNull();
+    expect(pushes).toHaveLength(1);
+    expect((await cargar(env.DB)).vistos).toContain("e2");
+  });
+
   it("sin Gmail conectado no hace nada", async () => {
     await env.DB.prepare("DELETE FROM correo_cuenta").run();
     correo("m5", "CHASEP interno – 2026-12-21 – semanal", COMPLETO);

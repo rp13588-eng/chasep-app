@@ -87,9 +87,23 @@ export async function revisarMuseCorreo(env: Cloudflare.Env, programadoMs: numbe
     await guardar(env.DB, estado, ahora).run();
     return null;
   }
-  const r: Revision = { id: nuevo, fecha: a.fecha, tipo: a.tipo, ...revisarAdjuntos(m.adjuntos.map((x) => x.nombre)), en: ahora };
+  // Muse puede mandar el corte en varios correos con el mismo asunto (el 21-dic-2026: los seis Excel y, horas
+  // después, un complemento con los del total): cuentan los adjuntos de todos los de ese día y tipo.
+  const nombres = m.adjuntos.map((x) => x.nombre);
+  for (const otro of ids.filter((i) => i !== nuevo)) {
+    const o = await mensajeConAdjuntos(env, otro);
+    const ao = leerAsunto(o.asunto);
+    if (ao && ao.fecha === a.fecha && ao.tipo === a.tipo) nombres.push(...o.adjuntos.map((x) => x.nombre));
+  }
+  const r: Revision = { id: nuevo, fecha: a.fecha, tipo: a.tipo, ...revisarAdjuntos(nombres), en: ahora };
+  const antes = estado.ultimo;
+  const mismoCorte = antes && antes.fecha === r.fecha && antes.tipo === r.tipo;
+  if (mismoCorte && antes.faltan.join() === r.faltan.join() && antes.sin_total === r.sin_total) {
+    await guardar(env.DB, estado, ahora).run(); // un complemento que no cambia nada: sin push ni otra orden
+    return null;
+  }
   estado.ultimo = r;
-  const pedir = estado.activo && !r.faltan.length;
+  const pedir = estado.activo && !r.faltan.length && !(mismoCorte && !antes.faltan.length);
   await env.DB.batch([guardar(env.DB, estado, ahora), ...(pedir ? ordenPortal(env.DB, ahora, true) : [])]);
   const t = textoAviso(r, pedir);
   await enviarATodos(env, { ...t, url: "#/inicio", badge: await contarPorReenviar(env.DB), tag: "muse-correo" });
