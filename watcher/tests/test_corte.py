@@ -69,6 +69,8 @@ class TestPedirCorte(PruebaWatcher):
         [(args, kw)] = self.claude.llamadas
         self.assertEqual(args[0], str(c))
         self.assertEqual(args[args.index("--allowedTools") + 1], "RemoteTrigger")
+        self.assertEqual(args[args.index("--tools") + 1], "RemoteTrigger")      # ninguna otra herramienta
+        self.assertEqual(args[args.index("--permission-mode") + 1], "auto")      # sin él, run pide aprobación
         self.assertIn(TAREA, args[args.index("-p") + 1])
         self.assertNotIn("PATH", {k for k in kw["env"] if k not in ("PATH",)} - {"HOME", "USER", "LANG"})
         self.assertEqual(set(kw["env"]), {"HOME", "USER", "PATH", "LANG"})

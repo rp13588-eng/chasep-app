@@ -6,7 +6,8 @@ CHASEP interno, si no está corriendo ya. La tarea ve que no hay sesión, espera
 vigilante revisa cada 15 s) y saca el corte.
 
 - La llave es la de Claude Code de esta Mac (`claude auth login`, la guarda Claude en el Llavero): aquí no se
-  guarda ninguna credencial. Solo se le permite la herramienta RemoteTrigger.
+  guarda ninguna credencial. Solo tiene la herramienta RemoteTrigger (`--tools`), en modo automático: sin él,
+  `--allowedTools` no alcanza para la acción run y Claude pide una aprobación que nadie puede dar (21-dic-2026).
 - El id de la tarea no va en el repo: vive en `estado/portal-corte.json` (`{"tarea": "trig_…"}`). Sin ese archivo
   no se pide nada (y el log lo dice).
 - Antes de arrancarla deja `estado/corte-pedido.json` con la hora: así la tarea sabe que la pidió Alejandro y
@@ -139,7 +140,8 @@ def pedir(estado, ahora: Optional[float] = None, correr: Callable = subprocess.r
     estado.poner_marca(MARCA_PEDIDO, str(ahora))
     pedido.write_text(json.dumps({"pedido": datetime.fromtimestamp(ahora, CDMX).isoformat(timespec="seconds")}),
                       encoding="utf-8")
-    cmd = [str(c), "-p", PROMPT.format(t=t), "--allowedTools", "RemoteTrigger", "--model", "haiku", "--max-turns", "4"]
+    cmd = [str(c), "-p", PROMPT.format(t=t), "--tools", "RemoteTrigger", "--allowedTools", "RemoteTrigger",
+           "--permission-mode", "auto", "--model", "haiku", "--max-turns", "4"]
     if en_hilo:
         threading.Thread(target=_llamar, args=(cmd, correr, avisar), daemon=True, name="corte").start()
     else:
