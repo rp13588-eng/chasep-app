@@ -1,8 +1,8 @@
-# Corte desde el correo de Muse (21-dic-2026, sin publicar)
+# Corte desde el correo de Muse (publicado el 22-dic-2026; falta pegarlo en Workflow)
 
 Muse baja del portal los Excel de compras y ventas y se los manda a Alejandro en un correo
 "CHASEP interno – <AAAA-MM-DD> – semanal|cierre". La tarea CHASEP interno arma el corte con esos archivos en vez de
-entrar al portal: `scripts/muse_correo.py` (rama `muse-correo` de hycite-reportes) los convierte a los
+entrar al portal: `scripts/muse_correo.py` (hycite-reportes, en main desde el 22-dic-2026) los convierte a los
 `hycite_*.json` que ya lee `build_data.py`. Si el correo no llegó o le falta algo, la tarea entra al portal como siempre.
 
 - **Merch y premiums** salen de dos Excel (solo mercancía y mercancía + premiums); **misceláneos**, del total, cuando
@@ -21,7 +21,7 @@ distribuidores, mes y año; ventas del mes iguales; ventas del año difieren en 
 después.
 
 ## Antes de pegarlo
-1. Publicar la rama `muse-correo` de hycite-reportes (con su OK).
+1. ~~Publicar la rama `muse-correo` de hycite-reportes~~: hecho el 22-dic-2026 (main fc6a86e).
 2. Que Muse agregue `compras_total_MTD.xls` y `compras_total_YTD.xls` (mercancía + premiums + misceláneos).
 3. En la Mac mini: `pip3 install --user xlrd` (lee los `.xls`).
 
