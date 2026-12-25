@@ -394,46 +394,6 @@ export async function recientes(
   });
 }
 
-/**
- * Pedido de Apple (24-dic-2026): los correos de las carpetas que se leen cuyo remitente es de `dominio` (o un subdominio),
- * desde `desdeMs`, que no estén en `vistos` (hasta `max`, del más nuevo al más viejo), con el inicio de su texto.
- * Solo lee (EXAMINE y BODY.PEEK): no los marca leídos.
- */
-export async function correosDe(
-  env: Cloudflare.Env,
-  dominio: string,
-  desdeMs: number,
-  vistos: Set<string>,
-  max = 10,
-): Promise<{ m: Mensaje; texto: string }[]> {
-  const del = (correo: string) => { const d = correo.toLowerCase().split("@")[1] ?? ""; return d === dominio || d.endsWith(`.${dominio}`); };
-  return sesion(env, async (c) => {
-    const salida: { m: Mensaje; texto: string }[] = [];
-    for (const buzon of await buzones(c)) {
-      const validez = await abrir(c, buzon, "leer").catch((e) => { if (e instanceof RechazoImap) return null; throw e; });
-      if (validez === null) continue;
-      const uids = uidsDeBusqueda(await c.comando(`UID SEARCH SINCE ${fechaImap(desdeMs)} FROM ${entreComillas(dominio)}`))
-        .filter((u) => !vistos.has(idDe(buzon, validez, u)))
-        .sort((a, b) => b - a)
-        .slice(0, max);
-      if (!uids.length) continue;
-      for (const d of datosDeFetch(await c.comando(`UID FETCH ${uids.join(",")} (UID FLAGS INTERNALDATE BODY.PEEK[]<0.60000>)`))) {
-        const e = await PostalMime.parse(d.cuerpos.get("BODY[]") ?? new Uint8Array());
-        const de = remitente(e.from);
-        const fecha = isoDeInternal(d.fecha) ?? new Date().toISOString();
-        if (!del(de.correo) || Date.parse(fecha) < desdeMs) continue; // FROM busca texto; SINCE compara solo el día
-        const id = idDe(buzon, validez, d.uid);
-        const texto = (e.html ? textoDeHtml(e.html) : e.text ?? "").replace(/[ \t\r\f\v]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
-        salida.push({
-          m: { id, hilo: id, de, asunto: (e.subject ?? "").trim() || "(sin asunto)", fecha, extracto: "", no_leido: sinLeerSegun(d.flags), estrella: false, aviso: false },
-          texto: texto.slice(0, 3000),
-        });
-      }
-    }
-    return salida.sort((a, b) => Date.parse(a.m.fecha) - Date.parse(b.m.fecha)).slice(-max);
-  });
-}
-
 /** En la carpeta abierta para cambiar: lo respondido (últimos 30 días) que siga sin \Seen, queda leído. Si falla, sigue. */
 async function respondidosLeidos(c: ClienteImap, buzon: string, ahoraMs: number): Promise<void> {
   try {
@@ -488,17 +448,6 @@ export function reiniciarIcloudSimulado(ahoraMs = Date.now()) {
       { uid: 1, flags: new Set(), fecha: h(2), crudo: correo("Basura <x@basura.example>", "Tirado", h(2), `${texto}No debe salir.`) },
     ] },
   };
-}
-
-/** Solo pruebas: agrega un correo de texto al servidor simulado y devuelve su UID. */
-export function agregarIcloudSimulado(buzon: string, de: string, asunto: string, cuerpo: string, fechaMs: number): number {
-  if (!cuentaSimulada) reiniciarIcloudSimulado();
-  const x = (cuentaSimulada as Record<string, CarpetaSimulada>)[buzon];
-  const uid = Math.max(0, ...x.correos.map((c) => c.uid)) + 1;
-  const crudo = [`From: ${de}`, "To: Alejandro <alejandro@icloud.simulado>", `Subject: ${asunto}`, `Date: ${new Date(fechaMs).toUTCString()}`,
-    `Message-ID: <${fechaMs}.${uid}@simulado>`, "MIME-Version: 1.0", 'Content-Type: text/plain; charset="utf-8"', "", cuerpo].join("\r\n");
-  x.correos.push({ uid, flags: new Set(), fecha: fechaMs, crudo });
-  return uid;
 }
 
 function internal(ms: number): string {
@@ -558,8 +507,6 @@ function servidorSimulado(): Transporte {
         const ms = Date.parse(`${desde[1]} ${desde[2]} ${desde[3]} 00:00:00 UTC`);
         lista = lista.filter((x) => x.fecha >= ms);
       }
-      const de = /FROM "([^"]*)"/i.exec(q);
-      if (de) lista = lista.filter((x) => (/^From: (.*)$/im.exec(x.crudo)?.[1] ?? "").toLowerCase().includes(de[1].toLowerCase()));
       if (/UNSEEN/i.test(q)) lista = lista.filter((x) => !x.flags.has("\\Seen"));
       if (/\bUNANSWERED\b/i.test(q)) lista = lista.filter((x) => !x.flags.has("\\Answered"));
       else if (/\bANSWERED\b/i.test(q)) lista = lista.filter((x) => x.flags.has("\\Answered"));

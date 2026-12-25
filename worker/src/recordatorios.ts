@@ -17,6 +17,16 @@ export async function crearRecordatorio(env: Cloudflare.Env, r: Recordatorio): P
     .run();
 }
 
+/** Día y hora de la CDMX ("AAAA-MM-DD", "HH:MM"), dos minutos después de `ms`, para que un recordatorio urgente suene ya. */
+export function cuandoCdmx(ms: number): { dia: string; hora: string } {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date(ms + 2 * 60_000))
+      .map((x) => [x.type, x.value]),
+  );
+  return { dia: `${p.year}-${p.month}-${p.day}`, hora: `${p.hour}:${p.minute}` };
+}
+
 export const recordatorios = new Hono<{ Bindings: Cloudflare.Env }>();
 
 recordatorios.get("/ingest/recordatorios", exigirIngest, async (c) => {

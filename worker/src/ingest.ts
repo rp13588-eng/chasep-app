@@ -100,7 +100,7 @@ function accionNormal(a: AccionPlaud): AccionPlaud {
   };
 }
 
-function normalizar(e: EntradaIngest): Entrada {
+export function normalizar(e: EntradaIngest): Entrada {
   return {
     id: e.id,
     tipo: e.tipo,
@@ -139,7 +139,7 @@ async function faltantes(db: D1Database, shas: string[]): Promise<string[]> {
 }
 
 /** La tarjeta guardada con sus archivos y destinos, en una sola consulta; null si no existe. */
-async function leerPrevia(db: D1Database, id: string): Promise<Previa | null> {
+export async function leerPrevia(db: D1Database, id: string): Promise<Previa | null> {
   const fila = await db
     .prepare(
       `SELECT tipo, pie, pie_editado, texto_extra, cambio_tras_reenvio,
@@ -169,7 +169,7 @@ const conjuntoSha = (shas: string[]) => [...new Set(shas)].sort().join(",");
  * app puede cambiar entre las lecturas y el lote (pie editado, ✓, filas que siguen) se decide en
  * SQL al escribir, nunca con valores leídos antes.
  */
-function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | null, ahora: string): D1PreparedStatement[] {
+export function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Previa | null, ahora: string): D1PreparedStatement[] {
   // El tipo no cambia al actualizar; uno desconocido se guarda como "otros".
   const tipo = tipos.find((t) => t.id === (previa?.tipo ?? e.tipo)) ?? tipos.find((t) => t.id === "otros");
   if (!tipo) throw new Error("la config no tiene el tipo 'otros'");
@@ -360,3 +360,4 @@ ingest.post("/ingest", async (c) => {
   }
   return previa ? c.json({ id: e.id, creada: false }, 200) : c.json({ id: e.id, creada: true }, 201);
 });
+

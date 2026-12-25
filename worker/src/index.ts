@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { revisarPedidoApple } from "./apple-pedido";
+import { alerta } from "./alerta";
 import { cors } from "hono/cors";
 import { ajustes } from "./ajustes";
 import { avisos } from "./avisos";
@@ -74,6 +74,7 @@ app.route("/", minutas);
 app.route("/", bonosPin);
 app.route("/", oficina);
 app.route("/", recordatorios);
+app.route("/", alerta);
 app.route("/", recordatoriosIcloud);
 
 /** Lo que hace cada disparo del cron. Una falla al revisar las faltas, al recordar el portal, al clasificar el correo o al explicar un reporte no detiene el resumen. */
@@ -95,8 +96,6 @@ export async function alCron(env: Cloudflare.Env, programadoMs: number): Promise
  * (y 8:05 y 9:05 si falló) lee el organigrama del Drive; ese disparo no corre los avisos libres (tope de D1 por disparo).
  */
 export async function alCronAvisos(env: Cloudflare.Env, programadoMs: number): Promise<void> {
-  // Pedido de Apple (24-dic-2026): alerta máxima, va primero y suena también en el silencio.
-  await revisarPedidoApple(env, programadoMs).catch((e) => console.error("apple pedido", e));
   await vigilarPortal(env, programadoMs).catch((e) => console.error("portal vigía", e));
   await vigilarRecordatorios(env, programadoMs).catch((e) => console.error("recordatorios vigía", e));
   const organigrama = await revisarOrganigramaLunes(env, programadoMs).catch((e) => {
