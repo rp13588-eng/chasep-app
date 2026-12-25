@@ -47,8 +47,18 @@ class PruebaCrear(unittest.TestCase):
         recordatorio.crear(R, correr=c)
         args = c.llamadas[0]
         self.assertEqual(args[0], "/usr/bin/osascript")
-        self.assertEqual(args[-3:], ["⚠️ No llegó la quincena", "Revisa con la administradora", "2026-12-29"])
+        self.assertEqual(args[-5:], ["⚠️ No llegó la quincena", "Revisa con la administradora", "2026-12-29", "09:00", "0"])
         self.assertNotIn("quincena", args[2])  # el guion no lleva el texto: no se puede inyectar AppleScript
+
+    def test_urgente_con_hora_y_prioridad_alta(self):
+        c = Corredor()
+        recordatorio.crear(dict(R, hora="17:04", prioridad=1), correr=c)
+        self.assertEqual(c.llamadas[0][-2:], ["17:04", "1"])
+        self.assertIn("priority", c.llamadas[0][2])
+
+    def test_rechaza_hora_mala(self):
+        with self.assertRaises(ValueError):
+            recordatorio.crear(dict(R, hora="25:00"), correr=Corredor())
 
     def test_falla_si_osascript_falla(self):
         with self.assertRaises(RuntimeError):

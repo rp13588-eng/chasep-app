@@ -6,19 +6,21 @@
 import { Hono } from "hono";
 import { exigirIngest } from "./ingest";
 
-export type Recordatorio = { uid: string; titulo: string; nota: string; vence: string };
+/** `prioridad` 1 = alta en Recordatorios; `hora` "HH:MM" (CDMX) del aviso. Sin ellas: sin prioridad y a las 9:00. */
+export type Recordatorio = { uid: string; titulo: string; nota: string; vence: string; prioridad?: number | null; hora?: string | null };
 
 export async function crearRecordatorio(env: Cloudflare.Env, r: Recordatorio): Promise<void> {
   await env.DB
-    .prepare("INSERT OR IGNORE INTO recordatorios_orden (uid, titulo, nota, vence, creado) VALUES (?, ?, ?, ?, ?)")
-    .bind(r.uid, r.titulo.slice(0, 200), r.nota.slice(0, 1000), r.vence, new Date().toISOString())
+    .prepare("INSERT OR IGNORE INTO recordatorios_orden (uid, titulo, nota, vence, creado, prioridad, hora) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(r.uid, r.titulo.slice(0, 200), r.nota.slice(0, 1000), r.vence, new Date().toISOString(), r.prioridad ?? null,
+      r.hora && /^\d{2}:\d{2}$/.test(r.hora) ? r.hora : null)
     .run();
 }
 
 export const recordatorios = new Hono<{ Bindings: Cloudflare.Env }>();
 
 recordatorios.get("/ingest/recordatorios", exigirIngest, async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT uid, titulo, nota, vence FROM recordatorios_orden WHERE hecho IS NULL ORDER BY creado LIMIT 20").all<Recordatorio>();
+  const { results } = await c.env.DB.prepare("SELECT uid, titulo, nota, vence, prioridad, hora FROM recordatorios_orden WHERE hecho IS NULL ORDER BY creado LIMIT 20").all<Recordatorio>();
   return c.json({ recordatorios: results });
 });
 

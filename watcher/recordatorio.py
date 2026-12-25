@@ -1,7 +1,8 @@
 """Recordatorios en la app Recordatorios de esta Mac (la cuenta de iCloud de Alejandro), 14-dic-2026.
 
 Los Recordatorios de iCloud no se ven por CalDAV, así que el Worker deja la orden (`GET /ingest/recordatorios`) y aquí se
-crea con osascript en la lista por omisión, con la fecha a las 9:00. Se pregunta a lo más cada `CADA_S` segundos. El texto
+crea con osascript en la lista por omisión, con la fecha a las 9:00 (o a la `hora` "HH:MM" que traiga la orden) y, si la orden
+trae `prioridad` 1 (pedido de Apple, 24-dic-2026), con prioridad alta. Se pregunta a lo más cada `CADA_S` segundos. El texto
 va como argumento del guion, nunca dentro de él: nada de lo que llega puede correr AppleScript. Una orden se marca hecha
 solo si el recordatorio se creó; si falla, se reintenta en la siguiente vuelta.
 """
@@ -21,18 +22,20 @@ CADA_S = 60
 PAUSA_S = 600         # si Recordatorios no contesta, el siguiente intento es a los 10 min (cada uno detiene el bucle 60 s)
 TIEMPO_GUION_S = 60   # la primera vez macOS pide permiso para controlar Recordatorios
 FECHA = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+HORA = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 GUION = '''
 on run argv
-	set {t, n, f} to argv
+	set {t, n, f, h, p} to argv
 	set d to current date
 	set day of d to 1
 	set year of d to (text 1 thru 4 of f) as integer
 	set month of d to (text 6 thru 7 of f) as integer
 	set day of d to (text 9 thru 10 of f) as integer
-	set time of d to 9 * hours
+	set time of d to ((text 1 thru 2 of h) as integer) * hours + ((text 4 thru 5 of h) as integer) * minutes
 	tell application "Reminders"
-		make new reminder at end of default list with properties {name:t, body:n, due date:d, remind me date:d}
+		set r to make new reminder at end of default list with properties {name:t, body:n, due date:d, remind me date:d}
+		if p is "1" then set priority of r to 1
 	end tell
 end run
 '''
@@ -44,9 +47,11 @@ _pausa_hasta: Optional[float] = None
 def crear(r: dict, correr: Callable = subprocess.run) -> None:
     """Crea un recordatorio. Lanza ValueError con datos malos y RuntimeError si osascript falla."""
     titulo, nota, vence = str(r.get("titulo", ""))[:200], str(r.get("nota", ""))[:1000], str(r.get("vence", ""))
-    if not titulo or not FECHA.match(vence):
+    hora = str(r.get("hora") or "09:00")
+    prioridad = "1" if r.get("prioridad") == 1 else "0"
+    if not titulo or not FECHA.match(vence) or not HORA.match(hora):
         raise ValueError("recordatorio inválido")
-    p = correr(["/usr/bin/osascript", "-e", GUION, titulo, nota, vence], capture_output=True, text=True, timeout=TIEMPO_GUION_S)
+    p = correr(["/usr/bin/osascript", "-e", GUION, titulo, nota, vence, hora, prioridad], capture_output=True, text=True, timeout=TIEMPO_GUION_S)
     if p.returncode != 0:
         raise RuntimeError("osascript %d: %s" % (p.returncode, (p.stderr or "").strip()[:200]))
 

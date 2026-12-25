@@ -57,7 +57,7 @@ describe("recordatorios de iCloud (orden para la Mac mini)", () => {
     const r = await pedirCon(env, "/ingest/recordatorios", { headers: conToken() });
     expect(r.status).toBe(200);
     const { recordatorios } = (await r.json()) as { recordatorios: any[] };
-    expect(recordatorios).toEqual([{ uid: "oficina-2026-12-2", titulo: "⚠️ No llegó la quincena", nota: "Revisa con la administradora", vence: "2026-12-29" }]);
+    expect(recordatorios).toEqual([{ uid: "oficina-2026-12-2", titulo: "⚠️ No llegó la quincena", nota: "Revisa con la administradora", vence: "2026-12-29", prioridad: null, hora: null }]);
     expect((await pedirCon(env, "/ingest/recordatorios/oficina-2026-12-2/hecho", { method: "POST", headers: conToken() })).status).toBe(200);
     expect(((await (await pedirCon(env, "/ingest/recordatorios", { headers: conToken() })).json()) as any).recordatorios).toEqual([]);
     expect((await pedirCon(env, "/ingest/recordatorios")).status).toBe(401);
