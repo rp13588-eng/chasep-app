@@ -22,6 +22,7 @@ import corte  # noqa: E402
 import portal  # noqa: E402
 import recordatorio  # noqa: E402
 import recordatorios_icloud  # noqa: E402
+import correo_icloud  # noqa: E402
 from cliente import ClienteAPI, leer_token  # noqa: E402
 from constantes import API_BASE, CICLO_S, ESTADO_DB, SYNC_LOG  # noqa: E402
 from estado import Estado  # noqa: E402
@@ -151,11 +152,13 @@ def abrir_estado(parar, ruta, pausa: Optional[float] = None):
 
 
 def _ordenes(cliente, estado) -> None:
-    """Lo que se revisa en cada vuelta: la orden del portal, los recordatorios por crear y los de iCloud (leer y palomear)."""
+    """Lo que se revisa en cada vuelta: la orden del portal, los recordatorios por crear, los de iCloud (leer y palomear) y el
+    correo de iCloud desde Mail."""
     portal.revisar_orden(cliente, estado)
     if not recordatorios_icloud.en_pausa(time.monotonic()) and recordatorio.revisar(cliente):
         recordatorios_icloud.pedir_lectura()  # el nuevo sale en la app sin esperar 5 min
     recordatorios_icloud.revisar(cliente)
+    correo_icloud.revisar(cliente)
 
 
 def main() -> int:

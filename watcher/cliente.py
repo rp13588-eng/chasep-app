@@ -157,6 +157,17 @@ class ClienteAPI:
         if estado not in (200, 404):
             self._fallar(estado, cuerpo)
 
+    def icloud_correos(self, subida: dict) -> dict:
+        """Sube los correos de iCloud leídos en Mail (`POST /ingest/icloud/correos`): `{ok, guardados, con_texto}`.
+        404 (Worker sin la ruta): {}."""
+        datos = json.dumps(subida, ensure_ascii=False).encode("utf-8")
+        estado, cuerpo = self._pedir("POST", "/ingest/icloud/correos", datos, "application/json", timeout=60)
+        if estado == 404:
+            return {}
+        if estado != 200:
+            self._fallar(estado, cuerpo)
+        return self._json(cuerpo)
+
     def historico(self, cuerpo: dict) -> dict:
         """Sube una fuente del histórico (`PUT /ingest/historico`): `{"ok", "fuente", "resumen"}`."""
         datos = json.dumps(cuerpo, ensure_ascii=False).encode("utf-8")

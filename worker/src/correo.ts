@@ -372,8 +372,10 @@ function errorIcloud(c: { json: (d: unknown, s: 409 | 404 | 502) => Response }, 
   throw e;
 }
 
-correo.get("/correo/icloud/estado", exigirSesion, (c) =>
-  c.json({ configurado: icloud.icloudConfigurado(c.env), correo: icloud.icloudConfigurado(c.env) ? icloud.correoIcloud(c.env) : null }));
+correo.get("/correo/icloud/estado", exigirSesion, async (c) => {
+  const e = await icloud.icloudListo(c.env);
+  return c.json({ configurado: e.listo, correo: e.correo, desde_mac: e.mac });
+});
 
 correo.get("/correo/icloud/mensajes", exigirSesion, async (c) => {
   const dias = Number(c.req.query("dias") ?? 7);

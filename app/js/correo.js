@@ -284,6 +284,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
         const e = await pedir(icloud ? "/correo/icloud/estado" : "/correo/estado");
         if (t !== turno) return;
         estado = icloud ? { configurado: e.configurado, conectado: e.configurado, correo: e.correo, cuenta: "icloud" } : { ...e, cuenta: "gmail" };
+        if (icloud && e.desde_mac) marcarIcloudSinConexion(false); // ya se lee desde la Mac mini: la nota de Spark sobra
       }
       if (estado.conectado) {
         const r = await pedir(rutaMensajes({ ...filtros, pagina: mas ? siguiente : null }));
@@ -874,7 +875,14 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
         d.adjuntos.length
           ? h("ul", { class: "correo-adjuntos", "aria-label": "Adjuntos" },
             d.adjuntos.map((a) => h("li", {}, icono(CLIP, 14), h("span", { class: "correo-adjunto-nombre" }, a.nombre), h("span", { class: "correo-adjunto-tamano" }, textoTamano(a.tamano)))),
-            h("li", { class: "correo-adjuntos-nota" }, "Los adjuntos se abren en Gmail."))
+            h("li", { class: "correo-adjuntos-nota" }, d.desde_mac ? "Los adjuntos se abren en Spark o en Mail." : "Los adjuntos se abren en Gmail."))
+          : null,
+        // De la Mac mini (26-dic-2026): aquí va solo el texto; con imágenes y formato, en Spark o Mail.
+        d.desde_mac
+          ? h("div", { class: "correo-imagenes" },
+            h("span", {}, "Solo el texto. Con imágenes y formato:"),
+            h("a", { class: "boton-chico", href: ENLACE_SPARK }, "Spark"),
+            h("a", { class: "boton-chico", href: ENLACE_MAIL }, "Mail"))
           : null,
         d.imagenes_remotas && !imagenes
           ? h("div", { class: "correo-imagenes" },

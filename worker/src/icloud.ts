@@ -7,6 +7,7 @@
 // si iCloud renumera la carpeta, un id viejo da "ya no existe" en vez de otro correo.
 // En local y en pruebas (CORREO_SIMULADO=1 o ICLOUD_SIMULADO=1) habla con un servidor IMAP simulado con correos inventados.
 import PostalMime from "postal-mime";
+import * as mac from "./icloud-mac";
 import { paginaCorreo, tieneImagenesRemotas } from "./gmail-mime";
 import { textoDeHtml, type Mensaje } from "./gmail";
 import {
@@ -32,6 +33,16 @@ const simulado = (env: Cloudflare.Env) => env.CORREO_SIMULADO === "1" || env.ICL
 
 /** Hay con qué entrar: usuario y contraseña de app (o el modo simulado). */
 export const icloudConfigurado = (env: Cloudflare.Env) => simulado(env) || (Boolean(env.ICLOUD_USUARIO) && Boolean(env.ICLOUD_CLAVE_APP));
+
+/** Desde la Mac mini (26-dic-2026): mientras la Mac haya subido algo, todo iCloud se lee de D1 (icloud-mac.ts). */
+const deMac = async (env: Cloudflare.Env) => !simulado(env) && (await mac.estadoMac(env)) !== null;
+
+/** Hay de dónde leer iCloud: la Mac mini ya subió correos, o hay credenciales de IMAP. */
+export async function icloudListo(env: Cloudflare.Env): Promise<{ listo: boolean; correo: string | null; mac: boolean }> {
+  const m = simulado(env) ? null : await mac.estadoMac(env);
+  if (m) return { listo: true, correo: m.correo, mac: true };
+  return { listo: icloudConfigurado(env), correo: icloudConfigurado(env) ? correoIcloud(env) : null, mac: false };
+}
 
 /** El correo de iCloud que se muestra en la app: sale del secreto, nunca del repo. */
 export const correoIcloud = (env: Cloudflare.Env): string | null =>
@@ -203,6 +214,7 @@ export async function listar(
   env: Cloudflare.Env,
   op: { dias: number; noLeidos: boolean; pagina: string | null; ahoraMs?: number },
 ): Promise<{ mensajes: Mensaje[]; siguiente: string | null }> {
+  if (await deMac(env)) return mac.listar(env, op);
   return sesion(env, async (c) => {
     const desde = fechaImap((op.ahoraMs ?? Date.now()) - op.dias * 86_400_000);
     const todas: Entrada[] = [];
@@ -233,6 +245,7 @@ export async function listar(
 
 /** De unos ids, los que siguen sin leer (para Importantes). Los que ya no existen no salen. */
 export async function sinLeer(env: Cloudflare.Env, ids: string[]): Promise<Set<string>> {
+  if (await deMac(env)) return mac.sinLeerDe(env, ids.filter(mac.esIdMac));
   const r = new Set<string>();
   const validos = ids.filter(esIdIcloud);
   if (!validos.length) return r;
@@ -255,6 +268,7 @@ export async function sinLeer(env: Cloudflare.Env, ids: string[]): Promise<Set<s
 
 /** Pendientes: de unos ids, los ya respondidos (\Answered, lo pone Mail al responder). Los que ya no existen no salen. */
 export async function respondidos(env: Cloudflare.Env, ids: string[]): Promise<Set<string>> {
+  if (await deMac(env)) return mac.respondidosDe(env, ids.filter(mac.esIdMac));
   const r = new Set<string>();
   const validos = ids.filter(esIdIcloud);
   if (!validos.length) return r;
@@ -304,6 +318,11 @@ export type DetalleIcloud = Mensaje & {
 
 /** Un correo con sus cabeceras y adjuntos. Leerlo no lo marca leído. */
 export async function leer(env: Cloudflare.Env, id: string): Promise<DetalleIcloud> {
+  if (await deMac(env)) {
+    const d = await mac.leer(env, id);
+    if (!d) throw new NoExisteIcloud("no existe");
+    return d;
+  }
   return sesion(env, async (c) => {
     const { d, e } = await bajar(c, await abrirDeId(c, id, "leer"));
     const p = partesDe(id);
@@ -332,6 +351,11 @@ export async function leer(env: Cloudflare.Env, id: string): Promise<DetalleIclo
 
 /** La página (HTML) del cuerpo para el iframe. */
 export async function paginaDe(env: Cloudflare.Env, id: string): Promise<string> {
+  if (await deMac(env)) {
+    const p = await mac.pagina(env, id);
+    if (p === null) throw new NoExisteIcloud("no existe");
+    return p;
+  }
   return sesion(env, async (c) => {
     const { e } = await bajar(c, await abrirDeId(c, id, "leer"));
     if (e.html) return paginaCorreo({ tipo: "html", contenido: e.html });
@@ -341,6 +365,10 @@ export async function paginaDe(env: Cloudflare.Env, id: string): Promise<string>
 
 /** Marca leído o no leído (\Seen). */
 export async function marcarLeido(env: Cloudflare.Env, id: string, leido: boolean): Promise<void> {
+  if (await deMac(env)) {
+    if (!(await mac.marcarLeido(env, id, leido))) throw new NoExisteIcloud("no existe");
+    return;
+  }
   await sesion(env, async (c) => {
     const uid = await abrirDeId(c, id, "cambiar");
     const r = await c.comando(`UID STORE ${uid} ${leido ? "+" : "-"}FLAGS.SILENT (\\Seen)`);
@@ -361,6 +389,7 @@ export async function recientes(
   falta: (ids: string[]) => Promise<Set<string>>,
   op: { ahoraMs: number; max?: number; maxTexto?: number },
 ): Promise<{ m: Mensaje; texto: string }[]> {
+  if (await deMac(env)) return mac.recientes(env, falta, op);
   return sesion(env, async (c) => {
     const desde = op.ahoraMs - 86_400_000;
     const vistos: { buzon: string; validez: string; uid: number; id: string }[] = [];

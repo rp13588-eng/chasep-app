@@ -9,7 +9,7 @@ import { fetchClaudeSimulado } from "./claude-simulado";
 import { leerConfig } from "./config";
 import { entra, exclusionGmail, leerFiltro } from "./correo-filtro";
 import { cuenta, inicioDelTexto, leerTrabajo, listar, type ListaTrabajo, type Mensaje } from "./gmail";
-import { icloudConfigurado, recientes as recientesIcloud } from "./icloud";
+import { icloudListo, recientes as recientesIcloud } from "./icloud";
 import { contarPorReenviar, enviarATodos } from "./notificar";
 import { enSilencio } from "./silencio";
 
@@ -146,7 +146,9 @@ export async function revisarImportantes(env: Cloudflare.Env, ahoraMs: number): 
  * filas "ic-…") tampoco avisa. Sin credenciales de iCloud no hace nada.
  */
 export async function revisarImportantesIcloud(env: Cloudflare.Env, ahoraMs: number): Promise<string[]> {
-  if (!claudeListo(env) || !icloudConfigurado(env)) return [];
+  if (!claudeListo(env)) return [];
+  const listo = await icloudListo(env);
+  if (!listo.listo) return [];
   const faltan = async (ids: string[]) => {
     if (!ids.length) return new Set<string>();
     const previos = (
@@ -159,7 +161,8 @@ export async function revisarImportantesIcloud(env: Cloudflare.Env, ahoraMs: num
   };
   const lista = await recientesIcloud(env, faltan, { ahoraMs });
   if (!lista.length) return [];
-  const primeraVuelta = !(await env.DB.prepare("SELECT 1 FROM correo_importancia WHERE mensaje LIKE 'ic-%' LIMIT 1").first());
+  // Desde la Mac mini los ids son "ic-0-…": su primera vuelta tampoco avisa (no repite un día de correos de golpe).
+  const primeraVuelta = !(await env.DB.prepare(`SELECT 1 FROM correo_importancia WHERE mensaje LIKE '${listo.mac ? "ic-0-%" : "ic-%"}' LIMIT 1`).first());
   return clasificarYAvisar(env, lista.map((x) => ({ m: x.m, texto: async () => x.texto })), primeraVuelta, ahoraMs);
 }
 

@@ -161,7 +161,7 @@ describe("rutas de iCloud", () => {
   });
 
   it("estado, lista, lector con su página y marcar leído", async () => {
-    expect(await (await pedir("/correo/icloud/estado")).json()).toEqual({ configurado: true, correo: "alejandro@icloud.simulado" });
+    expect(await (await pedir("/correo/icloud/estado")).json()).toEqual({ configurado: true, correo: "alejandro@icloud.simulado", desde_mac: false });
     const lista = (await (await pedir("/correo/icloud/mensajes?dias=7")).json()) as { mensajes: { id: string }[] };
     expect(lista.mensajes.map((m) => m.id)).toEqual([id(104), FAMILIA, id(103), id(102)]);
     const d = (await (await pedir(`/correo/icloud/mensajes/${id(102)}`)).json()) as { ver: string; importancia: unknown; no_leido: boolean };
@@ -186,7 +186,7 @@ describe("rutas de iCloud", () => {
 
   it("sin secretos: 409 y estado sin configurar", async () => {
     const sin = (ruta: string) => Promise.resolve(app.request(`https://worker.prueba${ruta}`, { headers: auth }, env));
-    expect(await (await sin("/correo/icloud/estado")).json()).toEqual({ configurado: false, correo: null });
+    expect(await (await sin("/correo/icloud/estado")).json()).toEqual({ configurado: false, correo: null, desde_mac: false });
     expect((await sin("/correo/icloud/mensajes")).status).toBe(409);
   });
 
