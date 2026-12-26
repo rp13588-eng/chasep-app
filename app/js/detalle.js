@@ -14,6 +14,7 @@ import { h, icono, aviso, cifras } from "./ui.js";
 import { etiquetaCambio, esqueleto } from "./lista.js";
 import { listaActual } from "./rutas.js";
 import { seccionAcciones } from "./plaud.js";
+import { estadoVigia } from "./vigia-logica.js";
 import {
   precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto, copiarTextoDiferido, envioEnCurso, guardarMarcaPendiente, marcaPendiente,
   guardarImagenes, marcarReenviado, marcarAMano, marcarTodoAMano, partesEnviadas,
@@ -179,6 +180,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
   let opinando = false; // PATCH de "No es correcto" en curso
   const visor = h("section", { class: "panel detalle-seccion", "aria-label": "Archivos" });
   const zonaAcciones = h("div", { class: "detalle-acciones" }); // Acciones Plaud: "Lo que te pidieron"
+  const zonaVigia = h("section", { class: "panel detalle-seccion detalle-vigia", "aria-label": "Pregunta del vigía" });
+  let contestando = false; // POST de Sí / No / Deshacer en curso
   const areaPie = h("textarea", { class: "pie-area", rows: 6, maxlength: 4000, "aria-label": "Pie", readonly: soloLectura });
   const estadoPie = h("span", { class: "pie-estado", role: "status" });
   const zonaVanessa = h("div", { class: "pie-vanessa" });
@@ -213,7 +216,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
     if (esPortal(d)) contenido.replaceChildren(cabecera, extra, destinos, visor);
     // La privada (Mis bonos y fondo NL) no se reenvía: una nota arriba y sin pie para copiar.
     else if (esPrivado(d)) contenido.replaceChildren(cabecera, notaPrivado(), zonaExplicacion, visor, extra);
-    else contenido.replaceChildren(cabecera, zonaAcciones, zonaExplicacion, visor, seccionPie(), extra, destinos);
+    else contenido.replaceChildren(cabecera, zonaVigia, zonaAcciones, zonaExplicacion, visor, seccionPie(), extra, destinos);
     pintar();
     iniciarPrecarga();
     // Al abrir una tarjeta nueva se marca como vista; si falla, sigue como nueva.
@@ -236,6 +239,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
 
   function pintar() {
     pintarCabecera();
+    pintarVigia();
     pintarAcciones();
     pintarExplicacion();
     pintarVanessa();
@@ -299,6 +303,40 @@ export function vistaDetalle({ id, soloLectura = false }) {
         h("ul", { class: "explicacion-lineas" }, e.lineas.map((l) => h("li", {}, cifras(l)))),
         soloLectura ? null : h("button", { class: "boton-chico", type: "button", disabled: opinando, onclick: () => opinar("no") }, "No es correcto"));
     });
+  }
+
+  // --- Vigía de WhatsApp: "¿Agendo esto?" ---
+
+  function pintarVigia() {
+    const e = estadoVigia(card.vigia);
+    repintar(zonaVigia, JSON.stringify([e, contestando]), () => {
+      zonaVigia.hidden = !e;
+      if (!e) return poner(zonaVigia);
+      const boton = (texto, respuesta, clase = "boton-chico") =>
+        h("button", { class: clase, type: "button", disabled: contestando, onclick: () => contestar(respuesta) }, texto);
+      poner(zonaVigia,
+        h("div", { class: "detalle-seccion-arriba" }, h("h2", { class: "detalle-seccion-titulo" }, e.titulo)),
+        h("p", { class: "detalle-sub" }, e.texto),
+        soloLectura || e.botones === "ninguno" ? null : h("div", { class: "accion-botones" },
+          e.botones === "si-no" ? [boton("Sí", "si", "boton"), boton("No", "no")] : boton("Deshacer", null)));
+    });
+  }
+
+  async function contestar(respuesta) {
+    contestando = true;
+    pintarVigia();
+    try {
+      const r = await pedir(`/vigia/respuesta/${encodeURIComponent(card.id)}`, { metodo: "POST", cuerpo: { respuesta } });
+      card = { ...card, nuevo: false, vigia: { respuesta: r.respuesta, aplicado: false } };
+      emitir(card);
+    } catch (err) {
+      aviso(err instanceof SinConexion ? SOLO_LECTURA
+        : err instanceof ErrorApi && err.estado === 409 ? "El vigía ya la aplicó: ya no se puede cambiar." : "No se pudo guardar. Intenta de nuevo.");
+      fuente.cargar();
+    } finally {
+      contestando = false;
+      pintarVigia();
+    }
   }
 
   async function opinar(opinion) {

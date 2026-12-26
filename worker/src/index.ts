@@ -33,6 +33,7 @@ import { vanessa } from "./vanessa";
 import { oficina, origenPermitido } from "./oficina";
 import { revisarOficina } from "./oficina/avisos";
 import { recordatorios } from "./recordatorios";
+import { vigiaPreguntas } from "./vigia-preguntas";
 import { recordatoriosIcloud, vigilarRecordatorios } from "./recordatorios-icloud";
 import { revisarMuseCorreo } from "./muse-correo";
 
@@ -75,6 +76,7 @@ app.route("/", bonosPin);
 app.route("/", oficina);
 app.route("/", recordatorios);
 app.route("/", alerta);
+app.route("/", vigiaPreguntas);
 app.route("/", recordatoriosIcloud);
 
 /** Lo que hace cada disparo del cron. Una falla al revisar las faltas, al recordar el portal, al clasificar el correo o al explicar un reporte no detiene el resumen. */

@@ -55,6 +55,7 @@ type FilaDetalle = FilaResumen & {
   confirmacion_comentario: string | null;
   token_confirmacion: string | null;
   explicacion: string | null;
+  vigia: string | null;
 };
 
 type Error400 = { error: string; campo: string };
@@ -130,7 +131,9 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
                   AS token_confirmacion,
                 (SELECT json_object('lineas', json(e.lineas), 'generado', e.generado, 'opinion', e.opinion)
                    FROM card_explicacion e WHERE e.card_id = c.id AND e.version = c.version_archivos AND e.lineas IS NOT NULL)
-                  AS explicacion, ${SUBCONSULTAS}
+                  AS explicacion,
+                (SELECT json_object('respuesta', v.respuesta, 'aplicado', v.aplicado IS NOT NULL)
+                   FROM vigia_preguntas v WHERE v.card_id = c.id) AS vigia, ${SUBCONSULTAS}
            FROM cards c WHERE c.id = ?`,
       )
       .bind(id),
@@ -174,7 +177,13 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
         ? { resultado: f.confirmacion_resultado, en: f.confirmado_en, comentario: f.confirmacion_comentario }
         : null,
     explicacion: f.explicacion ? (JSON.parse(f.explicacion) as DetalleCard["explicacion"]) : null,
+    vigia: f.vigia ? vigiaDe(f.vigia) : null,
   };
+}
+
+function vigiaDe(texto: string): DetalleCard["vigia"] {
+  const v = JSON.parse(texto) as { respuesta: "si" | "no" | null; aplicado: number | boolean };
+  return { respuesta: v.respuesta ?? null, aplicado: Boolean(v.aplicado) };
 }
 
 function diaValido(s: string): boolean {

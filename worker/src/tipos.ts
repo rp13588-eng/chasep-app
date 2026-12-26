@@ -100,6 +100,8 @@ export type DetalleCard = ResumenCard & {
   confirmacion_estado: { resultado: "ok" | "corregir"; en: string; comentario: string | null } | null;
   /** Lo que Claude dice que cambió (Reportes con explicación); null si no hay para esta versión de archivos. */
   explicacion: { lineas: string[]; generado: string; opinion: "no" | null } | null;
+  /** Vigía de WhatsApp: la pregunta "¿Agendo esto?" y lo que contestó; null en las demás tarjetas. */
+  vigia: { respuesta: "si" | "no" | null; aplicado: boolean } | null;
 };
 
 export type Tipo = {
