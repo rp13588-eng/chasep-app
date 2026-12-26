@@ -17,7 +17,7 @@ import { colaQuitar } from "./pendientes-logica.js";
 import {
   SECCIONES_CORREO, rutaMensajes, textoVacioCorreo, textoDominios, textoRemitentes, listaTrabajoDeTexto, enlaceGmail, textoTamano, rutaCorreo, textoEnviando,
   seccionConLote, trozos, textoConfirmarLote, textoLote, opinionNueva, accionDeslizar, textoDeslizar,
-  CUENTAS_CORREO, seccionesDe, cuentaDeId, rutaDetalleCorreo, rutaMarcarLeido, enlaceMail,
+  CUENTAS_CORREO, seccionesDe, cuentaDeId, rutaDetalleCorreo, rutaMarcarLeido, enlaceMail, ENLACE_SPARK, ENLACE_MAIL,
   textoPermisosGoogle, filtroCon, filtroCompleto, entraCorreo, dominioDeCorreo, entradaFiltro,
 } from "./correo-logica.js";
 import { h, icono, aviso } from "./ui.js";
@@ -168,12 +168,34 @@ function hacerDeslizable(fila, m, alSoltar) {
   return fila;
 }
 
+const CLAVE_ICLOUD_CERRADO = "chasep.icloud-sin-conexion";
+const TEXTO_ICLOUD_CERRADO = "iCloud no está conectado: desde el 22-dic ya no acepta la contraseña de app. Aquí ves la lista, pero el correo se abre en Spark o en Mail.";
+
+/** Recuerda en este equipo que iCloud rechazó la contraseña (se borra en cuanto un correo de iCloud abre bien). */
+function marcarIcloudSinConexion(si) {
+  try { if (si) localStorage.setItem(CLAVE_ICLOUD_CERRADO, "1"); else localStorage.removeItem(CLAVE_ICLOUD_CERRADO); } catch { /* sin almacenamiento */ }
+}
+function icloudSinConexion() {
+  try { return localStorage.getItem(CLAVE_ICLOUD_CERRADO) === "1"; } catch { return false; }
+}
+
+/** Un correo de iCloud que no se puede abrir: de quién y qué asunto (para buscarlo) y botones a Spark y Mail. */
+function panelIcloudCerrado(m) {
+  return h("section", { class: "panel correo-conectar" },
+    h("h2", { class: "correo-subtitulo" }, "Este correo se abre en Spark o en Mail"),
+    h("p", { class: "texto-suave" }, "iCloud no está conectado a la app desde el 22-dic: ya no acepta la contraseña de app, así que el correo no se puede leer aquí."),
+    m ? h("p", { class: "correo-para" }, h("strong", {}, m.de?.nombre || m.de?.correo || ""), m.asunto ? ` · ${m.asunto}` : null) : null,
+    h("div", { class: "correo-acciones" },
+      h("a", { class: "boton-chico", href: ENLACE_SPARK }, icono(ABRIR, 16), "Abrir en Spark"),
+      h("a", { class: "boton-chico", href: ENLACE_MAIL }, icono(ABRIR, 16), "Abrir en Mail")));
+}
+
 /** iCloud sin secretos (o con una contraseña de app que ya no vale): qué falta, sin botón (los secretos los pone Alejandro). */
 function panelIcloud({ rechazado }) {
   return h("section", { class: "panel correo-conectar" },
     h("h2", { class: "correo-subtitulo" }, rechazado ? "iCloud no aceptó la contraseña" : "iCloud no está conectado"),
     h("p", { class: "texto-suave" }, rechazado
-      ? "La contraseña de app ya no vale (se borró o se cambió). Crea otra en account.apple.com y guárdala en el Worker como ICLOUD_CLAVE_APP."
+      ? "La contraseña de app ya no vale (desde el 22-dic). Mientras, tus correos de iCloud se abren en Spark o en Mail. Para volver a verlos aquí: una contraseña de app nueva de account.apple.com, guardada en el Worker como ICLOUD_CLAVE_APP."
       : "Faltan ICLOUD_USUARIO e ICLOUD_CLAVE_APP en el Worker."));
 }
 
@@ -441,11 +463,13 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
     if (!mensajes.length && error) {
       return [mensajePanel(textoErrorCarga("el correo", error instanceof SinConexion, reintentos, false), { alReintentar: reintentar })];
     }
-    if (!mensajes.length) return [mensajePanel(textoVacioCorreo(filtros.seccion, { ...filtros, sinLista, sinClaude }))];
+    const notaIcloud = filtros.cuenta === "icloud" && icloudSinConexion() ? h("p", { class: "nota fin-aviso" }, TEXTO_ICLOUD_CERRADO) : null;
+    if (!mensajes.length) return [notaIcloud, mensajePanel(textoVacioCorreo(filtros.seccion, { ...filtros, sinLista, sinClaude }))].filter(Boolean);
     const partes = [];
     if (error) partes.push(h("p", { class: "nota" }, error instanceof SinConexion ? "Sin conexión: se ve lo último que se cargó." : "No se pudo actualizar el correo."));
     if (filtros.seccion === "pendientes") partes.push(h("p", { class: "nota" }, "Pendientes: los de estrella, de cualquier fecha."));
     if (filtros.seccion === "importantes") partes.push(h("p", { class: "nota" }, "Claude revisa el correo nuevo cada 10 minutos."));
+    if (notaIcloud) partes.push(notaIcloud);
     if (filtros.cuenta === "icloud" && filtros.seccion !== "importantes") partes.push(h("p", { class: "nota" }, "Todas tus carpetas de iCloud. Desliza un correo a la derecha para marcarlo leído."));
     partes.push(...[barraLote()].flat().filter(Boolean));
     const conLote = eligiendo && seccionConLote(filtros.seccion);
@@ -514,6 +538,7 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
       const d = await pedir(rutaDetalleCorreo(idCorreo));
       if (t !== turnoLector) return;
       detalle = d;
+      if (cuentaDeId(idCorreo) === "icloud") marcarIcloudSinConexion(false);
       imagenes = conImagenes;
       if (borrador?.id === idCorreo && d.respuesta) {
         respuesta = { abierta: true, texto: borrador.texto, todos: borrador.todos };
@@ -521,6 +546,14 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
       }
     } catch (err) {
       if (t !== turnoLector) return;
+      if (err instanceof ErrorApi && err.estado === 409 && cuentaDeId(idCorreo) === "icloud") {
+        // iCloud ya no acepta la contraseña de app: se dice claro y se ofrece abrirlo en Spark o en Mail.
+        marcarIcloudSinConexion(true);
+        errorLector = err;
+        pintarLector();
+        listaVieja = true; // al regresar, la lista se pinta con la nota de arriba
+        return;
+      }
       if (err instanceof ErrorApi && err.estado === 409) {
         estado = { ...estado, conectado: false, correo: null };
         ir("#/correo");
@@ -808,6 +841,10 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
   function pintarLector() {
     if (lector.hidden) return;
     const regresar = h("a", { class: "regresar", href: "#/correo", "aria-label": "Regresar al correo" }, icono(REGRESAR, 18), "Correo");
+    if (!detalle && errorLector instanceof ErrorApi && errorLector.estado === 409 && cuentaDeId(abierto) === "icloud") {
+      const m = mensajes.find((x) => x.id === abierto);
+      return lector.replaceChildren(regresar, panelIcloudCerrado(m));
+    }
     if (!detalle) {
       const texto = !errorLector ? "Cargando…"
         : errorLector instanceof SinConexion ? "Sin conexión: no se pudo abrir el correo."

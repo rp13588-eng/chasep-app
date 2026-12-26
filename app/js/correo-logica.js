@@ -29,6 +29,9 @@ export const rutaDetalleCorreo = (id) => (esIdIcloud(id) ? `/correo/icloud/mensa
 export const rutaMarcarLeido = (m) => (esIdIcloud(m.id) ? `/correo/icloud/mensajes/${encodeURIComponent(m.id)}` : `/correo/hilos/${encodeURIComponent(m.hilo)}`);
 
 /** "Abrir en Mail": el correo por su Message-ID (message://), en el iPhone y la Mac. */
+/** Abren la app Spark y la app Mail (sin un correo en particular: iCloud no está conectado y no hay Message-ID). */
+export const ENLACE_SPARK = "readdle-spark://";
+export const ENLACE_MAIL = "message://";
 export const enlaceMail = (messageId) => (messageId ? `message://${encodeURIComponent(`<${messageId}>`)}` : null);
 
 /** "#/correo/avisos" → "avisos"; lo desconocido o vacío → "trabajo". */

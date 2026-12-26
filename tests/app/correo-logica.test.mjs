@@ -142,3 +142,9 @@ test("permisos de Google: qué falta y qué hacer (agenda, hojas o los dos)", as
   assert.match(ambos, /agenda/);
   assert.match(ambos, /hojas/);
 });
+
+test("iCloud sin conexión: los botones abren Spark y Mail con su esquema", async () => {
+  const { ENLACE_SPARK, ENLACE_MAIL } = await import("../../app/js/correo-logica.js");
+  assert.equal(ENLACE_SPARK, "readdle-spark://");
+  assert.equal(ENLACE_MAIL, "message://");
+});
