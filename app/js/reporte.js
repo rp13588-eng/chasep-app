@@ -10,6 +10,7 @@ import { h, icono } from "./ui.js";
 import { listaPorDia, botonCargarMas, mensajePanel, esqueleto, botonReporte, rutaReporte } from "./lista.js";
 import { TIPOS_CON_ENCABEZADO, vistaEncabezado } from "./encabezado-logica.js";
 import { panelEncabezado } from "./encabezado.js";
+import { panelTablero } from "./budget-tablero.js";
 
 const RECARGA_MS = 60000;
 const REGRESAR = ["M15 6l-6 6 6 6"];
@@ -20,6 +21,7 @@ export function vistaReporte({ grupo, soloLectura = false }) {
   let tipos = null;
   let resumen = null; // GET /bandeja/resumen, solo en un grupo de varios tipos
   let encabezado = null; // GET /reporte/encabezado/:tipo (budget, icebreakers y hycite); null si no hay o falló
+  let tablero = null; // Dashboard del Budget (26-dic-2026): se arma una vez y conserva sus filtros entre recargas
   let cards = [];
   let siguiente = null;
   let cargando = true;
@@ -124,7 +126,10 @@ export function vistaReporte({ grupo, soloLectura = false }) {
       return [mensajePanel(textoErrorCarga("este reporte", error instanceof SinConexion, reintentos), { alReintentar: reintentar })];
     }
     if (esGrupo || (!cards.length && cargando)) return [esqueleto()];
-    const arriba = encabezado ? panelEncabezado(encabezado) : null;
+    const enc = encabezado ? panelEncabezado(encabezado) : null;
+    // Budget: el dashboard con filtros va hasta arriba de la sección, antes del encabezado y de las tarjetas.
+    if (idsDeReporte(grupo, tipos).tipo === "budget" && !tablero) tablero = panelTablero();
+    const arriba = tablero ? (enc ? h("div", { class: "bt-arriba" }, tablero.el, enc) : tablero.el) : enc;
     if (!cards.length && error) {
       return [arriba, mensajePanel(textoErrorCarga("este reporte", error instanceof SinConexion, reintentos), { alReintentar: reintentar })].filter(Boolean);
     }
@@ -181,6 +186,7 @@ export function vistaReporte({ grupo, soloLectura = false }) {
   }
   function limpiar() {
     clearInterval(reloj);
+    tablero?.detener();
     turno++;
     document.removeEventListener("visibilitychange", alVolver);
     globalThis.removeEventListener("hashchange", alCambiarRuta);

@@ -77,6 +77,7 @@ const ARCHIVOS_SHELL = [
   "js/widgets-logica.js",
   "js/budget-hoja.js",
   "js/budget-hoja-logica.js",
+  "js/budget-tablero.js", "js/budget-tablero-logica.js",
   "js/portal-estado.js", "js/portal-logica.js",
   "vendor/simplewebauthn-browser/helpers/base64URLStringToBuffer.js",
   "vendor/simplewebauthn-browser/helpers/browserSupportsPasskeys.js",

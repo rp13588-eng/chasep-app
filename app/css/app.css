@@ -1502,3 +1502,43 @@ a.pendiente-textos b { color: var(--navy); }
 .wallet-botones { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 .wallet-boton { display: grid; place-items: center; min-height: 44px; padding: 0 10px; border: 0; border-radius: 16px; font: inherit; font-size: 14px;
   font-weight: 700; text-decoration: none; cursor: pointer; color: var(--texto); background: var(--panel); outline: 1px solid var(--panel-borde); outline-offset: -1px; }
+
+
+/* Dashboard del Budget (26-dic-2026): hasta arriba de la sección Budget. Filtros, avance vs meta, tendencia corte a
+   corte, ranking de subterritorios y distribuidores por cumplimiento. Azul, blanco y plata; rojo y plata solo en el semáforo. */
+.bt-arriba { display: flex; flex-direction: column; gap: 12px; }
+.bt { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.bt .enc-tit { margin: 0; }
+.bt-controles { display: flex; flex-direction: column; gap: 8px; }
+.bt-filtros { margin: 0; }
+.bt-filtros .chip { flex: 1 1 auto; padding: 0 8px; font-size: 13px; }
+.bt-selects { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.bt-selects .campo:first-child { grid-column: auto; }
+.bt-selects .campo:only-child { grid-column: auto; }
+.bt-selects select { min-width: 0; width: 100%; padding: 0 6px 0 10px; } /* 16 px: con menos, iOS hace zoom al tocar */
+.chip-estado.plata { color: var(--plata); background: color-mix(in srgb, var(--plata) 16%, transparent); }
+.bt-grafica .fin-g-promedio { stroke: var(--plata); stroke-width: 1.2; }
+.bt-bloque { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--linea); }
+.bt-titulo { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0; font-family: var(--fuente-titulo);
+  font-size: 15px; font-weight: 700; color: var(--navy); }
+.bt-titulo small { font-family: var(--fuente-texto); font-size: 12px; font-weight: 600; color: var(--plata); }
+.bt-avance-arriba { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bt-nombre { min-width: 0; font-weight: 700; font-size: 14px; color: var(--texto); overflow-wrap: anywhere; }
+.bt-pct { margin: 0; font-family: var(--fuente-titulo); font-size: 34px; font-weight: 800; line-height: 1.05; color: var(--navy); font-variant-numeric: tabular-nums; }
+.bt-pct small { font-size: 14px; font-weight: 600; color: var(--plata); }
+.bt-avance .w-barra { height: 10px; border-radius: 5px; }
+.bt-avance .w-barra i { border-radius: 5px; }
+.bt-cifras { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--texto); }
+.bt-cifras b { font-weight: 600; color: var(--plata); }
+.bt-cumplio { font-weight: 700; color: var(--verde); }
+.bt-grafica { max-height: 190px; }
+.bt-g-meta { stroke: var(--linea); stroke-width: 1; }
+.bt-g-valor { font-family: var(--fuente-titulo); font-size: 11px; font-weight: 700; fill: var(--azul); font-variant-numeric: tabular-nums; }
+.bt-ranking { display: flex; flex-direction: column; }
+.bt-sub { width: 100%; min-height: 40px; border: 0; border-radius: 10px; padding: 5px 6px; background: none; font: inherit; font-size: 14px;
+  color: var(--texto); text-align: left; cursor: pointer; }
+.bt-sub.activo, .bt-dist.activo { background: color-mix(in srgb, var(--azul) 12%, transparent); }
+.bt-sub:focus-visible, .bt-dist:focus-visible { outline: 2px solid var(--azul); outline-offset: 1px; }
+.bt-dist { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; border-radius: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.bt-dist-det { display: flex; flex-direction: column; gap: 5px; }
+.bt-mas { align-self: flex-start; }
