@@ -1542,3 +1542,95 @@ a.pendiente-textos b { color: var(--navy); }
 .bt-dist { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; border-radius: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .bt-dist-det { display: flex; flex-direction: column; gap: 5px; }
 .bt-mas { align-self: flex-start; }
+
+/*
+ * Modo de día "Cielo" (26-dic-2026; Alejandro lo eligió entre Hielo, Plata y Cielo; maquetas H3 en
+ * ~/dashboards-chasep/pruebas/diseno-app-2026-12-25/, DISENO.md › "Modo de día"): arriba se queda la noche (azul con
+ * resplandor y mosaico detrás del encabezado) y hacia abajo se aclara a gris azulado. En todas las pantallas.
+ * El azul va en px (no en %) y se mueve con la página: así no se estira en páginas largas y el encabezado blanco nunca
+ * queda sobre lo claro. Debajo, la cuadrícula sigue en azul marino suave y el mosaico en azul CHASEP muy tenue.
+ */
+:root[data-tema="claro"] {
+  --fondo: #EEF2F8;
+  --panel: rgba(255, 255, 255, 0.86); /* sobre el azul de arriba, el 0.74 de los widgets se ve gris */
+  --panel-borde: rgba(195, 203, 216, 0.75);
+  --panel-filtro: blur(10px);
+  --emblema-url: url("../icons/emblema-chasep-oscuro.svg"); /* el emblema siempre queda sobre el azul */
+  --fondo-arte: block;
+  --vidrio: rgba(255, 255, 255, 0.86);
+  --vidrio-borde: rgba(195, 203, 216, 0.75);
+  --texto-cielo: #FFFFFF;
+  --texto-cielo-suave: #C3CBD8;
+  --acento-cielo: #8FB2FF;
+}
+:root[data-tema="claro"] body { position: relative; }
+:root[data-tema="claro"] .fondo-app { position: absolute; inset: 0; min-height: 100vh;
+  background:
+    url("../icons/mosaico-arriba.svg") right top / 130px 156px no-repeat,
+    url("../icons/mosaico-abajo-dia.svg") left bottom 120px / 78px 182px no-repeat,
+    url("../icons/mosaico-derecha-dia.svg") right bottom 40px / 52px 208px no-repeat,
+    radial-gradient(circle 380px at 100% 0, rgba(30, 94, 255, 0.75), rgba(30, 94, 255, 0)),
+    radial-gradient(circle 360px at 0 100%, rgba(143, 178, 255, 0.4), rgba(143, 178, 255, 0)),
+    linear-gradient(#0A1A3F 0, #173A8F 186px, #9DB6E8 355px, #E6ECF5 473px, #EEF2F8 600px); }
+/* Cuadrícula: blanca al 10 % arriba (se apaga hacia los 380 px) y azul marino al 7 % abajo (aparece de 300 a 500 px). */
+:root[data-tema="claro"] .fondo-app::before,
+:root[data-tema="claro"] .fondo-app > div { content: ""; position: absolute; inset: 0; width: auto; height: auto; }
+:root[data-tema="claro"] .fondo-app::before {
+  background:
+    linear-gradient(to right, rgba(255, 255, 255, 0.1) 1px, transparent 1px) 0 0 / 26px 26px,
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.1) 1px, transparent 1px) 0 0 / 26px 26px;
+  -webkit-mask-image: linear-gradient(#000 0, transparent 380px); mask-image: linear-gradient(#000 0, transparent 380px); }
+:root[data-tema="claro"] .fondo-app > div {
+  background:
+    linear-gradient(to right, rgba(14, 35, 80, 0.07) 1px, transparent 1px) 0 0 / 26px 26px,
+    linear-gradient(to bottom, rgba(14, 35, 80, 0.07) 1px, transparent 1px) 0 0 / 26px 26px;
+  -webkit-mask-image: linear-gradient(transparent 300px, #000 500px); mask-image: linear-gradient(transparent 300px, #000 500px); }
+
+/* Lo que va sobre el azul: el encabezado de cada pantalla, en blanco. */
+:root[data-tema="claro"] .marca,
+:root[data-tema="claro"] .regresar { color: var(--acento-cielo); }
+:root[data-tema="claro"] .encabezado .titulo,
+:root[data-tema="claro"] .detalle-cabecera .titulo,
+:root[data-tema="claro"] .detalle-titulo,
+:root[data-tema="claro"] .inicio-chasep,
+:root[data-tema="claro"] .inicio-titulo { color: var(--texto-cielo); }
+:root[data-tema="claro"] .detalle-cabecera .tipo { color: var(--acento-cielo); }
+:root[data-tema="claro"] .detalle-kpi,
+:root[data-tema="claro"] .detalle-kpi .kpi-principal { color: var(--texto-cielo); }
+:root[data-tema="claro"] .detalle-kpi .kpi-resto { color: var(--texto-cielo-suave); }
+:root[data-tema="claro"] .detalle-kpi .cifra-baja { color: #FF8A8A; }
+:root[data-tema="claro"] .detalle-kpi .cifra-sube { color: #6FDDA8; }
+/* Lo primero bajo el encabezado que va directo sobre el azul (Líderes, Estado, la contraseña de Mis bonos). */
+:root[data-tema="claro"] .lideres-contenido > .nota:first-child { color: var(--texto-cielo-suave); }
+:root[data-tema="claro"] .estado-resumen { color: var(--texto-cielo); }
+:root[data-tema="claro"] .minutas-cuerpo > .pin-bonos .pin-titulo { color: var(--texto-cielo); }
+:root[data-tema="claro"] .minutas-cuerpo > .pin-bonos .pin-ayuda { color: var(--texto-cielo-suave); }
+:root[data-tema="claro"] .minutas-cuerpo > .pin-bonos .pin-puntos i { border-color: var(--acento-cielo); }
+:root[data-tema="claro"] .minutas-cuerpo > .pin-bonos .pin-puntos i.on { background: var(--acento-cielo); }
+:root[data-tema="claro"] .encabezado .subtitulo,
+:root[data-tema="claro"] .detalle-sub,
+:root[data-tema="claro"] .inicio-fecha,
+:root[data-tema="claro"] .inicio-actualizado { color: var(--texto-cielo-suave); }
+/* Botones del encabezado: vidrio blanco al 12 %. */
+:root[data-tema="claro"] .encabezado .boton-redondo,
+:root[data-tema="claro"] .inicio-campana { background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.28); color: #E8EFFF; }
+:root[data-tema="claro"] .inicio-campana.con-punto::after { border-color: #173A8F; }
+/* Pregúntale en el Inicio: campo de vidrio sobre el azul; la respuesta va en un panel blanco porque puede bajar a lo claro. */
+:root[data-tema="claro"] .inicio .pregunta-campo { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.28); color: #FFFFFF; }
+:root[data-tema="claro"] .inicio .pregunta-campo::placeholder { color: #C3CBD8; }
+:root[data-tema="claro"] .inicio .pregunta-campo:focus { background: rgba(255, 255, 255, 0.18); outline-color: var(--acento-cielo); }
+:root[data-tema="claro"] .inicio .pregunta-ejemplo { background: rgba(255, 255, 255, 0.12); color: #E8EFFF; }
+:root[data-tema="claro"] .inicio .pregunta > .pregunta-pie,
+:root[data-tema="claro"] .inicio .pregunta > .pregunta-nota { color: var(--texto-cielo-suave); }
+:root[data-tema="claro"] .inicio .pregunta-salida:not(:empty) { margin-top: 12px; padding: 14px 16px; border: 0; border-radius: 20px;
+  background: var(--panel); outline: 1px solid var(--panel-borde); outline-offset: -1px;
+  -webkit-backdrop-filter: var(--panel-filtro); backdrop-filter: var(--panel-filtro); }
+/* Widgets de día (H3): sombras de las maquetas; barras azul, gris o rojo. */
+:root[data-tema="claro"] .widget { box-shadow: 0 4px 16px rgba(14, 35, 80, 0.08); }
+:root[data-tema="claro"] .widget:not(.w-budget):not(.w-reenviar):not(.w-proximo) { background: rgba(255, 255, 255, 0.74); }
+:root[data-tema="claro"] .w-budget { box-shadow: 0 12px 30px rgba(10, 26, 63, 0.3); }
+:root[data-tema="claro"] .w-barra { background: #DCE2EB; }
+:root[data-tema="claro"] .w-barra-ritmo { background: #1E5EFF; }
+:root[data-tema="claro"] .w-barra-cerca { background: #8C98AE; }
+:root[data-tema="claro"] .w-barra-atrasado { background: #D63B3B; }
+:root[data-tema="claro"] .w-barra.con-raya::after { background: #0E2350; }

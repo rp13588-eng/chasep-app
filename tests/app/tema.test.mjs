@@ -150,8 +150,10 @@ test("app.css: cada variable de color de :root tiene su par en el modo oscuro", 
   assert.deepEqual(faltan, []);
   const sobran = [...oscuro.keys()].filter((k) => !claro.has(k));
   assert.deepEqual(sobran, [], "el modo oscuro no inventa variables que el claro no tenga");
-  assert.equal(claro.get("--fondo"), COLOR_BARRA.claro);
   assert.equal(oscuro.get("--fondo"), COLOR_BARRA.oscuro);
+  // Modo de día Cielo (26-dic-2026): arriba de cada pantalla va el azul de la noche, así que la barra del sistema va con él.
+  assert.equal(COLOR_BARRA.claro, "#0A1A3F");
+  assert.equal(bloque(':root[data-tema="claro"]').get("--fondo"), "#EEF2F8");
 });
 
 test("app.css: el respaldo de @media (prefers-color-scheme: dark) es igual al modo oscuro", () => {
