@@ -7,10 +7,11 @@ import { textoFecha, textoErrorCarga, controlPintado } from "./logica.js";
 import { rutaCorreo } from "./correo-logica.js";
 import { abrirSeccionCorreo } from "./correo.js";
 import { rutaReporte, rutaTarjeta, mensajePanel, esqueleto } from "./lista.js";
-import { TEMAS, temasInicio, kpiDeTema, saludo, fechaLarga, cuentasHoy, accesosInicio } from "./inicio-logica.js";
-import { textoFila, cuentasFila } from "./pendientes-logica.js";
+import { TEMAS, temasInicio, kpiDeTema, saludo, fechaLarga, accesosInicio } from "./inicio-logica.js";
+import { cuentasFila } from "./pendientes-logica.js";
 import { cajaPregunta } from "./pregunta.js";
-import { h, cifras } from "./ui.js";
+import { h, cifras, aviso } from "./ui.js";
+import { widgetBudget, widgetPorReenviar, widgetPendientes, widgetSubterritorios, widgetProximo, widgetCorreo } from "./widgets-logica.js";
 import { bloquesVentas, textoActualizado } from "./ventas-logica.js";
 import { filasTotales, tablaRanking, barra } from "./encabezado.js";
 import { TIPOS_TMR, TIPOS_BOOTCAMP, seccionTmr, seccionBootcamp } from "./secciones-logica.js";
@@ -23,6 +24,17 @@ const GRUPO = { tmr: "TMR", bootcamp: "Bootcamp" };
 const NOMBRE = "Alejandro";
 // Pendientes revisa el correo en Gmail (varias llamadas): en el inicio basta cada 5 min, no en cada recarga de 60 s.
 const PENDIENTES_MS = 5 * 60000;
+// Subterritorios (GET /lideres) y Próximo (GET /estado) cambian poco: también cada 5 min.
+const LENTOS_MS = 5 * 60000;
+const SVG = "http://www.w3.org/2000/svg";
+/** Un elemento SVG con sus atributos (h() hace solo HTML). */
+function svg(etiqueta, atributos = {}, ...hijos) {
+  const el = document.createElementNS(SVG, etiqueta);
+  for (const [k, v] of Object.entries(atributos)) if (v !== null && v !== undefined) el.setAttribute(k, String(v));
+  el.append(...hijos.filter(Boolean));
+  return el;
+}
+const CIRCUNFERENCIA = 2 * Math.PI * 52;
 
 /**
  * CHASEP Oficina en el Inicio: la lista de sucursales y, de las que tienen algo que revisar, su resumen completo (para la
@@ -47,6 +59,10 @@ export function vistaInicio() {
   let misAvisos = null; // lista de GET /mis-avisos (null si no llegó: sin acceso 🔔)
   let oficina = null; // CHASEP Oficina: un resumen por sucursal (cargarOficinas)
   let pendientesEn = 0;
+  let pendLista = null; // GET /pendientes tal cual, para el widget (palomear lo quita al momento)
+  let lideres = null; // GET /lideres: el widget de Subterritorios
+  let estado = null; // GET /estado: el widget Próximo
+  let lentosEn = 0;
   let error = null;
   let reintentos = 0;
   let turno = 0;
@@ -55,27 +71,27 @@ export function vistaInicio() {
   const titulo = h("h1", { class: "inicio-titulo" }, `${saludo()}, ${NOMBRE}`);
   const fecha = h("p", { class: "inicio-fecha" }, fechaLarga());
   const actualizadoEl = h("p", { class: "inicio-actualizado" });
-  const hoy = h("section", { class: "inicio-hoy", "aria-label": "Lo de hoy" });
+  const widgets = h("section", { class: "widgets", "aria-label": "Lo de hoy" });
+  const campana = h("a", { class: "inicio-campana", href: "#/mis-avisos", "aria-label": "Mis avisos" },
+    svg("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "aria-hidden": "true" },
+      svg("path", { d: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" }), svg("path", { d: "M10.3 21a1.94 1.94 0 0 0 3.4 0" })));
   const temas = h("div", { class: "inicio-temas" });
   const oficinaEl = h("div", { class: "inicio-oficina", hidden: true });
   const accesosEl = h("nav", { class: "inicio-accesos", "aria-label": "Accesos rápidos" });
-  const filaPendientes = h("small", {}, "Cargando…");
   const vista = h("section", { class: "vista inicio" },
     h("header", { class: "inicio-saludo" },
-      h("div", {}, titulo, fecha, actualizadoEl),
-      h("div", { class: "inicio-emblema", "aria-hidden": "true" }, h("img", { src: "icons/emblema.png", alt: "", width: 24, height: 26 }))),
-    hoy,
+      h("div", { class: "inicio-marca" }, h("span", { class: "emblema inicio-emblema", "aria-hidden": "true" }),
+        h("div", {}, h("p", { class: "inicio-chasep" }, "CHASEP"), fecha, actualizadoEl)),
+      campana),
+    titulo,
+    cajaPregunta(),
+    widgets,
     accesosEl,
     oficinaEl,
     h("a", { class: "inicio-resumen", href: "#/resumen" },
       h("span", { class: "inicio-resumen-sol", "aria-hidden": "true" }, "☀"),
       h("span", { class: "inicio-fila-textos" }, h("b", {}, "Resumen de las 6:00"), h("small", {}, "Ventas, correo, agenda y lo urgente")),
       h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›")),
-    h("a", { class: "inicio-resumen inicio-pendientes", href: "#/pendientes" },
-      h("span", { class: "inicio-resumen-sol", "aria-hidden": "true" }, "✓"),
-      h("span", { class: "inicio-fila-textos" }, h("b", {}, "Pendientes"), filaPendientes),
-      h("span", { class: "inicio-lado", "aria-hidden": "true" }, "›")),
-    cajaPregunta(),
     temas,
     h("p", { class: "inicio-pie" }, h("a", { href: "#/historial" }, "Historial y búsqueda")));
 
@@ -96,7 +112,8 @@ export function vistaInicio() {
   async function cargar() {
     const t = ++turno;
     try {
-      const [res, config, kpis, co, pend, ven, eq, ofi, mav] = await Promise.all([
+      const lentos = Date.now() - lentosEn > LENTOS_MS;
+      const [res, config, kpis, co, pend, ven, eq, ofi, mav, lid, est] = await Promise.all([
         pedir("/bandeja/resumen"),
         tipos ? null : pedir("/config").catch(() => null),
         pedir(`/cards?vista=historial&tipo=${TIPOS_KPI.join(",")}&limite=30`).catch(() => null),
@@ -106,6 +123,8 @@ export function vistaInicio() {
         pedir(`/cards?vista=historial&tipo=${[...TIPOS_TMR, ...TIPOS_BOOTCAMP].join(",")}&limite=30`).catch(() => null),
         cargarOficinas().catch(() => null),
         pedir("/mis-avisos").catch(() => null),
+        lentos ? pedir("/lideres").catch(() => null) : null,
+        lentos ? pedir("/estado").catch(() => null) : null,
       ]);
       if (t !== turno) return;
       resumen = Array.isArray(res.tipos) ? res.tipos : [];
@@ -119,8 +138,12 @@ export function vistaInicio() {
       actualizado = new Date();
       if (pend) {
         pendientes = cuentasFila(pend);
+        pendLista = pend;
         pendientesEn = Date.now();
       }
+      if (lid) lideres = lid;
+      if (est) estado = est;
+      if (lentos && (lid || est)) lentosEn = Date.now();
       error = null;
       reintentos = 0;
     } catch (err) {
@@ -128,24 +151,103 @@ export function vistaInicio() {
       error = err;
     }
     if (actualizado) actualizadoEl.textContent = textoActualizado(actualizado);
-    if (pintado.alTerminar(JSON.stringify([resumen, tipos, cardsKpi, correo, pendientes, ventas, cardsEquipo, oficina, error?.name, reintentos]))) pintar();
+    if (pintado.alTerminar(JSON.stringify([resumen, tipos, cardsKpi, correo, pendientes, pendLista, ventas, cardsEquipo, oficina, misAvisos, lideres, estado, error?.name, reintentos]))) pintar();
   }
 
-  function numero(href, valor, texto, { destacado = false, alTocar = null } = {}) {
-    return h("a", { class: `inicio-numero${destacado ? " destacado" : ""}`, href, onclick: alTocar },
-      h("strong", {}, valor), h("span", {}, texto));
+  // --- Widgets (26-dic-2026, diseño "Eléctrico"): Budget, Por reenviar, Pendientes, Subterritorios, Próximo y Correo ---
+
+  function widgetDeBudget() {
+    const w = widgetBudget(ventas);
+    if (!w) return null;
+    const ultima = (resumen ?? []).find((f) => f.tipo === "budget")?.ultima;
+    const anillo = svg("svg", { class: "w-anillo", width: 104, height: 104, viewBox: "0 0 120 120", role: "img",
+      "aria-label": `CHASEP Global ${w.pct} por ciento del budget${w.esperado === null ? "" : `, se esperaba ${w.esperado}`}` },
+      svg("circle", { cx: 60, cy: 60, r: 52, fill: "none", class: "w-anillo-pista", "stroke-width": 12 }),
+      svg("circle", { cx: 60, cy: 60, r: 52, fill: "none", class: "w-anillo-arco", "stroke-width": 12, "stroke-linecap": "round",
+        "stroke-dasharray": `${((w.arco / 100) * CIRCUNFERENCIA).toFixed(1)} ${CIRCUNFERENCIA.toFixed(1)}`, transform: "rotate(-90 60 60)" }),
+      w.marca === null ? null : svg("line", { x1: 60, y1: 2, x2: 60, y2: 16, class: "w-anillo-marca", "stroke-width": 3, transform: `rotate(${(w.marca * 3.6).toFixed(1)} 60 60)` }),
+      svg("text", { x: 60, y: w.esperado === null ? 68 : 60, "text-anchor": "middle", class: "w-anillo-pct" }, `${w.pct}%`),
+      w.esperado === null ? null : svg("text", { x: 60, y: 80, "text-anchor": "middle", class: "w-anillo-esperado" }, `esperado ${w.esperado}%`));
+    return h("a", { class: "widget w-budget w-ancho", href: ultima?.id ? rutaTarjeta(ultima.id) : rutaReporte("budget") },
+      anillo,
+      h("div", { class: "w-budget-textos" },
+        h("p", { class: "w-etiqueta" }, `Budget · corte ${w.corte}`),
+        h("p", { class: "w-budget-monto" }, w.compras),
+        h("p", { class: "w-budget-de" }, `de ${w.meta} · CHASEP Global`),
+        h("div", { class: "w-budget-filas" }, w.filas.map((f) => h("div", {}, h("span", {}, f.nombre), h("b", {}, f.pct))))));
   }
 
-  function dibujarHoy() {
-    const c = cuentasHoy(resumen, correo?.conectado ? correo.importantes ?? [] : null);
-    return [
-      numero("#/bandeja", String(c.porReenviar), "por reenviar", { destacado: c.porReenviar > 0 }),
-      c.importantesHoy === null
-        ? numero("#/correo", "—", "correo sin conectar")
-        : numero("#/correo", String(c.importantesHoy), c.importantesHoy === 1 ? "correo importante hoy" : "correos importantes hoy",
-          { alTocar: () => abrirSeccionCorreo("importantes") }),
-      numero("#/bandeja", c.portal > 0 ? String(c.portal) : "✓", c.portal > 0 ? "portal pendiente" : "portal al día"),
-    ];
+  function widgetDeReenviar() {
+    const w = widgetPorReenviar(resumen, tipos);
+    return h("a", { class: "widget w-reenviar", href: "#/bandeja" },
+      h("p", { class: "w-etiqueta" }, "Por reenviar"),
+      h("p", { class: "w-numero" }, String(w.n)),
+      h("p", { class: "w-nota" }, w.texto),
+      w.portal ? h("p", { class: "w-nota" }, "Portal pendiente") : null);
+  }
+
+  async function palomear(item) {
+    const quitado = pendLista;
+    pendLista = { ...pendLista, abiertos: (pendLista.abiertos ?? []).filter((p) => String(p.id) !== item.id) };
+    pendientes = cuentasFila(pendLista);
+    pintar();
+    try {
+      await pedir(`/pendientes/${encodeURIComponent(item.id)}`, { metodo: "PATCH", cuerpo: { hecho: true } });
+      aviso("Listo: lo palomeaste.");
+    } catch {
+      pendLista = quitado;
+      pendientes = cuentasFila(pendLista);
+      pintar();
+      aviso("No se pudo palomear. Intenta en Pendientes.");
+    }
+  }
+
+  function widgetDePendientes() {
+    const w = widgetPendientes(pendLista);
+    return h("div", { class: "widget w-pendientes" },
+      h("a", { class: "w-etiqueta", href: "#/pendientes" }, w ? `Pendientes · ${w.total}` : "Pendientes"),
+      !w ? h("p", { class: "w-nota" }, "Cargando…")
+        : !w.items.length ? h("p", { class: "w-nota" }, "Nada pendiente")
+          : h("ul", { class: "w-lista" }, w.items.map((i) => h("li", { class: i.urgente ? "urgente" : "" },
+            i.circulo ? h("button", { class: "w-circulo", type: "button", "aria-label": `Palomear: ${i.texto}`, onclick: () => palomear(i) })
+              : h("span", { class: "w-circulo w-circulo-correo", "aria-hidden": "true" }, "✉"),
+            h("a", { href: "#/pendientes" }, i.texto)))));
+  }
+
+  function widgetDeSubterritorios() {
+    const w = widgetSubterritorios(lideres);
+    if (!w) return null;
+    const raya = (el) => { if (w.esperado !== null) el.style.setProperty("--esperado", `${w.esperado}%`); return el; };
+    return h("a", { class: "widget w-subs w-ancho", href: "#/lideres" },
+      h("div", { class: "w-cabeza" }, h("p", { class: "w-etiqueta" }, "Subterritorios · avance"), h("span", { class: "w-ver" }, `Ver los ${w.total}`)),
+      w.filas.map((f) => {
+        const relleno = h("i", { class: `w-barra-${f.estado}` });
+        relleno.style.setProperty("width", `${f.ancho}%`);
+        return h("div", { class: "w-sub" }, h("span", { class: "w-sub-nombre" }, f.nombre),
+          raya(h("span", { class: `w-barra${w.esperado === null ? "" : " con-raya"}`, "aria-hidden": "true" }, relleno)),
+          h("b", {}, f.pct));
+      }));
+  }
+
+  function widgetDeProximo(ahora) {
+    const w = widgetProximo(estado, ahora);
+    return h("a", { class: "widget w-proximo", href: "#/estado" },
+      h("p", { class: "w-etiqueta" }, "Próximo"),
+      w ? [h("p", { class: "w-hora" }, w.hora, w.dia ? h("small", {}, ` ${w.dia}`) : null), h("p", { class: "w-nota" }, w.nombre)]
+        : h("p", { class: "w-nota" }, estado ? "Sin reportes por llegar" : "Cargando…"));
+  }
+
+  function widgetDeCorreo(ahora) {
+    const w = widgetCorreo(correo, ahora);
+    return h("a", { class: "widget w-correo", href: "#/correo", onclick: () => abrirSeccionCorreo("importantes") },
+      h("p", { class: "w-etiqueta" }, "Correo"),
+      !w ? h("p", { class: "w-nota" }, "Cargando…")
+        : !w.conectado ? h("p", { class: "w-nota" }, "Gmail sin conectar")
+          : [h("p", { class: "w-correo-n" }, w.n === 0 ? "Ninguno" : w.n === 1 ? "1 importante" : `${w.n} importantes`), h("p", { class: "w-nota" }, w.de || (w.n ? "hoy" : "importante hoy"))]);
+  }
+
+  function dibujarWidgets(ahora) {
+    return [widgetDeBudget(), widgetDeReenviar(), widgetDePendientes(), widgetDeSubterritorios(), widgetDeProximo(ahora), widgetDeCorreo(ahora)].filter(Boolean);
   }
 
   function bloqueKpi(k) {
@@ -289,16 +391,16 @@ export function vistaInicio() {
     titulo.textContent = `${saludo(ahora)}, ${NOMBRE}`;
     fecha.textContent = fechaLarga(ahora);
     actualizadoEl.textContent = actualizado ? textoActualizado(actualizado) : "";
-    filaPendientes.textContent = pendientes ? textoFila(pendientes.abiertos, pendientes.hoy, pendientes.vencidos) : resumen || error ? "Ver y anotar lo que te toca" : "Cargando…";
+    campana.classList.toggle("con-punto", (misAvisos ?? []).some((a) => a.opinable));
     if (!resumen) {
-      hoy.replaceChildren();
+      widgets.replaceChildren();
       accesosEl.replaceChildren();
       temas.replaceChildren(error
         ? mensajePanel(textoErrorCarga("el inicio", error instanceof SinConexion, reintentos, false), { alReintentar: () => { reintentos += 1; cargar(); } })
         : esqueleto());
       return;
     }
-    hoy.replaceChildren(...dibujarHoy());
+    widgets.replaceChildren(...dibujarWidgets(ahora));
     accesosEl.replaceChildren(...accesosInicio(resumen, oficina, pendientes, misAvisos).map((a) => h("a", { class: `inicio-acceso${a.aviso ? " con-aviso" : ""}`, href: a.href },
       h("span", { class: "inicio-acceso-icono", "aria-hidden": "true" }, a.icono),
       h("span", { class: "inicio-acceso-textos" }, h("b", {}, a.titulo), h("small", {}, a.nota)))));

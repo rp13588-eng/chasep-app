@@ -8,7 +8,7 @@ export const CLAVE_TEMA = "chasep.tema";
 export const OPCIONES_TEMA = [["auto", "Automático"], ["claro", "Claro"], ["oscuro", "Oscuro"]];
 const VALIDOS = new Set(OPCIONES_TEMA.map(([v]) => v));
 // La barra de estado del sistema (meta theme-color) va del color de --fondo de cada tema (app.css).
-export const COLOR_BARRA = { claro: "#E9EDF3", oscuro: "#08142E" };
+export const COLOR_BARRA = { claro: "#E9EDF3", oscuro: "#0A1A3F" };
 const CONSULTA_OSCURO = "(prefers-color-scheme: dark)";
 
 const almacenPorDefecto = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };

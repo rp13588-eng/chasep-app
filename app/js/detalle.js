@@ -15,6 +15,7 @@ import { etiquetaCambio, esqueleto } from "./lista.js";
 import { listaActual } from "./rutas.js";
 import { seccionAcciones } from "./plaud.js";
 import { estadoVigia } from "./vigia-logica.js";
+import { hojaBudget, esBudget } from "./budget-hoja.js";
 import {
   precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto, copiarTextoDiferido, envioEnCurso, guardarMarcaPendiente, marcaPendiente,
   guardarImagenes, marcarReenviado, marcarAMano, marcarTodoAMano, partesEnviadas,
@@ -182,6 +183,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
   const zonaAcciones = h("div", { class: "detalle-acciones" }); // Acciones Plaud: "Lo que te pidieron"
   const zonaVigia = h("section", { class: "panel detalle-seccion detalle-vigia", "aria-label": "Pregunta del vigía" });
   let contestando = false; // POST de Sí / No / Deshacer en curso
+  // Budget (26-dic-2026): la hoja estilo Wallet arriba; sus imágenes van ahí y no en la tira de Archivos.
+  const hoja = hojaBudget({ abrir, alExplicacion: () => zonaExplicacion.scrollIntoView({ behavior: "smooth", block: "start" }) });
   const areaPie = h("textarea", { class: "pie-area", rows: 6, maxlength: 4000, "aria-label": "Pie", readonly: soloLectura });
   const estadoPie = h("span", { class: "pie-estado", role: "status" });
   const zonaVanessa = h("div", { class: "pie-vanessa" });
@@ -216,6 +219,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
     if (esPortal(d)) contenido.replaceChildren(cabecera, extra, destinos, visor);
     // La privada (Mis bonos y fondo NL) no se reenvía: una nota arriba y sin pie para copiar.
     else if (esPrivado(d)) contenido.replaceChildren(cabecera, notaPrivado(), zonaExplicacion, visor, extra);
+    else if (esBudget(d)) contenido.replaceChildren(cabecera, hoja.el, destinos, zonaExplicacion, visor, seccionPie(), extra);
     else contenido.replaceChildren(cabecera, zonaVigia, zonaAcciones, zonaExplicacion, visor, seccionPie(), extra, destinos);
     pintar();
     iniciarPrecarga();
@@ -239,6 +243,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
 
   function pintar() {
     pintarCabecera();
+    if (esBudget(card) && !esPrivado(card)) hoja.actualizar(card);
     pintarVigia();
     pintarAcciones();
     pintarExplicacion();
@@ -366,7 +371,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
       h("div", { class: "detalle-seccion-arriba" },
         h("h2", { class: "detalle-seccion-titulo" }, "Archivos"),
         h("span", { class: "detalle-seccion-nota" }, resumenArchivos(card.archivos?.por_tipo))),
-      imagenes.length ? h("div", { class: "tira-imagenes" }, imagenes.map((a) =>
+      imagenes.length && !esBudget(card) ? h("div", { class: "tira-imagenes" }, imagenes.map((a) =>
         h("button", { class: "boton-imagen", type: "button", "aria-label": `Abrir ${a.nombre}`, onclick: () => abrir(a.url) },
           h("img", { src: a.url, alt: "", loading: "lazy" })))) : null,
       // Respaldo para WhatsApp: con las imágenes en Fotos se mandan desde su galería.

@@ -16,6 +16,9 @@
   color-scheme: light;
   --fondo: #E9EDF3;
   --panel: #FFFFFF;
+  --panel-solido: #FFFFFF;
+  --panel-borde: transparent;
+  --panel-filtro: none;
   --campo: #FFFFFF; /* fondo de entradas, selects y botones de día */
   --azul: #1E5EFF;
   --azul-boton: #1E5EFF; /* fondo con texto o marca blanca encima */
@@ -43,10 +46,9 @@
   --sombra-rgb: 14, 35, 80; /* las sombras: rgba(var(--sombra-rgb), alfa) */
   --emblema-luz: #FFFFFF;
   --emblema-sombra: #E3E8F0;
-  --emblema-disco: none; /* disco detrás del emblema de encabezados y carga: en claro no hay */
-  --emblema-marca-relleno: 0;
-  --emblema-carga-relleno: 0;
+  --emblema-url: url("../icons/emblema-chasep.svg"); /* el emblema en vector, sin fondo (26-dic-2026) */
   --borde-control: #C3CBD8; /* borde de un control vacío (círculo de pendiente, semáforo gris) */
+  --fondo-arte: none;
   --radio: 24px;
   --fuente-titulo: Outfit, system-ui, sans-serif;
   --fuente-texto: "Plus Jakarta Sans", system-ui, sans-serif;
@@ -60,77 +62,81 @@
  */
 :root[data-tema="oscuro"] {
   color-scheme: dark;
-  --fondo: #08142E;
-  --panel: #10213F;
-  --campo: #0B1A36;
-  --azul: #5B8CFF;
+  --fondo: #0A1A3F;
+  --panel: rgba(20, 42, 92, 0.7); /* vidrio (26-dic-2026, diseño Eléctrico): deja ver el resplandor y el mosaico */
+  --panel-solido: #142A5C; /* lo que tapa a otra cosa (menús, filas que se deslizan) */
+  --panel-borde: #23407F;
+  --panel-filtro: blur(10px);
+  --campo: rgba(10, 26, 63, 0.65);
+  --azul: #8FB2FF;
   --azul-boton: #1E5EFF;
-  --navy: #E8EEF9;
-  --superficie-navy: #183A80;
-  --sobre-navy-suave: #C3CBD8;
-  --sobre-navy-acento: #8FB2FF;
-  --plata: #9AA8C0;
-  --plata-boton: #4A5873;
-  --texto: #E6EBF5;
-  --azul-claro: #3E6BE0;
-  --plata-claro: #3A4A68;
-  --azul-etiqueta: #1A2F5C;
-  --azul-etiqueta-texto: #A9C2FF;
-  --azul-tinte: rgba(91, 140, 255, 0.16);
-  --verde: #4CC38A;
-  --rojo: #FF7A7A;
+  --navy: #FFFFFF;
+  --superficie-navy: #1E5EFF;
+  --sobre-navy-suave: #E8EFFF;
+  --sobre-navy-acento: #FFFFFF;
+  --plata: #C3CBD8;
+  --plata-boton: #3A5288;
+  --texto: #FFFFFF;
+  --azul-claro: #8FB2FF;
+  --plata-claro: #3A4F80;
+  --azul-etiqueta: rgba(143, 178, 255, 0.16);
+  --azul-etiqueta-texto: #BFD2FF;
+  --azul-tinte: rgba(143, 178, 255, 0.14);
+  --verde: #6FDDA8;
+  --rojo: #FF8A8A;
   --rojo-boton: #C93636;
-  --rojo-tabla: #FF7A7A;
-  --ambar: #E9A55B;
-  --linea: #22355A;
-  --segmento-activo: #2A4170;
-  --vidrio: rgba(16, 33, 63, 0.78);
-  --vidrio-borde: rgba(58, 74, 104, 0.6);
+  --rojo-tabla: #FF8A8A;
+  --ambar: #F0B26B;
+  --linea: #23407F;
+  --segmento-activo: #2A4C96;
+  --vidrio: rgba(20, 42, 92, 0.94);
+  --vidrio-borde: rgba(35, 64, 127, 0.9);
   --sombra-rgb: 0, 0, 0;
   --emblema-luz: #E6EBF3;
   --emblema-sombra: #AEB9CC;
-  --emblema-disco: linear-gradient(145deg, #E6EBF3, #AEB9CC); /* la mitad navy del emblema no se ve sobre el fondo oscuro */
-  --emblema-marca-relleno: 3px 3.5px; /* 17×18 → disco de 24 */
-  --emblema-carga-relleno: 21px 24px; /* 90×96 → disco de 138 */
-  --borde-control: #6B7C9C; /* 3.8:1 contra --panel */
+  --emblema-url: url("../icons/emblema-chasep-oscuro.svg"); /* siempre sin fondo: contorno blanco fino y azul marino más claro */
+  --fondo-arte: block; /* .fondo-app: resplandor azul y mosaico */
+  --borde-control: #6F86B8;
 }
 /* Antes de que corra el JS (pantalla de carga) no hay data-tema: se sigue al sistema. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-tema]) {
     color-scheme: dark;
-    --fondo: #08142E;
-    --panel: #10213F;
-    --campo: #0B1A36;
-    --azul: #5B8CFF;
+    --fondo: #0A1A3F;
+    --panel: rgba(20, 42, 92, 0.7); /* vidrio (26-dic-2026, diseño Eléctrico): deja ver el resplandor y el mosaico */
+    --panel-solido: #142A5C; /* lo que tapa a otra cosa (menús, filas que se deslizan) */
+    --panel-borde: #23407F;
+    --panel-filtro: blur(10px);
+    --campo: rgba(10, 26, 63, 0.65);
+    --azul: #8FB2FF;
     --azul-boton: #1E5EFF;
-    --navy: #E8EEF9;
-    --superficie-navy: #183A80;
-    --sobre-navy-suave: #C3CBD8;
-    --sobre-navy-acento: #8FB2FF;
-    --plata: #9AA8C0;
-    --plata-boton: #4A5873;
-    --texto: #E6EBF5;
-    --azul-claro: #3E6BE0;
-    --plata-claro: #3A4A68;
-    --azul-etiqueta: #1A2F5C;
-    --azul-etiqueta-texto: #A9C2FF;
-    --azul-tinte: rgba(91, 140, 255, 0.16);
-    --verde: #4CC38A;
-    --rojo: #FF7A7A;
+    --navy: #FFFFFF;
+    --superficie-navy: #1E5EFF;
+    --sobre-navy-suave: #E8EFFF;
+    --sobre-navy-acento: #FFFFFF;
+    --plata: #C3CBD8;
+    --plata-boton: #3A5288;
+    --texto: #FFFFFF;
+    --azul-claro: #8FB2FF;
+    --plata-claro: #3A4F80;
+    --azul-etiqueta: rgba(143, 178, 255, 0.16);
+    --azul-etiqueta-texto: #BFD2FF;
+    --azul-tinte: rgba(143, 178, 255, 0.14);
+    --verde: #6FDDA8;
+    --rojo: #FF8A8A;
     --rojo-boton: #C93636;
-    --rojo-tabla: #FF7A7A;
-    --ambar: #E9A55B;
-    --linea: #22355A;
-    --segmento-activo: #2A4170;
-    --vidrio: rgba(16, 33, 63, 0.78);
-    --vidrio-borde: rgba(58, 74, 104, 0.6);
+    --rojo-tabla: #FF8A8A;
+    --ambar: #F0B26B;
+    --linea: #23407F;
+    --segmento-activo: #2A4C96;
+    --vidrio: rgba(20, 42, 92, 0.94);
+    --vidrio-borde: rgba(35, 64, 127, 0.9);
     --sombra-rgb: 0, 0, 0;
     --emblema-luz: #E6EBF3;
     --emblema-sombra: #AEB9CC;
-    --emblema-disco: linear-gradient(145deg, #E6EBF3, #AEB9CC); /* la mitad navy del emblema no se ve sobre el fondo oscuro */
-    --emblema-marca-relleno: 3px 3.5px; /* 17×18 → disco de 24 */
-    --emblema-carga-relleno: 21px 24px; /* 90×96 → disco de 138 */
-    --borde-control: #6B7C9C; /* 3.8:1 contra --panel */
+    --emblema-url: url("../icons/emblema-chasep-oscuro.svg"); /* siempre sin fondo: contorno blanco fino y azul marino más claro */
+    --fondo-arte: block; /* .fondo-app: resplandor azul y mosaico */
+    --borde-control: #6F86B8;
   }
 }
 
@@ -138,10 +144,29 @@
 
 html { background: var(--fondo); }
 
+/*
+ * Fondo del modo oscuro (26-dic-2026, diseño "Eléctrico + Resplandor y mosaico"): luz azul en las esquinas y una cuadrícula
+ * de 26 px con algunos cuadros encendidos. Va fijo detrás de todo. El lienzo de adentro mide un múltiplo de 26 px para que
+ * los cuadros de la derecha y de abajo caigan justo en la cuadrícula.
+ */
+.fondo-app { display: var(--fondo-arte); position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.fondo-app > div { position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  width: round(up, 100%, 26px); height: round(up, 100%, 26px);
+  background:
+    url("../icons/mosaico-arriba.svg") right top / 130px 156px no-repeat,
+    url("../icons/mosaico-abajo.svg") left bottom / 78px 182px no-repeat,
+    url("../icons/mosaico-derecha.svg") right bottom / 52px 208px no-repeat,
+    linear-gradient(to right, rgba(255, 255, 255, 0.09) 1px, transparent 1px) 0 0 / 26px 26px,
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.09) 1px, transparent 1px) 0 0 / 26px 26px,
+    radial-gradient(75% 75% at 100% 0, rgba(30, 94, 255, 0.55), rgba(30, 94, 255, 0)),
+    radial-gradient(60% 60% at 0 100%, rgba(143, 178, 255, 0.3), rgba(143, 178, 255, 0)),
+    #0A1A3F; }
+
 body {
   margin: 0;
   min-height: 100vh;
   background: var(--fondo);
+  isolation: isolate; /* el .fondo-app (z-index -1) queda detrás del contenido, no detrás del body */
   color: var(--texto);
   font-family: var(--fuente-texto);
   font-size: 14px;
@@ -163,12 +188,13 @@ a { color: var(--azul); }
 .encabezado { display: flex; flex-direction: column; gap: 2px; padding: 0 4px; }
 .marca { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; color: var(--azul); }
 /* El emblema CHASEP va antes del nombre en todos los encabezados. */
-.marca::before { content: ""; box-sizing: content-box; width: 17px; height: 18px; flex-shrink: 0; padding: var(--emblema-marca-relleno); border-radius: 50%;
-  background: url("../icons/emblema.png") center / contain no-repeat content-box, var(--emblema-disco) border-box; }
+.marca::before { content: ""; width: 22px; height: 18px; flex-shrink: 0; background: var(--emblema-url) center / contain no-repeat; }
+/* El emblema en vector (26-dic-2026): siempre sin disco ni recuadro. */
+.emblema { display: inline-block; flex-shrink: 0; background: var(--emblema-url) center / contain no-repeat; }
 
 /* Lo que se ve mientras carga el JS (index.html); la primera vista lo reemplaza. */
 .carga { min-height: 70vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
-.carga img { box-sizing: content-box; padding: var(--emblema-carga-relleno); border-radius: 50%; background: var(--emblema-disco); }
+.carga .emblema { width: 116px; height: 96px; }
 .carga p { margin: 0; font-family: var(--fuente-titulo); font-weight: 600; font-size: 20px; color: var(--navy); }
 .titulo { margin: 0; font-family: var(--fuente-titulo); font-weight: 600; font-size: 30px; line-height: 1.1; color: var(--navy); }
 
@@ -406,7 +432,7 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
 .hoja-respaldo {
   position: fixed; left: 16px; right: 16px; bottom: calc(var(--alto-barra) + env(safe-area-inset-bottom) + 24px); z-index: 20;
   max-width: 528px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 8px;
-  border-radius: var(--radio); background: var(--panel); box-shadow: 0 12px 32px rgba(var(--sombra-rgb), 0.18);
+  border-radius: var(--radio); background: var(--panel-solido); box-shadow: 0 12px 32px rgba(var(--sombra-rgb), 0.18);
 }
 .hoja-texto { margin: 0; font-size: 14px; font-weight: 600; color: var(--navy); }
 .hoja-botones { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -500,7 +526,7 @@ body:has(.banda-sin-conexion:not([hidden])) #principal { padding-top: calc(env(s
 }
 .galeria-arriba {
   position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 12px; padding: 12px;
-  border-radius: var(--radio); background: var(--panel); box-shadow: 0 6px 18px rgba(var(--sombra-rgb), 0.12);
+  border-radius: var(--radio); background: var(--panel-solido); box-shadow: 0 6px 18px rgba(var(--sombra-rgb), 0.12);
 }
 .galeria-arriba .hoja-texto { flex: 1; }
 .galeria-arriba .boton { flex-shrink: 0; }
@@ -774,11 +800,16 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 /* Inicio (13-dic-2026, diseño tipo Apple): saludo, tres números de hoy y una tarjeta por tema. */
 #principal:has(> .inicio) { max-width: 980px; padding-left: 20px; padding-right: 20px; }
 .inicio { gap: 0; }
-.inicio-saludo { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 4px 4px 24px; }
-.inicio-titulo { margin: 0; font-family: var(--fuente-titulo); font-weight: 600; font-size: 34px; line-height: 1.1; letter-spacing: -0.02em; color: var(--navy); }
-.inicio-fecha { margin: 6px 0 0; font-size: 15px; color: var(--plata); }
-.inicio-emblema { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
-  background: linear-gradient(145deg, var(--emblema-luz), var(--emblema-sombra)); box-shadow: inset 0 0 0 1px var(--plata-claro), 0 6px 16px rgba(var(--sombra-rgb), 0.08); }
+.inicio-saludo { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 4px 12px; }
+.inicio-marca { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.inicio-chasep { margin: 0; font-family: var(--fuente-titulo); font-size: 15px; font-weight: 700; letter-spacing: 2px; color: var(--navy); }
+.inicio-titulo { margin: 0 4px 12px; font-family: var(--fuente-titulo); font-weight: 700; font-size: 28px; line-height: 1.15; letter-spacing: -0.5px; color: var(--navy); }
+.inicio-fecha { margin: 0; font-size: 12px; font-weight: 600; color: var(--plata); }
+.inicio-campana { position: relative; flex: none; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; color: var(--navy);
+  border: 1px solid color-mix(in srgb, var(--plata) 25%, transparent); background: color-mix(in srgb, var(--navy) 8%, transparent); }
+.inicio-campana.con-punto::after { content: ""; position: absolute; top: 9px; right: 10px; width: 9px; height: 9px; border-radius: 50%;
+  background: #F07070; border: 2px solid var(--fondo); }
+.inicio-emblema { width: 46px; height: 38px; }
 .inicio-hoy { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 22px; }
 .inicio-hoy:empty { display: none; }
 .inicio-numero { display: flex; flex-direction: column; gap: 2px; padding: 14px 14px 13px; border-radius: 20px; background: var(--panel); text-decoration: none; color: inherit;
@@ -834,7 +865,7 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 .boton-dashboard { display: flex; justify-content: center; align-items: center; gap: 8px; width: 100%; margin: 0 0 14px; text-decoration: none; box-sizing: border-box; }
 
 /* Deslizar un correo a la derecha: lo marca leído (o no leído). El fondo azul con el texto va pegado a su izquierda. */
-.fila-correo.deslizable { touch-action: pan-y; background: var(--panel); -webkit-user-select: none; user-select: none; }
+.fila-correo.deslizable { touch-action: pan-y; background: var(--panel-solido); -webkit-user-select: none; user-select: none; }
 .fila-correo.deslizable.regresando { transition: transform 0.2s ease; }
 .fila-correo.deslizando::after { content: attr(data-accion); position: absolute; top: 0; bottom: 0; right: 100%; width: 100vw; display: flex; align-items: center; justify-content: flex-end; padding-right: 20px; box-sizing: border-box; background: var(--plata-claro); color: #FFFFFF; font-weight: 600; font-size: 14px; }
 .fila-correo.deslizando.listo::after { background: var(--azul-boton); }
@@ -864,6 +895,15 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 
 /* Pregúntale a Claude (13-dic-2026): caja del inicio, bajo el acceso al resumen. Azul y plateado. */
 .pregunta { margin: 0 0 22px; padding-bottom: 14px; }
+/* En el Inicio (26-dic-2026): la caja va suelta, como una píldora, arriba de los widgets. */
+.inicio .pregunta { margin: 0 0 12px; padding: 0; background: none; outline: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.inicio .pregunta-campo { border-radius: 22px; padding: 11px 16px; border-color: color-mix(in srgb, var(--plata) 25%, transparent);
+  background: color-mix(in srgb, var(--navy) 8%, transparent); }
+.inicio .pregunta-boton { border-radius: 22px; }
+.inicio .pregunta .inicio-tema-cabeza { display: none; }
+.inicio .pregunta-ejemplos { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.inicio .pregunta-ejemplos::-webkit-scrollbar { display: none; }
+.inicio .pregunta-ejemplo { flex: none; }
 .pregunta-form { display: flex; gap: 8px; align-items: flex-end; }
 .pregunta-campo { flex: 1; min-width: 0; resize: none; padding: 10px 12px; border: 1px solid var(--linea); border-radius: 14px; background: var(--fondo);
   font: inherit; font-size: 15px; line-height: 1.35; color: var(--navy); }
@@ -946,7 +986,7 @@ button.fila-correo.eligiendo[aria-pressed="true"] { background: var(--azul-etiqu
 .pendiente { position: relative; overflow: hidden; }
 .pendiente + .pendiente { border-top: 1px solid var(--linea); }
 .pendiente-frente { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 20px;
-  background: var(--panel); touch-action: pan-y; -webkit-user-select: none; user-select: none; transition: transform 0.2s ease; }
+  background: var(--panel-solido); touch-action: pan-y; -webkit-user-select: none; user-select: none; transition: transform 0.2s ease; }
 .pendiente.deslizando .pendiente-frente { transition: none; }
 .pendiente-accion { position: absolute; top: 0; bottom: 0; right: 0; width: 88px; border: 0; background: var(--rojo-boton); color: #FFFFFF;
   font: inherit; font-size: 14px; font-weight: 700; }
@@ -1352,3 +1392,113 @@ a.pendiente-textos b { color: var(--navy); }
 .filtro-valor { overflow-wrap: anywhere; font-size: 14px; }
 .filtro-agregar { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
 .filtro-agregar .entrada { flex: 1; min-width: 0; }
+
+/* Vidrio (26-dic-2026, diseño Eléctrico): en oscuro los paneles dejan ver el fondo, con borde fino. En claro no cambia nada. */
+.panel, .lista, .tarjeta, .boton-grupo, .inicio-tema, .inicio-numero, .inicio-resumen, .lider, .pendientes-hechos, .fin-kpi, .inicio-acceso {
+  outline: 1px solid var(--panel-borde); outline-offset: -1px;
+  -webkit-backdrop-filter: var(--panel-filtro); backdrop-filter: var(--panel-filtro);
+}
+
+/*
+ * Widgets del Inicio (26-dic-2026, diseño "Eléctrico + Resplandor y mosaico"): un mosaico de dos columnas tipo pantalla de
+ * inicio del iPhone. Budget va en blanco, Por reenviar en azul CHASEP, Próximo en plata y los demás de vidrio.
+ */
+.widgets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 22px; }
+.widgets:empty { display: none; }
+.widget { display: flex; flex-direction: column; min-width: 0; padding: 16px; border-radius: 24px; color: var(--texto); text-decoration: none;
+  background: var(--panel); outline: 1px solid var(--panel-borde); outline-offset: -1px;
+  -webkit-backdrop-filter: var(--panel-filtro); backdrop-filter: var(--panel-filtro); }
+.w-ancho { grid-column: span 2; }
+.w-etiqueta { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--plata); text-decoration: none; }
+.w-nota { margin: 8px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--plata); overflow-wrap: anywhere; }
+.w-numero { margin: 6px 0 0; font-family: var(--fuente-titulo); font-size: 40px; font-weight: 700; line-height: 1; }
+
+.w-budget { flex-direction: row; align-items: center; gap: 16px; padding: 16px 18px; background: #FFFFFF; color: #0E2350; outline: 0;
+  -webkit-backdrop-filter: none; backdrop-filter: none; }
+.w-budget .w-etiqueta { color: #3E4A62; }
+.w-anillo { flex: none; }
+.w-anillo-pista { stroke: #E4E9F1; }
+.w-anillo-arco { stroke: #1E5EFF; }
+.w-anillo-marca { stroke: #0E2350; }
+.w-anillo-pct { fill: #0E2350; font-family: var(--fuente-titulo); font-size: 26px; font-weight: 700; }
+.w-anillo-esperado { fill: #3E4A62; font-family: var(--fuente-texto); font-size: 11px; }
+.w-budget-textos { flex: 1; min-width: 0; }
+.w-budget-monto { margin: 4px 0 0; font-family: var(--fuente-titulo); font-size: 22px; font-weight: 700; }
+.w-budget-de { margin: 0; font-size: 12px; color: #3E4A62; }
+.w-budget-filas { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.w-budget-filas div { display: flex; justify-content: space-between; gap: 8px; }
+
+.w-reenviar { background: #1E5EFF; color: #FFFFFF; outline: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.w-reenviar .w-etiqueta, .w-reenviar .w-nota { color: #E8EFFF; }
+
+.w-lista { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.w-lista li { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13.5px; }
+.w-lista a { flex: 1; min-width: 0; color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-lista li.urgente a { font-weight: 700; }
+.w-circulo { flex: none; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid var(--azul); background: none; }
+.w-circulo-correo { display: grid; place-items: center; border-color: var(--plata); font-size: 11px; color: var(--plata); }
+
+.w-cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.w-ver { font-size: 13px; font-weight: 700; color: var(--azul); }
+.w-sub { display: grid; grid-template-columns: minmax(64px, 30%) 1fr auto; align-items: center; gap: 12px; padding: 5px 0; font-size: 14px; }
+.w-sub-nombre { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-sub b { font-family: var(--fuente-titulo); font-weight: 700; min-width: 40px; text-align: right; }
+.w-barra { position: relative; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--azul-boton) 22%, transparent); }
+.w-barra i { display: block; height: 100%; border-radius: 4px; }
+.w-barra.con-raya::after { content: ""; position: absolute; top: -4px; bottom: -4px; left: var(--esperado); width: 2px; border-radius: 1px; background: var(--navy); }
+.w-barra-ritmo { background: var(--azul-claro); }
+.w-barra-cerca { background: var(--plata-claro); }
+:root[data-tema="oscuro"] .w-barra-cerca { background: #C3CBD8; }
+.w-barra-atrasado { background: #FF8A8A; }
+
+.w-proximo { background: #C3CBD8; color: #0E2350; outline: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.w-proximo .w-etiqueta, .w-proximo .w-nota { color: #2E3A52; }
+.w-hora { margin: 6px 0 0; font-family: var(--fuente-titulo); font-size: 26px; font-weight: 700; line-height: 1.1; }
+.w-hora small { font-size: 14px; font-weight: 600; }
+.w-correo-n { margin: 6px 0 0; font-family: var(--fuente-titulo); font-size: 22px; font-weight: 700; line-height: 1.15; }
+
+/* Lo demás del Inicio, como widgets chicos debajo. */
+.inicio-acceso { border-radius: 20px; }
+
+/*
+ * Hoja del Budget estilo Wallet (26-dic-2026): las imágenes del corte en pila (la de enfrente en plata clara, dos
+ * asomando atrás), el resumen de CHASEP con el ritmo y las alertas, y los botones Dashboard, Explicación y PDF.
+ */
+.wallet { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.wallet-cartas { position: relative; padding-top: 0; }
+.wallet-cartas.atras-1 { padding-top: 10px; }
+.wallet-cartas.atras-2 { padding-top: 20px; }
+.wallet-cartas.atras-1::before, .wallet-cartas.atras-2::before, .wallet-cartas.atras-2::after { content: ""; position: absolute; left: 0; right: 0;
+  height: 40px; border-radius: 22px; outline: 1px solid var(--panel-borde); outline-offset: -1px; }
+.wallet-cartas.atras-2::before { top: 0; margin: 0 28px; background: color-mix(in srgb, #DCE3EE 35%, var(--panel-solido)); }
+.wallet-cartas.atras-1::before, .wallet-cartas.atras-2::after { top: 10px; margin: 0 14px; background: color-mix(in srgb, #DCE3EE 65%, var(--panel-solido)); }
+.wallet-frente { position: relative; z-index: 1; display: block; width: 100%; padding: 8px; border: 0; border-radius: 22px; background: #DCE3EE;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); cursor: pointer; }
+.wallet-frente img { display: block; width: 100%; height: auto; border-radius: 16px; }
+.wallet-pie-pila { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12.5px; color: var(--plata); }
+.wallet-pie-pila .boton-chico { margin-left: auto; }
+.wallet-puntos { display: flex; gap: 5px; }
+.wallet-puntos i { width: 6px; height: 6px; border-radius: 50%; background: color-mix(in srgb, var(--plata) 45%, transparent); }
+.wallet-puntos i.activo { width: 16px; border-radius: 3px; background: var(--azul); }
+.wallet-resumen:empty { display: none; }
+.wallet-resumen { padding: 16px; border-radius: 24px; background: var(--panel); outline: 1px solid var(--panel-borde); outline-offset: -1px;
+  -webkit-backdrop-filter: var(--panel-filtro); backdrop-filter: var(--panel-filtro); }
+.wallet-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wallet-estado { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.wallet-estado.ritmo { background: var(--azul-etiqueta); color: var(--azul-etiqueta-texto); }
+.wallet-estado.cerca { background: color-mix(in srgb, var(--plata) 22%, transparent); color: var(--texto); }
+.wallet-estado.atrasado { background: color-mix(in srgb, #FF8A8A 20%, transparent); color: var(--rojo); }
+.wallet-pct { margin: 6px 0 0; font-family: var(--fuente-titulo); font-size: 30px; font-weight: 700; line-height: 1.1; color: var(--navy); }
+.wallet-pct small { font-family: var(--fuente-texto); font-size: 13px; font-weight: 500; color: var(--plata); }
+.wallet-alerta { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; padding: 10px 12px; border-radius: 14px; font-size: 13px;
+  background: color-mix(in srgb, var(--azul) 10%, transparent); }
+.wallet-alerta b { font-size: 12px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--azul); }
+.wallet-alerta.mal { background: color-mix(in srgb, #FF8A8A 12%, transparent); }
+.wallet-alerta.mal b { color: var(--rojo); }
+.wallet-cambios { margin-top: 14px; }
+.wallet-cambio { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--linea); font-size: 14px; }
+.wallet-cambio b.sube { color: var(--verde); }
+.wallet-cambio b.baja { color: var(--rojo); }
+.wallet-botones { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.wallet-boton { display: grid; place-items: center; min-height: 44px; padding: 0 10px; border: 0; border-radius: 16px; font: inherit; font-size: 14px;
+  font-weight: 700; text-decoration: none; cursor: pointer; color: var(--texto); background: var(--panel); outline: 1px solid var(--panel-borde); outline-offset: -1px; }

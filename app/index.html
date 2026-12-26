@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https://chasep-reportes.chasep13588.workers.dev http://localhost:8787; connect-src 'self' https://chasep-reportes.chasep13588.workers.dev http://localhost:8787; frame-src https://chasep-reportes.chasep13588.workers.dev http://localhost:8787">
 <!-- La de media oscura va primero: gana mientras carga con el sistema en oscuro. tema.js pone las dos con el tema elegido. -->
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08142E">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0A1A3F">
 <meta name="theme-color" content="#E9EDF3">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -31,7 +31,8 @@
 <link rel="preload" href="fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body>
-<main id="principal"><div class="carga"><img src="icons/emblema.png" alt="" width="90" height="96"><p>CHASEP Reportes</p></div></main>
+<div class="fondo-app" aria-hidden="true"><div></div></div>
+<main id="principal"><div class="carga"><span class="emblema" aria-hidden="true"></span><p>CHASEP Reportes</p></div></main>
 <nav id="barra" aria-label="Secciones" hidden></nav>
 <noscript>CHASEP Reportes necesita JavaScript.</noscript>
 <script type="module" src="js/app.js"></script>

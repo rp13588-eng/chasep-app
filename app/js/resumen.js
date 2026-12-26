@@ -22,7 +22,7 @@ export function vistaResumen() {
   const vista = h("section", { class: "vista inicio resumen" },
     h("header", { class: "inicio-saludo" },
       h("div", {}, titulo, subtitulo),
-      h("div", { class: "inicio-emblema", "aria-hidden": "true" }, h("img", { src: "icons/emblema.png", alt: "", width: 24, height: 26 }))),
+      h("span", { class: "emblema inicio-emblema", "aria-hidden": "true" })),
     cuerpo,
     pie);
 

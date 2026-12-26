@@ -9,7 +9,7 @@
   try { sistemaOscuro = Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches); } catch (e) { /* sin matchMedia */ }
   var oscuro = pref === "oscuro" || (pref !== "claro" && sistemaOscuro);
   document.documentElement.setAttribute("data-tema", oscuro ? "oscuro" : "claro");
-  var color = oscuro ? "#08142E" : "#E9EDF3"; // COLOR_BARRA de tema.js (--fondo de cada tema)
+  var color = oscuro ? "#0A1A3F" : "#E9EDF3"; // COLOR_BARRA de tema.js (--fondo de cada tema)
   var metas = document.querySelectorAll('meta[name="theme-color"]');
   for (var i = 0; i < metas.length; i++) metas[i].setAttribute("content", color);
 })();

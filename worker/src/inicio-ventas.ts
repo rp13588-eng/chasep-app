@@ -3,12 +3,14 @@
 import { Hono } from "hono";
 import { exigirSesion } from "./auth";
 import { calcularHycite, CHASEP, MEJAB } from "./encabezados";
+import { esperadoAl } from "./lideres";
 
 export type Cifra = { actual: number; anterior: number; pct: number | null };
 export type Par = { chasep: Cifra; mejab: Cifra; global: Cifra };
 type Avance = { compras: number; meta: number; avance: number | null };
 export type Ventas = {
-  budget: { corte: string; fecha: string; directo: Avance; global: Avance } | null;
+  /** `mejab` (26-dic-2026, Inicio con widgets): la fila MEJAB GLOBAL, si el corte la trae. `esperado`: % del mes ya pasado al día del corte. */
+  budget: { corte: string; fecha: string; directo: Avance; global: Avance; mejab: Avance | null; esperado: number | null } | null;
   portal: { al: string; mes: string; mes_cifras: Par; anio: Par } | null;
   hycite: {
     fecha: string; mes: number; anio_num: number; mes_cifras: Par; anio: Par;
@@ -36,7 +38,11 @@ async function budget(env: Cloudflare.Env): Promise<Ventas["budget"]> {
   const d = fila("CHASEP DIRECTO");
   const g = fila("CHASEP GLOBAL");
   if (!d || !g) return null;
-  return { corte: corte.corte, fecha: ult.fecha, directo: avance(num(d.compras), num(d.meta)), global: avance(num(g.compras), num(g.meta)) };
+  const mj = fila("MEJAB GLOBAL");
+  return {
+    corte: corte.corte, fecha: ult.fecha, directo: avance(num(d.compras), num(d.meta)), global: avance(num(g.compras), num(g.meta)),
+    mejab: mj ? avance(num(mj.compras), num(mj.meta)) : null, esperado: esperadoAl(ult.fecha),
+  };
 }
 
 async function portal(env: Cloudflare.Env): Promise<Ventas["portal"]> {

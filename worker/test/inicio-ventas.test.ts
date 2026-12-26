@@ -45,6 +45,7 @@ describe("GET /inicio/ventas", () => {
       budget("D13", "2026-12-13", "CHASEP DIRECTO", 91000, 300000),
       budget("D13", "2026-12-13", " chasep  global ", 150000, 450000),
       budget("D13", "2026-12-13", "OTRO", 5, 5),
+      budget("D13", "2026-12-13", "MEJAB GLOBAL", 59000, 150000),
     ]);
     await sembrarPortal();
     await env.ARCHIVOS.put("historico/crecimiento.json", crecimiento());
@@ -55,6 +56,8 @@ describe("GET /inicio/ventas", () => {
       corte: "D13", fecha: "2026-12-13",
       directo: { compras: 91000, meta: 300000, avance: 30.3 },
       global: { compras: 150000, meta: 450000, avance: 33.3 },
+      mejab: { compras: 59000, meta: 150000, avance: 39.3 },
+      esperado: 41.9, // día 13 de 31
     });
     // mes 202612: CHASEP = d1 (30+10=40 vs 20+5=25); global suma d2 (100 vs 100)
     expect(v.portal.al).toBe("2026-12-07");

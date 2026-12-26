@@ -163,22 +163,43 @@ test("app.css: color-scheme sigue al tema (controles nativos, fechas y barras de
   assert.match(css, /:root\[data-tema="oscuro"\] \{\s*color-scheme: dark;/);
 });
 
-test("app.css: el emblema lleva disco plateado en oscuro (encabezados y pantalla de carga); en claro nada cambia", () => {
+test("app.css: el emblema va siempre sin fondo, en vector (26-dic-2026): uno para claro y otro para oscuro", async () => {
+  const indexHtml = await readFile(new URL("../../app/index.html", import.meta.url), "utf8");
   const claro = bloque(":root");
   const oscuro = bloque(':root[data-tema="oscuro"]');
-  assert.equal(claro.get("--emblema-disco"), "none");
-  assert.match(oscuro.get("--emblema-disco"), /gradient/);
-  assert.equal(claro.get("--emblema-marca-relleno"), "0");
-  assert.equal(claro.get("--emblema-carga-relleno"), "0");
+  assert.equal(claro.get("--emblema-url"), 'url("../icons/emblema-chasep.svg")');
+  assert.equal(oscuro.get("--emblema-url"), 'url("../icons/emblema-chasep-oscuro.svg")');
+  assert.doesNotMatch(css, /--emblema-disco|emblema\.png/);
   const regla = (sel) => css.slice(css.indexOf(`${sel} {`), css.indexOf("}", css.indexOf(`${sel} {`)));
-  assert.match(regla(".marca::before"), /var\(--emblema-disco\)/);
-  assert.match(regla(".marca::before"), /var\(--emblema-marca-relleno\)/);
-  assert.match(regla(".carga img"), /var\(--emblema-disco\)/);
-  assert.match(regla(".carga img"), /var\(--emblema-carga-relleno\)/);
+  assert.match(regla(".marca::before"), /var\(--emblema-url\)/);
+  assert.match(regla(".emblema"), /var\(--emblema-url\)/);
+  assert.doesNotMatch(regla(".marca::before"), /border-radius/);
+  assert.match(indexHtml, /<span class="emblema" aria-hidden="true"><\/span>/);
 });
 
-/** Contraste WCAG entre dos #RRGGBB. */
+test("app.css: el fondo con resplandor y mosaico solo se pinta en oscuro", async () => {
+  const indexHtml = await readFile(new URL("../../app/index.html", import.meta.url), "utf8");
+  assert.equal(bloque(":root").get("--fondo-arte"), "none");
+  assert.equal(bloque(':root[data-tema="oscuro"]').get("--fondo-arte"), "block");
+  assert.match(css, /\.fondo-app \{[^}]*display: var\(--fondo-arte\)/);
+  assert.match(indexHtml, /<div class="fondo-app" aria-hidden="true"><div><\/div><\/div>/);
+});
+
+/** Un color de app.css (#RRGGBB o rgba()) ya puesto encima de `fondo` (#RRGGBB): el vidrio se mide como se ve. */
+function solido(color, fondo = "#0A1A3F") {
+  const m = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/.exec(color);
+  if (!m) return color;
+  const f = [1, 3, 5].map((i) => parseInt(fondo.slice(i, i + 2), 16));
+  const a = Number(m[4]);
+  return "#" + [1, 2, 3].map((i) => Math.round(Number(m[i]) * a + f[i - 1] * (1 - a)).toString(16).padStart(2, "0")).join("");
+}
+
+/** Contraste WCAG entre dos colores (#RRGGBB o rgba() sobre el fondo oscuro). */
 function contraste(a, b) {
+  const VIDRIO = "rgba(20, 42, 92, 0.7)"; // --panel en oscuro: va sobre --fondo; lo demás translúcido va sobre el panel
+  const panel = solido(VIDRIO);
+  a = a === VIDRIO ? panel : solido(a, panel);
+  b = b === VIDRIO ? panel : solido(b, panel);
   const lum = (hex) => {
     const [r, g, b2] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
       .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
