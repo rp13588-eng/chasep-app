@@ -16,6 +16,7 @@ import { listaActual } from "./rutas.js";
 import { seccionAcciones } from "./plaud.js";
 import { estadoVigia } from "./vigia-logica.js";
 import { hojaBudget, esBudget } from "./budget-hoja.js";
+import { panelTablero } from "./budget-tablero.js";
 import {
   precargar, reenviar, respaldo, marcar, copiarPie, copiarTexto, copiarTextoDiferido, envioEnCurso, guardarMarcaPendiente, marcaPendiente,
   guardarImagenes, marcarReenviado, marcarAMano, marcarTodoAMano, partesEnviadas,
@@ -184,6 +185,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
   const zonaVigia = h("section", { class: "panel detalle-seccion detalle-vigia", "aria-label": "Pregunta del vigía" });
   let contestando = false; // POST de Sí / No / Deshacer en curso
   // Budget (26-dic-2026): la hoja estilo Wallet arriba; sus imágenes van ahí y no en la tira de Archivos.
+  let tablero = null; // Dashboard del Budget (26-dic-2026), solo en tarjetas budget
   const hoja = hojaBudget({ abrir, alExplicacion: () => zonaExplicacion.scrollIntoView({ behavior: "smooth", block: "start" }) });
   const areaPie = h("textarea", { class: "pie-area", rows: 6, maxlength: 4000, "aria-label": "Pie", readonly: soloLectura });
   const estadoPie = h("span", { class: "pie-estado", role: "status" });
@@ -219,7 +221,11 @@ export function vistaDetalle({ id, soloLectura = false }) {
     if (esPortal(d)) contenido.replaceChildren(cabecera, extra, destinos, visor);
     // La privada (Mis bonos y fondo NL) no se reenvía: una nota arriba y sin pie para copiar.
     else if (esPrivado(d)) contenido.replaceChildren(cabecera, notaPrivado(), zonaExplicacion, visor, extra);
-    else if (esBudget(d)) contenido.replaceChildren(cabecera, hoja.el, destinos, zonaExplicacion, visor, seccionPie(), extra);
+    else if (esBudget(d)) {
+      // El dashboard con filtros va hasta arriba, antes de las imágenes del corte (se arma una vez por vista).
+      tablero ??= panelTablero();
+      contenido.replaceChildren(cabecera, tablero.el, hoja.el, destinos, zonaExplicacion, visor, seccionPie(), extra);
+    }
     else contenido.replaceChildren(cabecera, zonaVigia, zonaAcciones, zonaExplicacion, visor, seccionPie(), extra, destinos);
     pintar();
     iniciarPrecarga();
@@ -810,6 +816,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
   function salir() {
     if (!vivo) return;
     vivo = false;
+    tablero?.detener();
     fuente.soltar();
     pie?.ahora(); // sin perder lo escrito: lo que falte se manda ya
     pie?.soltar();
