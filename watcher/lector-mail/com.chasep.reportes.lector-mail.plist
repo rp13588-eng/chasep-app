@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.chasep.reportes.lector-mail</string>
+    <!-- Lee los correos de iCloud de los archivos de Mail (solo lectura) y deja estado/icloud-mail/lectura.json.
+         Necesita "Acceso total al disco" para este programa; lo instala scripts/instalar-lector-mail.sh.
+         launchd no expande "~": todas las rutas son absolutas. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/alejandrosepulveda/chasep-app/estado/bin/chasep-lector-mail</string>
+        <string>--salida</string>
+        <string>/Users/alejandrosepulveda/chasep-app/estado/icloud-mail</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StartInterval</key>
+    <integer>300</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>LowPriorityIO</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/Users/alejandrosepulveda/chasep-app/estado/launchd-lector-mail.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/alejandrosepulveda/chasep-app/estado/launchd-lector-mail.log</string>
+</dict>
+</plist>
