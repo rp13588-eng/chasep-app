@@ -8,7 +8,7 @@ ya guardó en la Mac y deja `estado/icloud-mail/lectura.json`; aquí se lee ese 
 nada se cambia en Mail ni en iCloud.
 
 El lector corre como su propio servicio de launchd (`com.chasep.reportes.lector-mail`, cada 5 min) porque necesita
-"Acceso total al disco" y macOS revisa el permiso del proceso que lo lanza: el watcher (python3) no lo tiene ni debe
+permiso para la carpeta ~/Library/Mail y macOS revisa el permiso del proceso que lo lanza: el watcher (python3) no lo tiene ni debe
 tenerlo. Cuando faltan textos por mandar, el watcher le pide otra vuelta con `launchctl kickstart`.
 
 El lector manda el correo completo (`crudo`, RFC 822 en base64) solo de lo que el Worker aún no tiene con texto
@@ -47,7 +47,7 @@ MAX_CORREOS = 800
 TEXTO_POR_SUBIDA = 1_000_000   # bytes de texto por subida: D1 no acepta un valor de más de 2 MB
 
 ERRORES = {
-    "sin_permiso": "falta el Acceso total al disco para chasep-lector-mail",
+    "sin_permiso": "falta el permiso de la carpeta Mail para chasep-lector-mail (Privacidad y seguridad › Archivos y carpetas)",
     "sin_indice": "no encontré el índice de Mail",
     "indice_raro": "el índice de Mail cambió de forma",
     "sin_cuenta": "Mail no tiene una cuenta de iCloud",

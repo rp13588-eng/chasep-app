@@ -5,7 +5,7 @@
     <key>Label</key>
     <string>com.chasep.reportes.lector-mail</string>
     <!-- Lee los correos de iCloud de los archivos de Mail (solo lectura) y deja estado/icloud-mail/lectura.json.
-         Necesita "Acceso total al disco" para este programa; lo instala scripts/instalar-lector-mail.sh.
+         Necesita permiso para la carpeta ~/Library/Mail (Privacidad y seguridad › Archivos y carpetas); lo instala scripts/instalar-lector-mail.sh.
          launchd no expande "~": todas las rutas son absolutas. -->
     <key>ProgramArguments</key>
     <array>

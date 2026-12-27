@@ -5,7 +5,7 @@
 // Solo lee: nunca escribe en ~/Library/Mail ni le habla a Mail ni a iCloud. Su único resultado es `lectura.json` en la
 // carpeta de salida; el watcher lo lee y lo sube al Worker.
 //
-// macOS protege ~/Library/Mail: este programa necesita "Acceso total al disco" (lo da Alejandro, una vez, en Ajustes del
+// macOS protege ~/Library/Mail: este programa necesita permiso para esa carpeta (lo da Alejandro, una vez, en Ajustes del
 // Sistema). Por eso corre como su propio servicio de launchd (`com.chasep.reportes.lector-mail`) y no lo lanza el watcher:
 // macOS revisa el permiso del proceso que lanza, y el watcher (python3) no lo tiene ni debe tenerlo.
 //

@@ -3,10 +3,11 @@
 #
 #   scripts/instalar-lector-mail.sh            compila (si falta), instala el servicio de launchd y abre el permiso
 #   scripts/instalar-lector-mail.sh --rehacer  compila otra vez (macOS lo ve como otro programa: hay que volver a darle
-#                                              el Acceso total al disco)
+#                                              el permiso de la carpeta Mail)
 #   scripts/instalar-lector-mail.sh --quitar   quita el servicio (el programa y sus lecturas se quedan en estado/)
 #
-# El permiso "Acceso total al disco" lo da Alejandro en Ajustes del Sistema; este script solo abre la pantalla y
+# El permiso lo da Alejandro en Ajustes del Sistema › Privacidad y seguridad › Archivos y carpetas (macOS 27: + → este
+# programa → en su hoja, + → Biblioteca › Mail → Continuar → Permitir); este script solo abre la pantalla y
 # muestra el programa en Finder para arrastrarlo a la lista.
 set -euo pipefail
 
@@ -41,4 +42,4 @@ echo "Servicio $ETIQUETA instalado (cada 5 min)."
 
 open -R "$BIN"
 open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
-echo "Falta el permiso: arrastra chasep-lector-mail (Finder) a la lista de Acceso total al disco y enciéndelo."
+echo "Falta el permiso: agrega chasep-lector-mail en Archivos y carpetas y dale la carpeta Biblioteca › Mail."

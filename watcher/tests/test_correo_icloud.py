@@ -157,7 +157,7 @@ class Pruebas(unittest.TestCase):
         cliente = ClienteFalso()
         with self.assertLogs("chasep", "ERROR") as log:
             self.assertIsNone(self.revisar(cliente))
-        self.assertIn("Acceso total al disco", log.output[0])
+        self.assertIn("carpeta Mail", log.output[0])
         self.assertEqual(cliente.subidas, [])
 
     def test_sin_lectura_un_error_por_hora(self):
