@@ -159,7 +159,7 @@ describe("revisarImportantes", () => {
 });
 
 describe("pide algo (Pendientes)", () => {
-  const veredicto = (v: object) => forzarRespuestaClaude(mensajeClaude(JSON.stringify(v)));
+  const veredicto = (v: object) => forzarRespuestaClaude(mensajeClaude(JSON.stringify({ pago: false, vence: "", recordatorio: "", ...v })));
   const fila = (m: string) =>
     env.DB.prepare("SELECT pide, que_pide, aviso FROM correo_importancia WHERE mensaje = ?").bind(m).first<{ pide: number; que_pide: string | null; aviso: number }>();
 
@@ -188,6 +188,59 @@ describe("pide algo (Pendientes)", () => {
     veredicto({ importante: false, razon: "Un recordatorio", pide: true, que_pide: "Te pide el manual" });
     await revisarImportantes(E, MEDIODIA + 1_200_000);
     expect(await fila("s01")).toMatchObject({ pide: 0, aviso: 1 });
+
+    // En Notificaciones sí entra un pago con fecha límite (Alejandro, 28-dic-2026).
+    await env.DB.prepare("DELETE FROM correo_importancia WHERE mensaje = 's01'").run();
+    veredicto({ importante: true, razon: "Pago de tarjeta", pide: true, que_pide: "Te pide pagar $2,320", pago: true, vence: "2026-12-28", recordatorio: "Pagar tarjeta $2,320" });
+    await revisarImportantes(E, MEDIODIA + 1_500_000);
+    expect(await fila("s01")).toMatchObject({ pide: 1, aviso: 1 });
+  });
+
+  const recs = async () =>
+    (await env.DB.prepare("SELECT uid, titulo, nota, vence FROM recordatorios_orden WHERE uid LIKE 'correo-%' ORDER BY uid").all<{ uid: string; titulo: string; nota: string; vence: string }>()).results;
+  const fechas = (m: string) =>
+    env.DB.prepare("SELECT pago, vence, recordatorio, regla FROM correo_importancia WHERE mensaje = ?").bind(m).first();
+
+  it("con fecha límite: guarda la fecha y crea el recordatorio un día antes, uno por remitente y fecha", async () => {
+    await env.DB.prepare("DELETE FROM recordatorios_orden").run();
+    await conectar();
+    await yaHabiaCorrido();
+    await revisarImportantes(E, MEDIODIA);
+    await env.DB.prepare("DELETE FROM correo_importancia WHERE mensaje = 's01'").run();
+    // MEDIODIA es el 14-dic (CDMX). Fecha límite 20-dic: recordatorio el 19.
+    veredicto({ importante: true, razon: "Pago", pide: true, que_pide: "Te pide pagar Telmex $1,399", pago: true, vence: "2026-12-20", recordatorio: "Pagar Telmex $1,399" });
+    await revisarImportantes(E, MEDIODIA);
+    expect(await fechas("s01")).toEqual({ pago: 1, vence: "2026-12-20", recordatorio: "Pagar Telmex $1,399", regla: 2 });
+    const r = await recs();
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ titulo: "Pagar Telmex $1,399", vence: "2026-12-19" });
+    expect(r[0].nota).toContain("Vence: 2026-12-20");
+
+    // El mismo remitente y la misma fecha en otro correo: no repite el recordatorio.
+    const de = (await env.DB.prepare("SELECT de_correo FROM correo_importancia WHERE mensaje = 's01'").first<{ de_correo: string }>())!.de_correo;
+    await env.DB.prepare("DELETE FROM correo_importancia WHERE mensaje = 's01'").run();
+    veredicto({ importante: true, razon: "Pago", pide: true, que_pide: "Otra vez Telmex", pago: true, vence: "2026-12-20", recordatorio: "Pagar Telmex otra vez" });
+    await revisarImportantes(E, MEDIODIA + 600_000);
+    expect((await recs()).map((x) => x.uid)).toEqual([`correo-${de.toLowerCase()}-2026-12-20`]);
+
+    // Fecha límite mañana: el día antes ya es hoy. Ya pasada o inválida: sin recordatorio ni fecha.
+    for (const [vence, n] of [["2026-12-15", 2], ["2026-12-10", 2], ["2026-02-30", 2]] as const) {
+      await env.DB.prepare("DELETE FROM correo_importancia WHERE mensaje = 's01'").run();
+      veredicto({ importante: true, razon: "Pago", pide: true, que_pide: "Te pide pagar", pago: true, vence, recordatorio: "Pagar" });
+      await revisarImportantes(E, MEDIODIA + 900_000);
+      expect(await recs()).toHaveLength(n);
+    }
+    expect((await recs()).find((x) => x.uid.endsWith("2026-12-15"))?.vence).toBe("2026-12-14");
+    expect(await fechas("s01")).toMatchObject({ vence: null, recordatorio: null });
+  });
+
+  it("la primera vuelta no crea recordatorios", async () => {
+    await env.DB.prepare("DELETE FROM recordatorios_orden").run();
+    await conectar();
+    veredicto({ importante: true, razon: "Pago", pide: true, que_pide: "Te pide pagar", pago: true, vence: "2026-12-20", recordatorio: "Pagar" });
+    await revisarImportantes(E, MEDIODIA);
+    expect(await env.DB.prepare("SELECT vence FROM correo_importancia WHERE vence IS NOT NULL").first()).toEqual({ vence: "2026-12-20" });
+    expect(await recs()).toEqual([]);
   });
 });
 

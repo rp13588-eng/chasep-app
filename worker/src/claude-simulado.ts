@@ -175,8 +175,14 @@ async function contestarSimulado(entrada: RequestInfo | URL, init?: RequestInit)
     if (!r?.[3]) return mensajeClaude(JSON.stringify({ ...base, respuesta: "No tengo ese dato en tus reportes.", sin_datos: true }));
     return mensajeClaude(JSON.stringify({ ...base, respuesta: `Según ${r[2]}: ${r[3]}.`, fuentes: [r[1]] }));
   }
+  // Repaso de pendientes: todo sigue siendo pendiente, sin fecha.
+  const repaso = /<correos>([\s\S]*)<\/correos>/.exec(texto)?.[1];
+  if (repaso !== undefined) {
+    const n = (repaso.match(/^\[\d+\]/gm) ?? []).length;
+    return mensajeClaude(JSON.stringify({ lista: Array.from({ length: n }, (_, i) => ({ n: i + 1, pide: true, que_pide: "", pago: false, vence: "", recordatorio: "" })) }));
+  }
   const correo = /<correo>([\s\S]*)<\/correo>/.exec(texto)?.[1] ?? "";
   const importante = IMPORTANTE.test(correo);
   // Pendientes: el simulado nunca dice que un correo pide algo; las pruebas que lo necesitan fuerzan la respuesta.
-  return mensajeClaude(JSON.stringify({ importante, razon: importante ? "Habla de dinero o de un pedido que te toca revisar" : "Aviso informativo", pide: false, que_pide: "" }));
+  return mensajeClaude(JSON.stringify({ importante, razon: importante ? "Habla de dinero o de un pedido que te toca revisar" : "Aviso informativo", pide: false, que_pide: "", pago: false, vence: "", recordatorio: "" }));
 }

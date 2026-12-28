@@ -2,17 +2,20 @@
 // días en los que Importantes dijo `pide` (Gmail sin Notificaciones, y todo iCloud) y las estrellas de Gmail. Salen al
 // contestarlos (Gmail: un mensaje suyo, SENT, después; iCloud: \Answered), al archivarlos (Gmail), con "Ya no" (fila
 // `descartado` en `pendientes`) o a los 14 días. Si Gmail o iCloud no responden, su parte sale sin filtrar.
+// Regla del 28-dic-2026 (REGLA_PENDIENTE en importantes.ts): solo lo que una persona le pide o le delega y los pagos con
+// fecha límite. Un pendiente con fecha la trae en `fecha_limite`, y los avisos del mismo pago salen una vez (unoPorPago).
 // Lo que una consulta ve contestado o archivado queda en `correo_importancia.resuelto` (solo D1, sin más llamadas): así
 // Pregúntale y el resumen de las 6:00, que solo leen D1 (deCorreoSoloD1), tampoco lo listan.
 import { ErrorGmail, MAX_HILOS, SinGmail, estadoHilos, listar, type EstadoHilo, type Mensaje } from "./gmail";
 import { ErrorIcloud, SinIcloud, esIdIcloud, respondidos } from "./icloud";
 import { MAX_TEXTO } from "./pendientes-datos";
-import type { Pendiente } from "./pendientes";
+import { diaCdmx } from "./agenda";
+import { venceDe, type Pendiente } from "./pendientes";
 
 export const DIAS_CORREO = 14;
 
-type Candidato = { mensaje: string; hilo: string; texto: string; fecha: string; cuenta: "gmail" | "icloud" };
-type FilaPide = { mensaje: string; hilo: string; de_nombre: string; asunto: string; recibido: string; que_pide: string | null };
+type Candidato = { mensaje: string; hilo: string; texto: string; fecha: string; cuenta: "gmail" | "icloud"; de_correo: string; vence: string | null };
+type FilaPide = { mensaje: string; hilo: string; de_nombre: string; de_correo: string; asunto: string; recibido: string; que_pide: string | null; vence: string | null };
 
 const masNuevo = (a: Candidato, b: Candidato) => Date.parse(b.fecha) - Date.parse(a.fecha);
 const texto = (que: string, de: string) => `${que} · ${de}`.slice(0, MAX_TEXTO);
@@ -38,12 +41,14 @@ function elegirGmail(filas: FilaPide[], estrellas: Mensaje[], descartados: Set<s
   const porHilo = new Map<string, Candidato>();
   for (const f of filas) {
     if (porHilo.has(f.hilo) || descartados.has(f.mensaje) || !vale(f.hilo, f.recibido)) continue;
-    porHilo.set(f.hilo, { mensaje: f.mensaje, hilo: f.hilo, texto: texto(f.que_pide || f.asunto, f.de_nombre), fecha: f.recibido, cuenta: "gmail" });
+    porHilo.set(f.hilo, {
+      mensaje: f.mensaje, hilo: f.hilo, texto: texto(f.que_pide || f.asunto, f.de_nombre), fecha: f.recibido, cuenta: "gmail", de_correo: f.de_correo, vence: f.vence,
+    });
   }
   for (const m of estrellas) {
     // Si la conversación ya pide algo, se queda con lo que pide (dice más que el asunto).
     if (porHilo.has(m.hilo) || descartados.has(m.id) || !vale(m.hilo, m.fecha)) continue;
-    porHilo.set(m.hilo, { mensaje: m.id, hilo: m.hilo, texto: texto(`★ ${m.asunto}`, m.de.nombre), fecha: m.fecha, cuenta: "gmail" });
+    porHilo.set(m.hilo, { mensaje: m.id, hilo: m.hilo, texto: texto(`★ ${m.asunto}`, m.de.nombre), fecha: m.fecha, cuenta: "gmail", de_correo: m.de.correo, vence: null });
   }
   return [...porHilo.values()].sort(masNuevo);
 }
@@ -103,7 +108,7 @@ async function resolverGmail(env: Cloudflare.Env, hilos: { hilo: string; e: Esta
 /** iCloud: los de D1 sin los que Mail marcó como respondidos (que quedan resueltos). */
 const deIcloudD1 = (filas: FilaPide[]) =>
   filas.map((f): Candidato => ({
-    mensaje: f.mensaje, hilo: f.mensaje, texto: texto(f.que_pide || f.asunto, f.de_nombre), fecha: f.recibido, cuenta: "icloud",
+    mensaje: f.mensaje, hilo: f.mensaje, texto: texto(f.que_pide || f.asunto, f.de_nombre), fecha: f.recibido, cuenta: "icloud", de_correo: f.de_correo, vence: f.vence,
   }));
 
 async function deIcloud(env: Cloudflare.Env, filas: FilaPide[]): Promise<{ lista: Candidato[]; ok: boolean }> {
@@ -130,7 +135,7 @@ async function leerD1(env: Cloudflare.Env, ahoraMs: number): Promise<{ filas: Fi
   const [d, f] = await env.DB.batch([
     env.DB.prepare("SELECT origen_id FROM pendientes WHERE origen = 'correo' AND creado >= ?").bind(desde),
     env.DB.prepare(
-      "SELECT mensaje, hilo, de_nombre, asunto, recibido, que_pide FROM correo_importancia WHERE pide = 1 AND filtrado = 0 AND resuelto IS NULL AND recibido >= ? ORDER BY recibido DESC",
+      "SELECT mensaje, hilo, de_nombre, de_correo, asunto, recibido, que_pide, vence FROM correo_importancia WHERE pide = 1 AND filtrado = 0 AND resuelto IS NULL AND recibido >= ? ORDER BY recibido DESC",
     ).bind(desde),
   ]);
   return {
@@ -139,17 +144,34 @@ async function leerD1(env: Cloudflare.Env, ahoraMs: number): Promise<{ filas: Fi
   };
 }
 
-const aPendientes = (candidatos: Candidato[]): Pendiente[] =>
-  candidatos.sort(masNuevo).map((c): Pendiente => ({
+/**
+ * Uno por pago: los avisos del mismo remitente con la misma fecha límite (el banco manda uno por cargo, Telmex lo
+ * repite) salen una sola vez, el más nuevo.
+ */
+export function unoPorPago(candidatos: Candidato[]): Candidato[] {
+  const vistos = new Set<string>();
+  return [...candidatos].sort(masNuevo).filter((c) => {
+    if (!c.vence) return true;
+    const clave = `${c.de_correo.toLowerCase()}|${c.vence}`;
+    if (vistos.has(clave)) return false;
+    vistos.add(clave);
+    return true;
+  });
+}
+
+const aPendientes = (candidatos: Candidato[], ahoraMs: number): Pendiente[] => {
+  const hoy = diaCdmx(ahoraMs);
+  return unoPorPago(candidatos).map((c): Pendiente => ({
     id: `correo:${c.mensaje}`,
     texto: c.texto,
-    fecha_limite: null,
+    fecha_limite: c.vence,
     origen: "correo",
     cuenta: c.cuenta,
     ruta: `#/correo/${encodeURIComponent(c.mensaje)}`,
     hecho: null,
-    vence: null,
+    vence: venceDe(c.vence, hoy),
   }));
+};
 
 const gmailDe = (filas: FilaPide[]) => filas.filter((f) => !esIdIcloud(f.mensaje));
 const icloudDe = (filas: FilaPide[], descartados: Set<string>) => filas.filter((f) => esIdIcloud(f.mensaje) && !descartados.has(f.mensaje));
@@ -168,7 +190,7 @@ export async function deCorreo(
     deGmail(env, gmailDe(filas), descartados, presupuesto),
     deIcloud(env, icloudDe(filas, descartados)),
   ]);
-  return { lista: aPendientes([...g.lista, ...i.lista]), estado: g.ok && i.ok ? "ok" : "sin_conexion" };
+  return { lista: aPendientes([...g.lista, ...i.lista], ahoraMs), estado: g.ok && i.ok ? "ok" : "sin_conexion" };
 }
 
 /**
@@ -178,5 +200,5 @@ export async function deCorreo(
  */
 export async function deCorreoSoloD1(env: Cloudflare.Env, ahoraMs: number): Promise<Pendiente[]> {
   const { filas, descartados } = await leerD1(env, ahoraMs);
-  return aPendientes([...elegirGmail(gmailDe(filas), [], descartados), ...deIcloudD1(icloudDe(filas, descartados))]);
+  return aPendientes([...elegirGmail(gmailDe(filas), [], descartados), ...deIcloudD1(icloudDe(filas, descartados))], ahoraMs);
 }

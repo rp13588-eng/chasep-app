@@ -5,7 +5,8 @@ import { app } from "../src/index";
 import { agregarSimulado, ajustarSimulado, contestarSimulado, llamadasGmailSimuladas, reiniciarSimulado } from "../src/gmail-simulado";
 import { VALIDEZ_SIMULADA, marcasIcloudSimuladas, reiniciarIcloudSimulado, usarTransporte } from "../src/icloud";
 import { fijarEsperaCorreo, lineasDePendientes, venceDe } from "../src/pendientes";
-import { ingestar, sesionDePrueba } from "./ayudas";
+import { conToken, ingestar, sesionDePrueba } from "./ayudas";
+import { forzarRespuestaClaude, mensajeClaude } from "../src/claude-simulado";
 
 let auth: Record<string, string>;
 const json = (extra: Record<string, string> = {}) => ({ ...auth, "Content-Type": "application/json", ...extra });
@@ -334,5 +335,79 @@ describe("pendientes de correo", () => {
     const l = (await r.json()) as { abiertos: any[]; correo: string };
     expect(l.correo).toBe("sin_conexion");
     expect(l.abiertos.map((p) => p.id.startsWith("correo:") ? p.id : p.texto)).toEqual(["vencido", "correo:s04", `correo:${IC}`, "sin fecha"]);
+  });
+});
+
+describe("pendientes de correo con fecha límite (28-dic-2026)", () => {
+  beforeEach(async () => {
+    await env.DB.batch([env.DB.prepare("DELETE FROM correo_cuenta"), env.DB.prepare("DELETE FROM correo_importancia"), env.DB.prepare("DELETE FROM recordatorios_orden")]);
+    reiniciarSimulado();
+    reiniciarIcloudSimulado(Date.now());
+  });
+
+  /** Como `pide`, con remitente y fecha límite. */
+  async function pago(mensaje: string, de: string, vence: string | null, horas: number) {
+    await env.DB.prepare(
+      `INSERT INTO correo_importancia (mensaje, hilo, de_nombre, de_correo, asunto, recibido, importante, razon, pide, que_pide, aviso, pago, vence, regla)
+       VALUES (?1, ?2, 'Banco', ?3, 'Asunto', ?4, 1, 'Pago', 1, 'Te pide pagar', 0, 1, ?5, 2)`,
+    ).bind(mensaje, `h-${mensaje}`, de, new Date(Date.now() - horas * 3_600_000).toISOString(), vence).run();
+  }
+
+  it("trae la fecha límite y sale una vez por remitente y fecha", async () => {
+    const manana = diaCdmx(Date.now() + 86_400_000);
+    await pago("p1", "avisos@banco.ejemplo", manana, 5);
+    await pago("p2", "AVISOS@banco.ejemplo", manana, 2);
+    await pago("p3", "avisos@banco.ejemplo", null, 3);
+    const l = (await (await pedir("/pendientes", { headers: auth })).json()) as { abiertos: any[] };
+    const c = l.abiertos.filter((p) => p.origen === "correo");
+    expect(c.map((p) => p.id)).toEqual(["correo:p2", "correo:p3"]);
+    expect(c[0]).toMatchObject({ fecha_limite: manana, vence: "pronto" });
+    expect(c[1]).toMatchObject({ fecha_limite: null, vence: null });
+  });
+
+  it("repaso: seco no cambia nada; el real aplica la regla y crea los recordatorios", async () => {
+    const EC = { ...env, CLAUDE_SIMULADO: "1" } as Cloudflare.Env;
+    const repasar = (seco: boolean) =>
+      Promise.resolve(app.request("https://worker.prueba/ingest/correo/repasar", {
+        method: "POST", headers: conToken({ "Content-Type": "application/json" }), body: JSON.stringify({ seco }),
+      }, EC));
+    await pide("r1", "Banco", "Te pide revisar un cargo", 10);
+    await pide("r2", "Telmex", "Te pide pagar el recibo", 20);
+    await pide("r3", "Joanna", "Te pide revisar la activación", 30);
+    const manana = diaCdmx(Date.now() + 86_400_000);
+    const lejos = diaCdmx(Date.now() + 10 * 86_400_000);
+    const veredicto = () => forzarRespuestaClaude(mensajeClaude(JSON.stringify({ lista: [
+      { n: 1, pide: false, que_pide: "", pago: false, vence: "", recordatorio: "" },
+      { n: 2, pide: true, que_pide: "Te pide pagar Telmex $1,399", pago: true, vence: lejos, recordatorio: "Pagar Telmex $1,399" },
+      { n: 3, pide: true, que_pide: "Te pide revisar la activación del DJ", pago: false, vence: manana, recordatorio: "Revisar activación del DJ" },
+    ] })));
+
+    veredicto();
+    let r = await repasar(true);
+    expect(r.status).toBe(200);
+    let j = (await r.json()) as any;
+    expect(j).toMatchObject({ seco: true, revisados: 3, sin_respuesta: 0 });
+    expect(j.se_van).toEqual([{ de: "Banco", antes: "Te pide revisar un cargo" }]);
+    expect(j.quedan.map((x: any) => x.de)).toEqual(["Telmex", "Joanna"]);
+    expect(await env.DB.prepare("SELECT COUNT(*) n FROM correo_importancia WHERE regla = 2").first()).toEqual({ n: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) n FROM recordatorios_orden").first()).toEqual({ n: 0 });
+
+    veredicto();
+    j = (await (await repasar(false)).json()) as any;
+    expect(j.recordatorios).toEqual([
+      { titulo: "Pagar Telmex $1,399", dia: diaCdmx(Date.now() + 9 * 86_400_000) },
+      { titulo: "Revisar activación del DJ", dia: diaCdmx(Date.now()) },
+    ]);
+    const filas = (await env.DB.prepare("SELECT mensaje, pide, pago, vence, recordatorio, regla FROM correo_importancia ORDER BY mensaje").all()).results;
+    expect(filas).toEqual([
+      { mensaje: "r1", pide: 0, pago: null, vence: null, recordatorio: null, regla: 2 },
+      { mensaje: "r2", pide: 1, pago: 1, vence: lejos, recordatorio: "Pagar Telmex $1,399", regla: 2 },
+      { mensaje: "r3", pide: 1, pago: 0, vence: manana, recordatorio: "Revisar activación del DJ", regla: 2 },
+    ]);
+    expect(await env.DB.prepare("SELECT COUNT(*) n FROM recordatorios_orden").first()).toEqual({ n: 2 });
+    // Ya repasados: otro repaso no tiene qué revisar.
+    expect(await (await repasar(false)).json()).toMatchObject({ revisados: 0 });
+    // Sin token, 401.
+    expect((await app.request("https://worker.prueba/ingest/correo/repasar", { method: "POST" }, EC)).status).toBe(401);
   });
 });
