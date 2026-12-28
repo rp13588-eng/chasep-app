@@ -189,10 +189,12 @@ async function acceso(env: Cloudflare.Env): Promise<string> {
     throw new SinGmail("permiso retirado");
   }
   if (estado !== 200 || !datos.access_token) throw new ErrorGmail(`refresh ${estado}`);
+  // Si D1 no deja guardarlo (límite diario de escrituras), el token sirve igual: la próxima vez se pide otro.
   await env.DB
     .prepare("UPDATE correo_cuenta SET acceso_cifrado = ?, acceso_expira = ? WHERE id = 1")
     .bind(await cifrar(k, PARA_ACCESO, datos.access_token), new Date(Date.now() + (datos.expires_in ?? 3600) * 1000).toISOString())
-    .run();
+    .run()
+    .catch((e) => console.error("gmail: no pude guardar el acceso", e));
   return datos.access_token;
 }
 

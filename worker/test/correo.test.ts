@@ -237,6 +237,19 @@ describe("bandeja del correo", () => {
     expect(await env.DB.prepare("SELECT count(*) AS n FROM correo_cuenta").first("n")).toBe(0);
   });
 
+  it("si D1 no deja guardar el acceso renovado (límite de escrituras), igual responde", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (u, init) => fetchSimulado(String(u), init as RequestInit));
+    await conectar(REAL);
+    await env.DB.prepare("UPDATE correo_cuenta SET acceso_expira = '2000-01-01T00:00:00.000Z'").run();
+    await env.DB.prepare("CREATE TRIGGER sin_escribir BEFORE UPDATE ON correo_cuenta BEGIN SELECT RAISE(ABORT, 'limite'); END").run();
+    try {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      expect((await pedirCon(REAL, "/correo/mensajes?seccion=avisos")).status).toBe(200);
+    } finally {
+      await env.DB.prepare("DROP TRIGGER sin_escribir").run();
+    }
+  });
+
   it("si Gmail falla responde 502", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (u, init) =>
       String(u).includes("/messages") ? new Response("{}", { status: 500 }) : fetchSimulado(String(u), init as RequestInit));
