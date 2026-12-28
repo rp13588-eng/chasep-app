@@ -877,8 +877,9 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
             d.adjuntos.map((a) => h("li", {}, icono(CLIP, 14), h("span", { class: "correo-adjunto-nombre" }, a.nombre), h("span", { class: "correo-adjunto-tamano" }, textoTamano(a.tamano)))),
             h("li", { class: "correo-adjuntos-nota" }, d.desde_mac ? "Los adjuntos se abren en Spark o en Mail." : "Los adjuntos se abren en Gmail."))
           : null,
-        // De la Mac mini (26-dic-2026): aquí va solo el texto; con imágenes y formato, en Spark o Mail.
-        d.desde_mac
+        // De la Mac mini (26-dic-2026): sin HTML va solo el texto; con imágenes y formato, en Spark o Mail.
+        // Con su HTML (28-dic-2026) se ve con su diseño, como los de Gmail.
+        d.desde_mac && !d.html
           ? h("div", { class: "correo-imagenes" },
             h("span", {}, "Solo el texto. Con imágenes y formato:"),
             h("a", { class: "boton-chico", href: ENLACE_SPARK }, "Spark"),

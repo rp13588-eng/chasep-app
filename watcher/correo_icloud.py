@@ -46,6 +46,7 @@ ERROR_CADA_S = 3600
 REINTENTO_S = 300          # tras un error de red o del Worker (5xx), la misma lectura se vuelve a subir a los 5 min
 REPETIR_S = 6 * 3600       # una lectura igual a la última que se subió no se sube; a las 6 h, sí (por si acaso)
 MAX_TEXTO = 20000
+MAX_HTML = 300_000          # el HTML de un correo (28-dic-2026); uno más grande se queda solo con el texto
 MAX_CORREOS = 800
 TEXTO_POR_SUBIDA = 1_000_000   # bytes de texto por subida: D1 no acepta un valor de más de 2 MB
 
@@ -118,20 +119,39 @@ def _contenido(parte) -> str:
         return datos.decode("utf-8", "replace")
 
 
-def texto_y_adjuntos(crudo: bytes) -> tuple:
-    """(texto, {nombre: tamaño}) del correo tal cual. El texto prefiere text/plain; si solo hay HTML, sin etiquetas."""
+_PARECE_HTML = re.compile(r"^\s*(<!doctype\b|<html\b|<head\b|<meta\b|<body\b|<table\b|<div\b|<!--)", re.I)
+
+
+def parece_html(texto: str) -> bool:
+    """Un text/plain que en realidad es HTML (Santander lo manda así, 28-dic-2026)."""
+    return bool(_PARECE_HTML.match(texto)) or ("</body>" in texto.lower() and "<" in texto[:200])
+
+
+def _parte(msg, tipos: tuple):
+    try:
+        return msg.get_body(preferencelist=tipos)
+    except Exception:
+        return None
+
+
+def texto_html_y_adjuntos(crudo: bytes) -> tuple:
+    """(texto, html o None, {nombre: tamaño}) del correo tal cual. El texto prefiere text/plain; si solo hay HTML (o el
+    text/plain es HTML), sin etiquetas. El HTML, para verlo con su diseño en la app; None si no tiene o es muy grande."""
     try:
         msg = BytesParser(policy=policy.default).parsebytes(crudo)
     except Exception:
-        return "", {}
-    texto = ""
-    try:
-        cuerpo = msg.get_body(preferencelist=("plain", "html"))
-    except Exception:
-        cuerpo = None
+        return "", None, {}
+    texto, html = "", None
+    parte_html = _parte(msg, ("html",))
+    if parte_html is not None:
+        html = _contenido(parte_html)
+    cuerpo = _parte(msg, ("plain", "html"))
     if cuerpo is not None:
         texto = _contenido(cuerpo)
         if cuerpo.get_content_subtype() == "html":
+            texto = html_a_texto(texto)
+        elif parece_html(texto):
+            html = html or texto
             texto = html_a_texto(texto)
     tamanos = {}
     try:
@@ -141,7 +161,15 @@ def texto_y_adjuntos(crudo: bytes) -> tuple:
                 tamanos[nombre] = len(a.get_payload(decode=True) or b"")
     except Exception:
         pass
-    return texto.strip()[:MAX_TEXTO], tamanos
+    if html is not None and (not html.strip() or len(html) > MAX_HTML):
+        html = None
+    return texto.strip()[:MAX_TEXTO], html, tamanos
+
+
+def texto_y_adjuntos(crudo: bytes) -> tuple:
+    """(texto, {nombre: tamaño}): como `texto_html_y_adjuntos`, sin el HTML."""
+    texto, _html, tamanos = texto_html_y_adjuntos(crudo)
+    return texto, tamanos
 
 
 def a_subida(datos: dict, presupuesto: int = TEXTO_POR_SUBIDA) -> tuple:
@@ -161,14 +189,15 @@ def a_subida(datos: dict, presupuesto: int = TEXTO_POR_SUBIDA) -> tuple:
             except (binascii.Error, ValueError):
                 crudo = None
             if crudo is not None:
-                texto, tamanos = texto_y_adjuntos(crudo)
-                usado += len(texto.encode("utf-8"))
+                texto, html, tamanos = texto_html_y_adjuntos(crudo)
+                usado += len(texto.encode("utf-8")) + len((html or "").encode("utf-8"))
                 if usado > presupuesto:
                     recortados += 1
                     correos.append(o)
                     continue
                 nombres = [n for n in (c.get("adjuntos") or []) if isinstance(n, str) and n] or list(tamanos)
-                o.update(texto=texto, para=c.get("para") or "", cc=c.get("cc") or "",
+                # `html` siempre va (null si no tiene): así el Worker sabe que este correo ya trae su diseño.
+                o.update(texto=texto, html=html, para=c.get("para") or "", cc=c.get("cc") or "",
                          adjuntos=[{"nombre": n, "tamano": tamanos.get(n, 0)} for n in nombres])
         correos.append(o)
     correos = correos[:MAX_CORREOS]

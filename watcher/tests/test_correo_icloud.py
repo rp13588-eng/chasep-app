@@ -97,6 +97,35 @@ class Pruebas(unittest.TestCase):
         texto, _ = ci.texto_y_adjuntos(SOLO_HTML)
         self.assertEqual(texto, "Tu estado\nestá listo")
 
+    def test_html_para_verlo_con_su_diseno(self):
+        texto, html, _ = ci.texto_html_y_adjuntos(SOLO_HTML)
+        self.assertEqual(texto, "Tu estado\nestá listo")
+        self.assertIn("<p>Tu estado</p>", html)
+        self.assertIsNone(ci.texto_html_y_adjuntos(TEXTO_PLANO)[1])  # solo texto: sin HTML
+
+    def test_text_plain_que_es_html(self):
+        # Santander (28-dic-2026): el correo diseñado viene marcado como text/plain.
+        crudo = (b"From: avisos@banco.ejemplo\r\nSubject: Deposito\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
+                 b'<meta content="text/html; charset=utf-8" http-equiv="Content-Type">\r\n<head><title>Dep</title></head>'
+                 b"<body><table><tr><td>Recibiste $1,000.00</td></tr></table></body>")
+        texto, html, _ = ci.texto_html_y_adjuntos(crudo)
+        self.assertNotIn("<", texto)
+        self.assertIn("Recibiste $1,000.00", texto)
+        self.assertIn("<table>", html)
+        self.assertFalse(ci.parece_html("Hola, <b> no es html"))
+
+    def test_html_muy_grande_se_queda_con_el_texto(self):
+        grande = SOLO_HTML.replace(b"<p>Tu estado</p>", b"<p>" + b"x" * (ci.MAX_HTML + 10) + b"</p>")
+        self.assertIsNone(ci.texto_html_y_adjuntos(grande)[1])
+
+    def test_subida_siempre_manda_el_campo_html(self):
+        datos = dict(LECTURA, correos=[LECTURA["correos"][0], dict(LECTURA["correos"][1], crudo=b64(SOLO_HTML))])
+        s, _ = ci.a_subida(datos)
+        uno, dos = s["correos"]
+        self.assertIn("html", uno)
+        self.assertIsNone(uno["html"])
+        self.assertIn("<p>Tu estado</p>", dos["html"])
+
     def test_correo_roto_no_truena(self):
         self.assertEqual(ci.texto_y_adjuntos(b"\xff\xfe basura sin encabezados")[1], {})
 

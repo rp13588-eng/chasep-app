@@ -19,8 +19,8 @@ const subir = (correos: unknown[], ids?: string[]) =>
     body: JSON.stringify({ correo: "persona@icloud.ejemplo", ids: ids ?? correos.map((c) => (c as { id: string }).id), correos }),
   });
 
-const UNO = { id: "ic-0-101", message_id: "abc@ejemplo", buzon: "INBOX", de_nombre: "Tienda Ejemplo", de_correo: "Ventas@Tienda.Ejemplo", para: "persona@icloud.ejemplo", cc: "", asunto: "Tu pedido salió", fecha: hace(2), leido: false, respondido: false, texto: "Hola,\nTu pedido 123 ya salió.", adjuntos: [{ nombre: "guia.pdf", tamano: 2048 }] };
-const DOS = { id: "ic-0-102", buzon: "Facturas", de_nombre: "Banco Ejemplo", de_correo: "avisos@banco.ejemplo", asunto: "Estado de cuenta", fecha: hace(30), leido: true, respondido: false, texto: "Adjunto tu estado." };
+const UNO = { id: "ic-0-101", message_id: "abc@ejemplo", buzon: "INBOX", de_nombre: "Tienda Ejemplo", de_correo: "Ventas@Tienda.Ejemplo", para: "persona@icloud.ejemplo", cc: "", asunto: "Tu pedido salió", fecha: hace(2), leido: false, respondido: false, texto: "Hola,\nTu pedido 123 ya salió.", html: null, adjuntos: [{ nombre: "guia.pdf", tamano: 2048 }] };
+const DOS = { id: "ic-0-102", buzon: "Facturas", de_nombre: "Banco Ejemplo", de_correo: "avisos@banco.ejemplo", asunto: "Estado de cuenta", fecha: hace(30), leido: true, respondido: false, texto: "Adjunto tu estado.", html: '<p>Adjunto <b>tu</b> estado.</p><img src="https://banco.ejemplo/logo.png"><script>x()</script>' };
 
 beforeEach(async () => {
   await env.DB.batch([env.DB.prepare("DELETE FROM icloud_correos"), env.DB.prepare("DELETE FROM config WHERE clave = 'icloud_mac'")]);
@@ -108,6 +108,25 @@ describe("iCloud desde la Mac mini", () => {
     });
     const r = await app.request("https://worker.prueba/correo/icloud/estado", { headers: auth }, { ...E, DB: db } as Cloudflare.Env);
     expect(r.status).toBe(200);
+  });
+
+  it("con su diseño (28-dic-2026): guarda el HTML, lo muestra limpio y con imágenes bloqueadas; lo subido sin el campo html se vuelve a pedir", async () => {
+    const { html: _h, ...viejo } = UNO;
+    const r = (await (await subir([viejo, DOS])).json()) as { con_texto: string[] };
+    expect(r.con_texto).toEqual(["ic-0-102"]); // el 101 llegó sin el campo html (watcher de antes): se vuelve a pedir
+    const d = (await (await pedir("/correo/icloud/mensajes/ic-0-102", { headers: auth })).json()) as any;
+    expect(d).toMatchObject({ html: true, imagenes_remotas: true });
+    const pagina = await (await pedir(d.ver)).text();
+    expect(pagina).toContain("<b>tu</b>");
+    expect(pagina).not.toContain("<script");
+    const uno = (await (await pedir("/correo/icloud/mensajes/ic-0-101", { headers: auth })).json()) as any;
+    expect(uno).toMatchObject({ html: false, imagenes_remotas: false });
+    // La lista no trae el HTML.
+    const l = (await (await pedir("/correo/icloud/mensajes?dias=7", { headers: auth })).json()) as { mensajes: any[] };
+    expect(JSON.stringify(l)).not.toContain("<b>tu</b>");
+    // El watcher nuevo lo vuelve a mandar con html (null: no tiene): ya cuenta como listo.
+    const r2 = (await (await subir([UNO, DOS])).json()) as { con_texto: string[] };
+    expect(r2.con_texto.sort()).toEqual(["ic-0-101", "ic-0-102"]);
   });
 
   it("lo de más de 14 días no se guarda", async () => {

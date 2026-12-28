@@ -8,7 +8,7 @@
  * Mientras exista `config.icloud_mac` (lo deja la primera subida), las rutas de iCloud leen de aquí y no por IMAP.
  */
 import { Hono } from "hono";
-import { paginaCorreo } from "./gmail-mime";
+import { paginaCorreo, tieneImagenesRemotas } from "./gmail-mime";
 import type { Mensaje } from "./gmail";
 import { exigirIngest } from "./ingest";
 
@@ -18,6 +18,8 @@ export const CLAVE = "icloud_mac";
 export const DIAS = 14;
 export const MAX_CORREOS = 800;
 const MAX_TEXTO = 20_000;
+/** El HTML de un correo (28-dic-2026); uno más grande se queda solo con el texto. */
+export const MAX_HTML = 300_000;
 const POR_PAGINA = 20;
 const ID = /^ic-0-\d{1,10}$/;
 const MS_DIA = 86_400_000;
@@ -26,7 +28,11 @@ export type EstadoMac = { ultimo: string; correo: string | null; n: number };
 type Fila = {
   id: string; message_id: string | null; buzon: string; de_nombre: string; de_correo: string; para: string; cc: string;
   asunto: string; fecha: string; leido: number; respondido: number; leido_app: number; texto: string | null; adjuntos: string;
+  tiene_html?: number;
 };
+/** Todo menos el HTML (que solo se lee al abrir el correo). */
+const COLUMNAS = `id, message_id, buzon, de_nombre, de_correo, para, cc, asunto, fecha, leido, respondido, leido_app, texto, adjuntos,
+  html IS NOT NULL AS tiene_html`;
 
 /** Lo que dejó la última subida de la Mac, o null si nunca ha subido (entonces iCloud va por IMAP). */
 export async function estadoMac(env: Cloudflare.Env): Promise<EstadoMac | null> {
@@ -68,7 +74,7 @@ export async function listar(
   const antes = c ? new Date(Number(c[1])).toISOString() : null;
   const filas = (
     await env.DB.prepare(
-      `SELECT * FROM icloud_correos WHERE fecha >= ?1
+      `SELECT ${COLUMNAS} FROM icloud_correos WHERE fecha >= ?1
          AND (?2 IS NULL OR fecha < ?2 OR (fecha = ?2 AND id < ?3))
          AND (?4 = 0 OR (leido = 0 AND respondido = 0 AND leido_app = 0))
        ORDER BY fecha DESC, id DESC LIMIT ?5`,
@@ -85,7 +91,7 @@ export async function listar(
 async function filasDe(env: Cloudflare.Env, ids: string[]): Promise<Fila[]> {
   if (!ids.length) return [];
   return (
-    await env.DB.prepare("SELECT * FROM icloud_correos WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all<Fila>()
+    await env.DB.prepare(`SELECT ${COLUMNAS} FROM icloud_correos WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all<Fila>()
   ).results;
 }
 
@@ -98,9 +104,13 @@ export async function respondidosDe(env: Cloudflare.Env, ids: string[]): Promise
 }
 
 /** Un correo, o null si ya no está (pasaron los 14 días o Mail ya no lo tiene). */
+const htmlDe = async (env: Cloudflare.Env, id: string) =>
+  (await env.DB.prepare("SELECT html FROM icloud_correos WHERE id = ?").bind(id).first<{ html: string | null }>())?.html ?? null;
+
 export async function leer(env: Cloudflare.Env, id: string) {
   const [f] = await filasDe(env, [id]);
   if (!f) return null;
+  const html = f.tiene_html ? await htmlDe(env, id) : null;
   let adjuntos: { nombre: string; tamano: number }[] = [];
   try {
     adjuntos = (JSON.parse(f.adjuntos) as unknown[])
@@ -114,12 +124,12 @@ export async function leer(env: Cloudflare.Env, id: string) {
     cc: f.cc,
     en_recibidos: f.buzon.toUpperCase() === "INBOX",
     adjuntos,
-    html: false,
-    imagenes_remotas: false,
+    html: html !== null,
+    imagenes_remotas: html !== null && tieneImagenesRemotas(html),
     baja: false,
     respuesta: { asunto: "", para: [], cc_todos: [] },
     message_id: f.message_id,
-    /** De la Mac mini: se ve el texto (sin imágenes ni formato); el correo completo, en Mail. */
+    /** De la Mac mini: con su diseño si Mail lo tiene en HTML (28-dic-2026); si no, el texto. */
     desde_mac: true,
   };
 }
@@ -127,7 +137,8 @@ export async function leer(env: Cloudflare.Env, id: string) {
 export async function pagina(env: Cloudflare.Env, id: string): Promise<string | null> {
   const [f] = await filasDe(env, [id]);
   if (!f) return null;
-  return paginaCorreo(f.texto ? { tipo: "texto", contenido: f.texto } : null);
+  const html = f.tiene_html ? await htmlDe(env, id) : null;
+  return paginaCorreo(html ? { tipo: "html", contenido: html } : f.texto ? { tipo: "texto", contenido: f.texto } : null);
 }
 
 /** "Marcar leído" en la app: solo aquí (iCloud no se toca). false si ese correo ya no está. */
@@ -161,6 +172,8 @@ const fechaIso = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.pa
 export type CorreoSubido = {
   id: string; message_id: string | null; buzon: string; de_nombre: string; de_correo: string; para: string; cc: string;
   asunto: string; fecha: string; leido: number; respondido: number; texto: string | null; adjuntos: string;
+  /** El HTML (null si no tiene o no cabe) y `formato` 1 si el watcher ya manda el campo `html` (aunque sea null). */
+  html: string | null; formato: number | null;
 };
 
 /** Valida un correo del watcher; null si no sirve. `texto` null = conservar el que ya está. */
@@ -187,6 +200,8 @@ export function correoValido(x: unknown): CorreoSubido | null {
     respondido: o.respondido ? 1 : 0,
     texto: typeof o.texto === "string" ? o.texto.slice(0, MAX_TEXTO) : null,
     adjuntos: JSON.stringify(adjuntos),
+    html: typeof o.texto === "string" && typeof o.html === "string" && o.html.length <= MAX_HTML ? o.html : null,
+    formato: typeof o.texto === "string" && "html" in o ? 1 : null,
   };
 }
 
@@ -208,18 +223,21 @@ icloudMac.post("/ingest/icloud/correos", exigirIngest, async (c) => {
   const estado: EstadoMac = { ultimo: ahora.toISOString(), correo: texto(b.correo, 320) || previo?.correo || null, n: ids.length };
   const hechos = await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO icloud_correos (id, message_id, buzon, de_nombre, de_correo, para, cc, asunto, fecha, leido, respondido, texto, adjuntos, subido)
+      `INSERT INTO icloud_correos (id, message_id, buzon, de_nombre, de_correo, para, cc, asunto, fecha, leido, respondido, texto, adjuntos, subido,
+         html, formato)
        SELECT json_extract(value,'$.id'), json_extract(value,'$.message_id'), json_extract(value,'$.buzon'), json_extract(value,'$.de_nombre'),
               json_extract(value,'$.de_correo'), json_extract(value,'$.para'), json_extract(value,'$.cc'), json_extract(value,'$.asunto'),
               json_extract(value,'$.fecha'), json_extract(value,'$.leido'), json_extract(value,'$.respondido'), json_extract(value,'$.texto'),
-              json_extract(value,'$.adjuntos'), ?2
+              json_extract(value,'$.adjuntos'), ?2, json_extract(value,'$.html'), json_extract(value,'$.formato')
        FROM json_each(?1) WHERE json_extract(value,'$.fecha') >= ?3
        ON CONFLICT (id) DO UPDATE SET message_id = excluded.message_id, buzon = excluded.buzon, de_nombre = excluded.de_nombre,
          de_correo = excluded.de_correo, para = CASE WHEN excluded.texto IS NULL THEN icloud_correos.para ELSE excluded.para END,
          cc = CASE WHEN excluded.texto IS NULL THEN icloud_correos.cc ELSE excluded.cc END, asunto = excluded.asunto,
          fecha = excluded.fecha, leido = excluded.leido, respondido = excluded.respondido,
          texto = COALESCE(excluded.texto, icloud_correos.texto),
-         adjuntos = CASE WHEN excluded.texto IS NULL THEN icloud_correos.adjuntos ELSE excluded.adjuntos END, subido = excluded.subido
+         adjuntos = CASE WHEN excluded.texto IS NULL THEN icloud_correos.adjuntos ELSE excluded.adjuntos END, subido = excluded.subido,
+         html = CASE WHEN excluded.texto IS NULL THEN icloud_correos.html ELSE excluded.html END,
+         formato = CASE WHEN excluded.texto IS NULL THEN icloud_correos.formato ELSE excluded.formato END
        -- Solo se reescribe lo que cambió: cada subida trae los ~300 correos de la ventana y el plan gratis de D1
        -- da 100 mil filas escritas al día (el 28-dic-2026 se acabaron y la app dejó de abrir).
        WHERE icloud_correos.message_id IS NOT excluded.message_id OR icloud_correos.buzon IS NOT excluded.buzon
@@ -227,7 +245,8 @@ icloudMac.post("/ingest/icloud/correos", exigirIngest, async (c) => {
          OR icloud_correos.asunto IS NOT excluded.asunto OR icloud_correos.fecha IS NOT excluded.fecha
          OR icloud_correos.leido IS NOT excluded.leido OR icloud_correos.respondido IS NOT excluded.respondido
          OR (excluded.texto IS NOT NULL AND (icloud_correos.texto IS NOT excluded.texto OR icloud_correos.para IS NOT excluded.para
-           OR icloud_correos.cc IS NOT excluded.cc OR icloud_correos.adjuntos IS NOT excluded.adjuntos))`,
+           OR icloud_correos.cc IS NOT excluded.cc OR icloud_correos.adjuntos IS NOT excluded.adjuntos
+           OR icloud_correos.html IS NOT excluded.html OR icloud_correos.formato IS NOT excluded.formato))`,
     ).bind(JSON.stringify(correos), ahora.toISOString(), desde),
     c.env.DB.prepare("DELETE FROM icloud_correos WHERE fecha < ?1 OR id NOT IN (SELECT value FROM json_each(?2))").bind(desde, JSON.stringify(ids)),
     c.env.DB.prepare(
@@ -235,8 +254,9 @@ icloudMac.post("/ingest/icloud/correos", exigirIngest, async (c) => {
     ).bind(CLAVE, JSON.stringify(estado), ahora.toISOString()),
   ]);
   // Lo que ya está y Mail no mandó con texto (ya lo tenía): para que el watcher no vuelva a pedirle el texto a Mail.
+  // Los subidos antes del 28-dic-2026 (sin `formato`) se vuelven a pedir, para traer su HTML.
   const conTexto = (
-    await c.env.DB.prepare("SELECT id FROM icloud_correos WHERE texto IS NOT NULL").all<{ id: string }>()
+    await c.env.DB.prepare("SELECT id FROM icloud_correos WHERE texto IS NOT NULL AND formato = 1").all<{ id: string }>()
   ).results.map((f) => f.id);
   // Filas que se escribieron de verdad (sin contar el estado en config): para vigilar el límite diario de D1.
   const escritos = (hechos[0]?.meta?.rows_written ?? 0) + (hechos[1]?.meta?.rows_written ?? 0);
