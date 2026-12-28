@@ -123,10 +123,13 @@ export const exigirSesion: MiddlewareHandler<Ambiente> = async (c, next) => {
       // no trae equipo y, al usarse, pasa a no vencer; la que nadie usa vence sola.
       const anterior = fila.expira !== SIN_VENCIMIENTO || !fila.equipo || !fila.ultimo_uso;
       if (anterior || ahora - Date.parse(fila.ultimo_uso as string) >= MS_ANOTAR_USO) {
+        // Si D1 no deja escribir (p. ej. se acabó el límite diario del plan gratis), la sesión sigue valiendo:
+        // anotar el último uso no debe tumbar la lectura de la app.
         await c.env.DB
           .prepare("UPDATE sesiones SET expira = ?, ultimo_uso = ?, equipo = COALESCE(equipo, ?) WHERE token_hash = ?")
           .bind(SIN_VENCIMIENTO, aISO(ahora), nombreEquipo(c.req.header("User-Agent")), hash)
-          .run();
+          .run()
+          .catch((err) => console.error("sesion: no pude anotar el último uso", String(err)));
       }
       c.set("sesionHash", hash);
       return next();

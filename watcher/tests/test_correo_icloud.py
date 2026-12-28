@@ -59,6 +59,7 @@ class ClienteFalso:
 
 def reiniciar():
     ci._mirado, ci._mtime, ci._pedido, ci._ultimo_error = None, None, None, None
+    ci._huella, ci._reintento = None, None
 
 
 class Pruebas(unittest.TestCase):
@@ -179,7 +180,30 @@ class Pruebas(unittest.TestCase):
         with self.assertLogs("chasep", "ERROR"):
             self.assertIsNone(self.revisar(ClienteFalso(falla=ErrorRed("sin conexión"))))
         self.reloj[0] += ci.MIRAR_CADA_S
+        self.assertIsNone(self.revisar(ClienteFalso()))  # no insiste cada 20 s
+        self.reloj[0] += ci.REINTENTO_S
         self.assertEqual(self.revisar(ClienteFalso()), 2)
+
+    def test_lectura_nueva_igual_a_la_anterior_no_se_sube(self):
+        self.escribir(LECTURA)
+        cliente = ClienteFalso()
+        self.assertEqual(self.revisar(cliente), 2)
+        self.pared[0] += 300  # el lector reescribió el archivo, con lo mismo
+        self.escribir(LECTURA)
+        self.reloj[0] += ci.MIRAR_CADA_S
+        self.assertIsNone(self.revisar(cliente))
+        self.assertEqual(len(cliente.subidas), 1)
+        self.pared[0] += 300  # cambió algo (se leyó un correo): sí se sube
+        otra = json.loads(json.dumps(LECTURA))
+        otra["correos"][0]["leido"] = not otra["correos"][0].get("leido")
+        self.escribir(otra)
+        self.reloj[0] += ci.MIRAR_CADA_S
+        self.assertEqual(self.revisar(cliente), 2)
+        self.pared[0] += 300  # igual otra vez, pero pasaron 6 h: se sube por si acaso
+        self.escribir(otra)
+        self.reloj[0] += ci.REPETIR_S
+        self.assertEqual(self.revisar(cliente), 2)
+        self.assertEqual(len(cliente.subidas), 3)
 
     def test_worker_no_acepta_no_insiste(self):
         self.escribir(LECTURA)

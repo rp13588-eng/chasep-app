@@ -79,6 +79,37 @@ describe("iCloud desde la Mac mini", () => {
     expect(filas).toEqual([{ id: "ic-0-101", leido: 1, texto: UNO.texto }]);
   });
 
+  it("subir lo mismo otra vez no reescribe nada (límite diario de D1)", async () => {
+    const r1 = (await (await subir([UNO, DOS])).json()) as { escritos: number };
+    expect(r1.escritos).toBeGreaterThan(0);
+    const r2 = (await (await subir([UNO, DOS])).json()) as { escritos: number };
+    expect(r2.escritos).toBe(0);
+    const { texto: _t, ...sinTexto } = UNO; // sin texto y sin cambios: tampoco
+    const r3 = (await (await subir([sinTexto, DOS])).json()) as { escritos: number };
+    expect(r3.escritos).toBe(0);
+    const r4 = (await (await subir([{ ...UNO, leido: true }, DOS])).json()) as { escritos: number };
+    expect(r4.escritos).toBeGreaterThan(0); // cambió: sí se escribe
+    const fila = await env.DB.prepare("SELECT leido, texto FROM icloud_correos WHERE id = 'ic-0-101'").first();
+    expect(fila).toEqual({ leido: 1, texto: UNO.texto });
+  });
+
+  it("si D1 no deja anotar el último uso de la sesión, la app sigue leyendo", async () => {
+    await env.DB.prepare("UPDATE sesiones SET ultimo_uso = '2000-01-01T00:00:00.000Z'").run(); // toca anotarlo
+    const db = new Proxy(env.DB, {
+      get(t, k) {
+        if (k === "prepare") return (sql: string) => {
+          const st = t.prepare(sql);
+          if (!sql.startsWith("UPDATE sesiones")) return st;
+          return { bind: () => ({ run: () => Promise.reject(new Error("D1_ERROR: daily row write limit")) }) };
+        };
+        const v = Reflect.get(t, k);
+        return typeof v === "function" ? v.bind(t) : v;
+      },
+    });
+    const r = await app.request("https://worker.prueba/correo/icloud/estado", { headers: auth }, { ...E, DB: db } as Cloudflare.Env);
+    expect(r.status).toBe(200);
+  });
+
   it("lo de más de 14 días no se guarda", async () => {
     await subir([{ ...UNO, id: "ic-0-7", fecha: hace(24 * 15) }]);
     expect((await env.DB.prepare("SELECT COUNT(*) n FROM icloud_correos").first())?.n).toBe(0);

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import logging
 import os
@@ -42,6 +43,8 @@ MIRAR_CADA_S = 20          # cada cuánto se mira si hay lectura nueva (solo la 
 PRONTO_S = 60              # otra vuelta del lector si faltaron textos
 VIEJA_S = 1800             # sin lectura nueva en 30 min: el lector no está corriendo
 ERROR_CADA_S = 3600
+REINTENTO_S = 300          # tras un error de red o del Worker (5xx), la misma lectura se vuelve a subir a los 5 min
+REPETIR_S = 6 * 3600       # una lectura igual a la última que se subió no se sube; a las 6 h, sí (por si acaso)
 MAX_TEXTO = 20000
 MAX_CORREOS = 800
 TEXTO_POR_SUBIDA = 1_000_000   # bytes de texto por subida: D1 no acepta un valor de más de 2 MB
@@ -58,6 +61,8 @@ _mirado: Optional[float] = None
 _mtime: Optional[float] = None
 _pedido: Optional[float] = None
 _ultimo_error: Optional[tuple] = None
+_huella: Optional[tuple] = None        # (sha256 de la última subida aceptada, cuándo)
+_reintento: Optional[float] = None     # antes de esto no se reintenta tras un error
 
 
 def remitente(texto: str) -> tuple:
@@ -195,9 +200,11 @@ def pedir_lectura(correr: Callable = subprocess.run) -> None:
 def revisar(cliente, ahora: Callable[[], float] = time.monotonic, pared: Callable[[], float] = time.time,
             carpeta: Path = CARPETA, pedir: Callable[[], None] = pedir_lectura) -> Optional[int]:
     """Cada `MIRAR_CADA_S` mira si el lector dejó una lectura nueva; si sí, la sube. Devuelve cuántos correos subió."""
-    global _mirado, _mtime, _pedido
+    global _mirado, _mtime, _pedido, _huella, _reintento
     t = ahora()
     if _mirado is not None and t - _mirado < MIRAR_CADA_S:
+        return None
+    if _reintento is not None and t < _reintento:
         return None
     _mirado = t
     archivo = carpeta / "lectura.json"
@@ -221,15 +228,23 @@ def revisar(cliente, ahora: Callable[[], float] = time.monotonic, pared: Callabl
         _anotar_error("no pude leer Mail (%s)" % ERRORES.get(datos["error"], datos["error"]), t)
         return None
     subida, recortados = a_subida(datos)
+    # El lector reescribe lectura.json cada 5 min aunque nada cambie; subir lo mismo gasta escrituras de D1
+    # (el plan gratis da 100 mil al día: el 28-dic-2026 se acabaron y la app dejó de abrir).
+    huella = hashlib.sha256(json.dumps(subida, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    if _huella and _huella[0] == huella and t - _huella[1] < REPETIR_S:
+        return None
     try:
         r = cliente.icloud_correos(subida)
     except ErrorRed as error:
         _anotar_error("no pude subir la lectura (%s)" % error, t)
-        _mtime = None  # sin red: se reintenta con la misma lectura
+        _mtime = None  # sin red o Worker con error: se reintenta la misma lectura, pero en 5 min
+        _reintento = t + REINTENTO_S
         return None
     except ErrorPermanente as error:
         _anotar_error("el Worker no aceptó la lectura (%s)" % error, t)
         return None
+    _reintento = None
+    _huella = (huella, t)
     con = r.get("con_texto")
     if isinstance(con, list):
         try:
@@ -239,6 +254,6 @@ def revisar(cliente, ahora: Callable[[], float] = time.monotonic, pared: Callabl
     if (datos.get("faltan") or recortados) and (_pedido is None or t - _pedido >= PRONTO_S):
         _pedido = t
         pedir()
-    log.debug("CORREO-ICLOUD lectura: %d correos, %d con texto", len(subida["correos"]),
-              sum(1 for c in subida["correos"] if "texto" in c))
+    log.debug("CORREO-ICLOUD lectura: %d correos, %d con texto, %s filas escritas", len(subida["correos"]),
+              sum(1 for c in subida["correos"] if "texto" in c), r.get("escritos"))
     return len(subida["correos"])

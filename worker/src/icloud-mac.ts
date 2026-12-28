@@ -206,7 +206,7 @@ icloudMac.post("/ingest/icloud/correos", exigirIngest, async (c) => {
   const desde = new Date(ahora.getTime() - DIAS * MS_DIA).toISOString();
   const previo = await estadoMac(c.env);
   const estado: EstadoMac = { ultimo: ahora.toISOString(), correo: texto(b.correo, 320) || previo?.correo || null, n: ids.length };
-  await c.env.DB.batch([
+  const hechos = await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO icloud_correos (id, message_id, buzon, de_nombre, de_correo, para, cc, asunto, fecha, leido, respondido, texto, adjuntos, subido)
        SELECT json_extract(value,'$.id'), json_extract(value,'$.message_id'), json_extract(value,'$.buzon'), json_extract(value,'$.de_nombre'),
@@ -219,7 +219,15 @@ icloudMac.post("/ingest/icloud/correos", exigirIngest, async (c) => {
          cc = CASE WHEN excluded.texto IS NULL THEN icloud_correos.cc ELSE excluded.cc END, asunto = excluded.asunto,
          fecha = excluded.fecha, leido = excluded.leido, respondido = excluded.respondido,
          texto = COALESCE(excluded.texto, icloud_correos.texto),
-         adjuntos = CASE WHEN excluded.texto IS NULL THEN icloud_correos.adjuntos ELSE excluded.adjuntos END, subido = excluded.subido`,
+         adjuntos = CASE WHEN excluded.texto IS NULL THEN icloud_correos.adjuntos ELSE excluded.adjuntos END, subido = excluded.subido
+       -- Solo se reescribe lo que cambió: cada subida trae los ~300 correos de la ventana y el plan gratis de D1
+       -- da 100 mil filas escritas al día (el 28-dic-2026 se acabaron y la app dejó de abrir).
+       WHERE icloud_correos.message_id IS NOT excluded.message_id OR icloud_correos.buzon IS NOT excluded.buzon
+         OR icloud_correos.de_nombre IS NOT excluded.de_nombre OR icloud_correos.de_correo IS NOT excluded.de_correo
+         OR icloud_correos.asunto IS NOT excluded.asunto OR icloud_correos.fecha IS NOT excluded.fecha
+         OR icloud_correos.leido IS NOT excluded.leido OR icloud_correos.respondido IS NOT excluded.respondido
+         OR (excluded.texto IS NOT NULL AND (icloud_correos.texto IS NOT excluded.texto OR icloud_correos.para IS NOT excluded.para
+           OR icloud_correos.cc IS NOT excluded.cc OR icloud_correos.adjuntos IS NOT excluded.adjuntos))`,
     ).bind(JSON.stringify(correos), ahora.toISOString(), desde),
     c.env.DB.prepare("DELETE FROM icloud_correos WHERE fecha < ?1 OR id NOT IN (SELECT value FROM json_each(?2))").bind(desde, JSON.stringify(ids)),
     c.env.DB.prepare(
@@ -230,7 +238,9 @@ icloudMac.post("/ingest/icloud/correos", exigirIngest, async (c) => {
   const conTexto = (
     await c.env.DB.prepare("SELECT id FROM icloud_correos WHERE texto IS NOT NULL").all<{ id: string }>()
   ).results.map((f) => f.id);
-  return c.json({ ok: true, guardados: correos.length, con_texto: conTexto });
+  // Filas que se escribieron de verdad (sin contar el estado en config): para vigilar el límite diario de D1.
+  const escritos = (hechos[0]?.meta?.rows_written ?? 0) + (hechos[1]?.meta?.rows_written ?? 0);
+  return c.json({ ok: true, guardados: correos.length, escritos, con_texto: conTexto });
 });
 
 export const esIdMac = (id: string) => ID.test(id);
