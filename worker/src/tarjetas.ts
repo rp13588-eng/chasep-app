@@ -32,6 +32,7 @@ type FilaResumen = {
   estado: ResumenCard["estado"];
   en_bandeja: number;
   visto_en: string | null;
+  hecho_en: string | null;
   miniatura_token: string | null;
   version_archivos: number;
   cambio_tras_reenvio: string | null;
@@ -45,6 +46,7 @@ type FilaResumen = {
 
 type FilaDetalle = FilaResumen & {
   acciones: string | null;
+  acciones_hechas: string | null;
   pie: string;
   pie_editado: number;
   texto_extra: string | null;
@@ -105,6 +107,7 @@ function resumen(f: FilaResumen, origen: string, ahora: number): ResumenCard {
     estado: f.estado,
     en_bandeja: f.en_bandeja === 1,
     nuevo: f.visto_en === null,
+    hecho_en: f.hecho_en ?? null,
     // Desde que se generó, no desde que llegó al Worker: lo importado se pone rojo según su edad real.
     // Si cambió después de reenviarse, cuenta desde ese cambio: no sale roja de golpe.
     roja: f.estado === "por_reenviar" && Date.parse(f.cambio_tras_reenvio ?? f.generado) < ahora - MS_DIA,
@@ -123,8 +126,8 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
   const [tarjeta, archivos] = await db.batch([
     db
       .prepare(
-        `SELECT c.id, c.tipo, c.titulo, c.fecha, c.creado, c.kpi, c.estado, c.en_bandeja, c.visto_en,
-                c.miniatura_token, c.pie, c.pie_editado, c.texto_extra, c.link, c.link_boton, c.confirmacion, c.acciones,
+        `SELECT c.id, c.tipo, c.titulo, c.fecha, c.creado, c.kpi, c.estado, c.en_bandeja, c.visto_en, c.hecho_en,
+                c.miniatura_token, c.pie, c.pie_editado, c.texto_extra, c.link, c.link_boton, c.confirmacion, c.acciones, c.acciones_hechas,
                 c.generado, c.actualizado, c.version_archivos, c.cambio_tras_reenvio,
                 c.confirmado_en, c.confirmacion_resultado, c.confirmacion_comentario,
                 (SELECT token FROM confirmaciones k WHERE k.card_id = c.id AND k.version_archivos = c.version_archivos)
@@ -165,7 +168,7 @@ export async function leerDetalle(db: D1Database, id: string, origen: string): P
     texto_extra: f.texto_extra,
     link: dashboard.link,
     link_boton: dashboard.link ? f.link_boton : null,
-    acciones: f.acciones ? (JSON.parse(f.acciones) as AccionPlaud[]) : null,
+    acciones: f.acciones ? conHechas(JSON.parse(f.acciones) as AccionPlaud[], f.acciones_hechas) : null,
     confirmacion: f.confirmacion === 1,
     generado: f.generado,
     actualizado: f.actualizado,
@@ -312,7 +315,7 @@ tarjetas.get("/cards", async (c) => {
   const [pagina, contador, cambiadas] = await db.batch([
     db
       .prepare(
-        `SELECT c.id, c.tipo, c.titulo, c.fecha, c.creado, c.generado, c.kpi, c.estado, c.en_bandeja, c.visto_en,
+        `SELECT c.id, c.tipo, c.titulo, c.fecha, c.creado, c.generado, c.kpi, c.estado, c.en_bandeja, c.visto_en, c.hecho_en,
                 c.miniatura_token, c.version_archivos, c.cambio_tras_reenvio, c.link, c.link_boton, ${SUBCONSULTAS}
            FROM cards c ${donde} ORDER BY c.fecha DESC, c.id DESC LIMIT ?`,
       )
@@ -376,8 +379,35 @@ tarjetas.post("/cards/:id/vanessa", async (c) => {
 
 const MAX_PIE = 4000;
 
+function leerHechas(v: string | null): string[] {
+  if (!v) return [];
+  try {
+    const l = JSON.parse(v) as unknown;
+    return Array.isArray(l) ? l.filter((t): t is string => typeof t === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Las acciones con `hecho: true` las que se palomearon (por su texto). */
+function conHechas(acciones: AccionPlaud[], hechas: string | null): (AccionPlaud & { hecho: boolean })[] {
+  const h = new Set(leerHechas(hechas));
+  return acciones.map((a) => ({ ...a, hecho: h.has(a.texto) }));
+}
+
 /** `aMano`: la marca ✓ se puso con "Marcar como enviado", sin compartir nada desde la app. */
-type Cambios = { pie?: string; visto?: true; destino?: { nombre: string; marcado: boolean; aMano: boolean }; version?: number };
+type Cambios = {
+  pie?: string;
+  visto?: true;
+  destino?: { nombre: string; marcado: boolean; aMano: boolean };
+  version?: number;
+  /** Solo avisos: hecho sale de la bandeja; false lo regresa. */
+  hecho?: boolean;
+  /** "Marcar todo como reenviado": todos los destinos pendientes, a mano. */
+  todos?: true;
+  /** Una acción Plaud palomeada (por su texto). */
+  accion?: { texto: string; hecho: boolean };
+};
 
 /** Revisa el cuerpo de PATCH; devuelve los cambios o el primer campo que no cuadra. */
 function validarPatch(v: unknown): Cambios | Error400 {
@@ -407,13 +437,26 @@ function validarPatch(v: unknown): Cambios | Error400 {
     if (typeof v1 !== "number" || !Number.isInteger(v1) || v1 < 1 || !cambios.destino?.marcado) return mal("version_archivos");
     cambios.version = v1;
   }
-  if (cambios.pie === undefined && !cambios.visto && !cambios.destino) {
-    return { error: "el cuerpo no trae pie, visto ni destino", campo: "cuerpo" };
+  if (v.hecho !== undefined) {
+    if (typeof v.hecho !== "boolean") return mal("hecho");
+    cambios.hecho = v.hecho;
+  }
+  if (v.todos !== undefined) {
+    if (v.todos !== true) return mal("todos");
+    cambios.todos = true;
+  }
+  if (v.accion !== undefined) {
+    if (!esObjeto(v.accion) || typeof v.accion.texto !== "string" || !v.accion.texto.trim() || v.accion.texto.length > 200) return mal("accion.texto");
+    if (typeof v.accion.hecho !== "boolean") return mal("accion.hecho");
+    cambios.accion = { texto: nfc(v.accion.texto), hecho: v.accion.hecho };
+  }
+  if (cambios.pie === undefined && !cambios.visto && !cambios.destino && cambios.hecho === undefined && !cambios.todos && !cambios.accion) {
+    return { error: "el cuerpo no trae pie, visto, destino, hecho, todos ni accion", campo: "cuerpo" };
   }
   return cambios;
 }
 
-type Previa = { tipo: string; titulo: string; pie: string; texto_extra: string | null; kpi: string | null };
+type Previa = { tipo: string; titulo: string; pie: string; texto_extra: string | null; kpi: string | null; estado: string; acciones: string | null; acciones_hechas: string | null };
 
 // Tres llamadas a D1: lecturas (batch), escrituras (batch) y el detalle (batch); con un 409, una más.
 tarjetas.patch("/cards/:id", async (c) => {
@@ -429,7 +472,7 @@ tarjetas.patch("/cards/:id", async (c) => {
 
   const db = c.env.DB;
   const [tarjeta, destinos, archivos, nombreTipo] = await db.batch([
-    db.prepare("SELECT tipo, titulo, pie, texto_extra, kpi FROM cards WHERE id = ?").bind(id),
+    db.prepare("SELECT tipo, titulo, pie, texto_extra, kpi, estado, acciones, acciones_hechas FROM cards WHERE id = ?").bind(id),
     db.prepare("SELECT destino FROM card_destinos WHERE card_id = ? ORDER BY orden").bind(id),
     db.prepare("SELECT nombre FROM card_archivos WHERE card_id = ? ORDER BY orden").bind(id),
     db
@@ -444,6 +487,19 @@ tarjetas.patch("/cards/:id", async (c) => {
   const nombresDestino = (destinos.results as { destino: string }[]).map((d) => d.destino);
   if (cambios.destino && !nombresDestino.includes(cambios.destino.nombre)) {
     return c.json<Error400>({ error: "destino inválido: la tarjeta no lo tiene", campo: "destino.nombre" }, 400);
+  }
+  if (cambios.hecho !== undefined && previa.estado !== "aviso") {
+    return c.json<Error400>({ error: "hecho: solo los avisos se marcan como hechos", campo: "hecho" }, 400);
+  }
+  if (cambios.todos && !nombresDestino.length) {
+    return c.json<Error400>({ error: "todos: la tarjeta no tiene destinos", campo: "todos" }, 400);
+  }
+  let hechas: string[] | null = null;
+  if (cambios.accion) {
+    const textos = previa.acciones ? (JSON.parse(previa.acciones) as AccionPlaud[]).map((a) => a.texto) : [];
+    if (!textos.includes(cambios.accion.texto)) return c.json<Error400>({ error: "accion: la tarjeta no la tiene", campo: "accion.texto" }, 400);
+    const antes = leerHechas(previa.acciones_hechas).filter((t) => textos.includes(t) && t !== cambios.accion!.texto);
+    hechas = cambios.accion.hecho ? [...antes, cambios.accion.texto] : antes;
   }
 
   const ahora = ahoraISO();
@@ -478,6 +534,20 @@ tarjetas.patch("/cards/:id", async (c) => {
         id, cambios.destino.nombre, cambios.destino.marcado ? ahora : null, cambios.destino.aMano ? "mano" : "app",
       ),
     );
+  }
+  if (cambios.todos) {
+    lote.push(con("UPDATE card_destinos SET marcado_en = ?2, marcado_por = 'mano' WHERE card_id = ?1 AND marcado_en IS NULL", id, ahora));
+  }
+  if (cambios.hecho !== undefined) {
+    lote.push(
+      con(
+        "UPDATE cards SET hecho_en = ?2, en_bandeja = ?3, visto_en = COALESCE(visto_en, ?4) WHERE id = ?1",
+        id, cambios.hecho ? ahora : null, cambios.hecho ? 0 : 1, ahora,
+      ),
+    );
+  }
+  if (hechas) {
+    lote.push(con("UPDATE cards SET acciones_hechas = ?2 WHERE id = ?1", id, hechas.length ? JSON.stringify(hechas) : null));
   }
   lote.push(recalcularEstado(db, id));
   const resultados = await db.batch(lote);

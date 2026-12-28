@@ -14,6 +14,7 @@ import { h, icono, aviso, cifras } from "./ui.js";
 import { etiquetaCambio, esqueleto } from "./lista.js";
 import { listaActual } from "./rutas.js";
 import { seccionAcciones } from "./plaud.js";
+import { avisoDeshacer } from "./pendientes.js";
 import { estadoVigia } from "./vigia-logica.js";
 import { hojaBudget, esBudget } from "./budget-hoja.js";
 import { panelTablero } from "./budget-tablero.js";
@@ -192,6 +193,8 @@ export function vistaDetalle({ id, soloLectura = false }) {
   const zonaVanessa = h("div", { class: "pie-vanessa" });
   const extra = h("div", { class: "detalle-extra" });
   const destinos = h("section", { class: "panel detalle-seccion", "aria-label": "Destinos" });
+  const zonaHecho = h("div", { class: "detalle-hecho" }); // avisos: "Marcar como hecho" (28-dic-2026)
+  let guardandoHecho = false;
   const contenido = h("div", { class: "detalle-contenido" }, esqueleto());
   const vista = h("section", { class: "vista detalle" },
     h("a", { class: "regresar", href: listaActual().hash, "aria-label": `Regresar a ${listaActual().etiqueta}` },
@@ -226,7 +229,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
       tablero ??= panelTablero();
       contenido.replaceChildren(cabecera, tablero.el, hoja.el, destinos, zonaExplicacion, visor, seccionPie(), extra);
     }
-    else contenido.replaceChildren(cabecera, zonaVigia, zonaAcciones, zonaExplicacion, visor, seccionPie(), extra, destinos);
+    else contenido.replaceChildren(cabecera, zonaHecho, zonaVigia, zonaAcciones, zonaExplicacion, visor, seccionPie(), extra, destinos);
     pintar();
     iniciarPrecarga();
     // Al abrir una tarjeta nueva se marca como vista; si falla, sigue como nueva.
@@ -257,6 +260,44 @@ export function vistaDetalle({ id, soloLectura = false }) {
     pintarVisor();
     pintarExtra();
     pintarDestinos();
+    pintarHecho();
+  }
+
+  /** Avisos (no los privados ni la del portal): "Marcar como hecho" la saca de la bandeja; ya hecha, "Deshacer". */
+  function pintarHecho() {
+    const aplica = card.estado === "aviso" && !esPrivado(card) && !esPortal(card) && !soloLectura;
+    repintar(zonaHecho, JSON.stringify([aplica, card.hecho_en ?? null, guardandoHecho]), () => {
+      zonaHecho.hidden = !aplica;
+      if (!aplica) return zonaHecho.replaceChildren();
+      zonaHecho.replaceChildren(card.hecho_en
+        ? h("div", { class: "hecho-listo" },
+            h("span", { class: "hecho-texto" }, icono(TRAZOS.check, 18), `Hecho · ${textoFechaHora(card.hecho_en)}`),
+            h("button", { class: "boton-chico", type: "button", disabled: guardandoHecho, onclick: () => marcarAvisoHecho(false) }, "Deshacer"))
+        : h("button", { class: "boton boton-hecho", type: "button", disabled: guardandoHecho, onclick: () => marcarAvisoHecho(true) },
+            icono(TRAZOS.check, 18), h("span", {}, guardandoHecho ? "Guardando…" : "Marcar como hecho")));
+    });
+  }
+
+  async function marcarAvisoHecho(hecho) {
+    if (guardandoHecho) return;
+    guardandoHecho = true;
+    pintarHecho();
+    try {
+      const d = await pedir(ruta, { metodo: "PATCH", cuerpo: { hecho } });
+      emitir(d);
+      if (hecho) {
+        // Sale de la bandeja: de regreso a la lista, con Deshacer.
+        const id = card.id;
+        avisoDeshacer("Hecho · salió de la bandeja", () =>
+          pedir(`/cards/${encodeURIComponent(id)}`, { metodo: "PATCH", cuerpo: { hecho: false } }).then(emitir, () => aviso("No se pudo deshacer")));
+        if (vivo) location.hash = listaActual().hash;
+      }
+    } catch (err) {
+      aviso(err instanceof SinConexion ? SOLO_LECTURA : "No se pudo guardar. Intenta de nuevo.");
+    } finally {
+      guardandoHecho = false;
+      if (vivo) pintarHecho();
+    }
   }
 
   /**
@@ -266,7 +307,7 @@ export function vistaDetalle({ id, soloLectura = false }) {
   const claves = new Map();
   function pintarAcciones() {
     repintar(zonaAcciones, JSON.stringify([card.acciones ?? null, (card.lista_archivos ?? []).map((a) => a.url)]), () => {
-      const seccion = seccionAcciones(card);
+      const seccion = seccionAcciones(card, emitir);
       zonaAcciones.hidden = !seccion;
       zonaAcciones.replaceChildren(...(seccion ? [seccion] : []));
     });

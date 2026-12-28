@@ -2,6 +2,7 @@
 // la bandeja, de la más nueva a la más vieja, por día y con "Cargar más", y el botón de su dashboard hasta arriba.
 // Si es un grupo de varios tipos (`grupo` de la config): un botón por tipo, y cada uno abre su reporte.
 // Se recarga al volver a la app, cada 60 s mientras se ve, al regresar del detalle y cuando cambia una tarjeta.
+import { filaDeslizable } from "./deslizar.js";
 import { pedir, SinConexion } from "./api.js";
 import { analizar } from "./rutas.js";
 import { obtener } from "./sesion.js";
@@ -140,7 +141,7 @@ export function vistaReporte({ grupo, soloLectura = false }) {
     const dashboard = botonDashboard();
     if (dashboard) partes.push(dashboard);
     if (error) partes.push(h("p", { class: "nota" }, error instanceof SinConexion ? "Sin conexión: se ve lo último que se cargó." : "No se pudo actualizar el reporte."));
-    partes.push(listaPorDia(cards, { tipos, ahora }));
+    partes.push(listaPorDia(cards, { tipos, ahora, envolver: soloLectura ? null : filaDeslizable }));
     if (siguiente) partes.push(botonCargarMas({ cargando: cargandoMas, alPulsar: () => cargar({ mas: true }) }));
     return partes;
   }

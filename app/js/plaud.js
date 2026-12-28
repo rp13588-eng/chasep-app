@@ -6,7 +6,7 @@ import { copiarTexto } from "./reenviar.js";
 import { accionesDe, resumenAcciones, separarAcciones, resumenPrevistas } from "./plaud-logica.js";
 
 /** Las secciones ("Listo para lanzar" y "Lo que te pidieron"), o null si la tarjeta no trae acciones. */
-export function seccionAcciones(card) {
+export function seccionAcciones(card, alCambiar = () => {}) {
   const { previstas, pedidos } = separarAcciones(accionesDe(card));
   if (!previstas.length && !pedidos.length) return null;
   const secciones = [];
@@ -16,22 +16,22 @@ export function seccionAcciones(card) {
         h("h2", { class: "detalle-seccion-titulo" }, "Listo para lanzar"),
         h("span", { class: "detalle-seccion-nota" }, resumenPrevistas(previstas))),
       h("p", { class: "accion-intro" }, "Nadie te lo pidió, pero lo vas a necesitar: ya está preparado. Tú decides si sale."),
-      previstas.map(filaPrevista)));
+      previstas.map((a) => filaPrevista(a, card, alCambiar))));
   }
   if (pedidos.length) {
     secciones.push(h("section", { class: "panel detalle-seccion acciones-plaud", "aria-label": "Lo que te pidieron" },
       h("div", { class: "detalle-seccion-arriba" },
         h("h2", { class: "detalle-seccion-titulo" }, "Lo que te pidieron"),
         h("span", { class: "detalle-seccion-nota" }, resumenAcciones(pedidos))),
-      pedidos.map(filaAccion)));
+      pedidos.map((a) => filaAccion(a, card, alCambiar))));
   }
   return h("div", { class: "acciones-plaud-grupo" }, secciones);
 }
 
 /** Una acción prevista: lo que es, por qué, su entregable y "Lanzar" (la hoja de compartir; nada sale solo). */
-function filaPrevista(a) {
+function filaPrevista(a, card, alCambiar) {
   const lanzable = a.listo && (a.archivos.length || a.borrador);
-  return h("article", { class: "accion prevista" },
+  return h("article", { class: `accion prevista${a.hecho ? " hecha" : ""}` },
     h("div", { class: "accion-arriba" },
       h("p", { class: "accion-texto" }, a.texto),
       a.listo ? null : h("span", { class: "chip-accion falta" }, "Falta")),
@@ -45,14 +45,16 @@ function filaPrevista(a) {
     h("div", { class: "accion-botones" },
       lanzable ? h("button", { class: "boton accion-lanzar", type: "button", onclick: () => compartir(a) }, "Lanzar") : null,
       a.borrador ? h("button", { class: "boton-chico", type: "button", onclick: () => copiar(a) }, "Copiar texto") : null,
-      h("button", { class: "boton-chico", type: "button", onclick: (ev) => aPendientes(a, ev.currentTarget) }, "A Pendientes")));
+      h("button", { class: "boton-chico", type: "button", onclick: (ev) => aPendientes(a, ev.currentTarget) }, "A Pendientes"),
+      botonHecho(a, card, alCambiar)));
 }
 
-function filaAccion(a) {
-  return h("article", { class: `accion${a.listo ? " lista" : ""}` },
+function filaAccion(a, card, alCambiar) {
+  return h("article", { class: `accion${a.listo ? " lista" : ""}${a.hecho ? " hecha" : ""}` },
     h("div", { class: "accion-arriba" },
       h("p", { class: "accion-texto" }, a.texto),
-      h("span", { class: `chip-accion ${a.listo ? "lista" : "falta"}` }, a.listo ? "Listo para revisar" : "Falta")),
+      a.hecho ? h("span", { class: "chip-accion hecha" }, "✓ Hecho")
+        : h("span", { class: `chip-accion ${a.listo ? "lista" : "falta"}` }, a.listo ? "Listo para revisar" : "Falta")),
     a.detalle ? h("p", { class: "accion-detalle" }, a.detalle) : null,
     a.falta ? h("p", { class: "accion-falta" }, a.falta) : null,
     a.archivos.map((f) => h("div", { class: "accion-archivo" },
@@ -62,7 +64,27 @@ function filaAccion(a) {
     h("div", { class: "accion-botones" },
       a.borrador ? h("button", { class: "boton-chico", type: "button", onclick: () => copiar(a) }, "Copiar texto") : null,
       a.listo && (a.archivos.length || a.borrador) ? h("button", { class: "boton-chico", type: "button", onclick: () => compartir(a) }, "Compartir…") : null,
-      h("button", { class: "boton-chico", type: "button", onclick: (ev) => aPendientes(a, ev.currentTarget) }, "A Pendientes")));
+      h("button", { class: "boton-chico", type: "button", onclick: (ev) => aPendientes(a, ev.currentTarget) }, "A Pendientes"),
+      botonHecho(a, card, alCambiar)));
+}
+
+/** "Hecho" palomea la acción (se guarda en el servidor, por su texto); ya hecha, "Deshacer". */
+function botonHecho(a, card, alCambiar) {
+  return h("button", {
+    class: `boton-chico${a.hecho ? "" : " boton-hecho-chico"}`, type: "button",
+    onclick: (ev) => palomearAccion(a, card, !a.hecho, ev.currentTarget, alCambiar),
+  }, a.hecho ? "Deshacer" : "✓ Hecho");
+}
+
+async function palomearAccion(a, card, hecho, boton, alCambiar) {
+  boton.disabled = true;
+  try {
+    const d = await pedir(`/cards/${encodeURIComponent(card.id)}`, { metodo: "PATCH", cuerpo: { accion: { texto: a.texto, hecho } } });
+    alCambiar(d);
+  } catch (err) {
+    boton.disabled = false;
+    aviso(err instanceof SinConexion ? "Sin conexión: no se guardó" : "No se pudo guardar");
+  }
 }
 
 function copiar(a) {

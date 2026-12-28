@@ -53,11 +53,12 @@ export function miniatura(c, tamano) {
 }
 
 /** Lista por día (diseño B): la Bandeja en modo lista y el Historial. */
-export function listaPorDia(cards, { tipos = null, ahora = new Date() } = {}) {
+export function listaPorDia(cards, { tipos = null, ahora = new Date(), envolver = null } = {}) {
   return h("div", { class: "lista" }, agruparPorDia(cards, ahora).map((g) =>
     h("section", { class: "grupo-dia" },
       h("h2", { class: "grupo-titulo" }, g.etiqueta),
-      g.cards.map((c) => filaLista(c, tipos)))));
+      // `envolver` (la Bandeja, 28-dic-2026: deslizar.js) puede envolver cada fila, p. ej. para deslizarla.
+      g.cards.map((c) => (envolver ? envolver(c, filaLista(c, tipos)) : filaLista(c, tipos))))));
 }
 
 function filaLista(c, tipos) {

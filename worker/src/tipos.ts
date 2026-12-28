@@ -63,6 +63,8 @@ export type ResumenCard = {
   estado: "por_reenviar" | "reenviada" | "aviso";
   en_bandeja: boolean;
   nuevo: boolean;
+  /** Solo avisos: ISO UTC de "Marcar como hecho" (sale de la bandeja); null si no. */
+  hecho_en: string | null;
   roja: boolean;
   version_archivos: number; // sube en 1 cada vez que la tarjeta recibe un archivo (nombre, sha256) que no tenía
   cambio_tras_reenvio: string | null; // ISO UTC: recibió archivos nuevos teniendo algún ✓; null si ya se atendió o no aplica
@@ -88,7 +90,7 @@ export type DetalleCard = ResumenCard & {
   /** Texto del botón del link; null = "Abrir dashboard". */
   link_boton: string | null;
   /** Acciones Plaud: lo que le pidieron en la grabación y su entregable; null en las demás tarjetas. */
-  acciones: AccionPlaud[] | null;
+  acciones: (AccionPlaud & { hecho?: boolean })[] | null;
   confirmacion: boolean;
   generado: string;
   actualizado: string;

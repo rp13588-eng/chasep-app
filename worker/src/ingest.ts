@@ -213,7 +213,9 @@ export function escrituras(db: D1Database, e: Entrada, tipos: Tipo[], previa: Pr
              cambio_tras_reenvio = CASE WHEN ${agrega(14)}
                AND EXISTS (SELECT 1 FROM card_destinos WHERE card_id = cards.id AND marcado_en IS NOT NULL)
                THEN ?12 ELSE cambio_tras_reenvio END,
-             en_bandeja = CASE WHEN ${agrega(14)}
+             hecho_en = CASE WHEN ?13 = 1 THEN NULL ELSE hecho_en END,
+             en_bandeja = CASE WHEN ?13 = 1 AND hecho_en IS NOT NULL THEN 1
+               WHEN ${agrega(14)}
                AND EXISTS (SELECT 1 FROM card_destinos WHERE card_id = cards.id AND marcado_en IS NOT NULL)
                THEN 1 ELSE en_bandeja END
            WHERE id = ?1`,

@@ -2,6 +2,7 @@
 // En Todo y mosaico (12-dic-2026): el panel navy, las por reenviar sueltas y un botón por reporte (grupo de tipos).
 // Se recarga al volver a la app, cada 60 s mientras se ve y cuando una tarjeta cambia (`chasep:tarjeta`).
 // En ≥1024 px vive en el panel izquierdo y la tarjeta elegida se marca con aria-current.
+import { filaDeslizable } from "./deslizar.js";
 import { pedir, pedirPortal, SinConexion } from "./api.js";
 import { analizar, ir, irABuscar } from "./rutas.js";
 import { obtener } from "./sesion.js";
@@ -338,7 +339,7 @@ export function vistaBandeja({ soloLectura = false } = {}) {
       if (!p && !resto.length) partes.push(mensaje(mensajeFiltro(filtro)));
       partes.push(mas);
     } else {
-      partes.push(cards.length ? listaPorDia(cards, { tipos, ahora }) : mensaje(mensajeFiltro(filtro)), mas);
+      partes.push(cards.length ? listaPorDia(cards, { tipos, ahora, envolver: soloLectura ? null : filaDeslizable }) : mensaje(mensajeFiltro(filtro)), mas);
     }
     return partes.filter(Boolean); // replaceChildren escribiría "null" por cada hueco
   }

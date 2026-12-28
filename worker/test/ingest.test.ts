@@ -276,8 +276,8 @@ describe("POST /ingest", () => {
       const token = await sesionDePrueba();
       const d = await (await pedir("/cards/plaud-1", { headers: { Authorization: `Bearer ${token}` } })).json<{ acciones: unknown[] }>();
       expect(d.acciones).toEqual([
-        { ...accion, borrador: null, falta: null, origen: "pedido", por_que: null },
-        { texto: "Confirmar el salón", pidio: null, para: null, estado: "falta", entregables: [], borrador: null, falta: "No hay datos del salón en los reportes", origen: "pedido", por_que: null },
+        { ...accion, borrador: null, falta: null, origen: "pedido", por_que: null, hecho: false },
+        { texto: "Confirmar el salón", pidio: null, para: null, estado: "falta", entregables: [], borrador: null, falta: "No hay datos del salón en los reportes", origen: "pedido", por_que: null, hecho: false },
       ]);
     });
 

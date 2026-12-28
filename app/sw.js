@@ -72,7 +72,7 @@ const ARCHIVOS_SHELL = [
   "js/lideres-logica.js",
   "js/oficina.js",
   "js/oficina-logica.js",
-  "js/plaud.js", "js/plaud-logica.js",
+  "js/plaud.js", "js/plaud-logica.js", "js/deslizar.js",
   "js/vigia-logica.js",
   "js/widgets-logica.js",
   "js/budget-hoja.js",

@@ -40,3 +40,11 @@ test("previstas aparte de los pedidos", () => {
   assert.equal(resumenPrevistas(previstas), "1 lista para lanzar");
   assert.equal(resumenPrevistas([]), "");
 });
+
+test("acciones palomeadas (28-dic-2026): hecho viene del servidor y el resumen cuenta las hechas", () => {
+  const [a, b] = accionesDe({ acciones: [{ texto: "A", estado: "falta", hecho: true }, { texto: "B", estado: "listo" }] });
+  assert.equal(a.hecho, true);
+  assert.equal(b.hecho, false);
+  assert.equal(resumenAcciones([a, b]), "1 de 2 hechas");
+  assert.equal(resumenAcciones([a]), "1 acción hecha");
+});

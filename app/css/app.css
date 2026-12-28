@@ -1260,6 +1260,27 @@ a.pendiente-textos b { color: var(--navy); }
 .acciones-plaud-grupo { display: flex; flex-direction: column; gap: 16px; }
 .acciones-plaud.previstas { border: 1px solid color-mix(in srgb, var(--azul) 50%, transparent); }
 .accion-intro { margin: 0; font-size: 13px; color: var(--plata); }
+
+/* "Marcar como hecho" (28-dic-2026): avisos en el detalle y acciones Plaud palomeadas. */
+.detalle-hecho[hidden] { display: none; }
+.boton-hecho { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.hecho-listo { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 14px;
+  background: color-mix(in srgb, var(--verde) 12%, transparent); }
+.hecho-texto { display: inline-flex; align-items: center; gap: 6px; color: var(--verde); font-weight: 700; font-size: 14px; }
+.accion.hecha { opacity: 0.6; }
+.accion.hecha .accion-texto { text-decoration: line-through; }
+.chip-accion.hecha { color: var(--verde); background: color-mix(in srgb, var(--verde) 14%, transparent); }
+.boton-hecho-chico { color: var(--verde); }
+/* Deslizar una fila de la Bandeja (deslizar.js): "✓ Hecho" o "✓ Reenviado" atrás. */
+.fila-desliza { position: relative; overflow: hidden; }
+.fila-desliza .desliza-frente { z-index: 1; background: var(--panel-solido); touch-action: pan-y; -webkit-user-select: none; user-select: none; transition: transform 0.2s ease; }
+.fila-desliza.deslizando .desliza-frente { transition: none; }
+.fila-desliza + .fila-desliza .fila::before, .fila + .fila-desliza .fila::before, .fila-desliza + .fila::before {
+  content: ""; position: absolute; top: 0; left: 76px; right: 0; height: 1px; background: var(--fondo); }
+.desliza-accion { position: absolute; top: 0; bottom: 0; right: 0; width: 104px; border: 0; background: var(--azul-boton); color: #FFFFFF;
+  font: inherit; font-size: 14px; font-weight: 700; }
+.desliza-accion.hecho { background: #157A52; }
+.fila-desliza.marcando { opacity: 0.5; pointer-events: none; }
 .accion.prevista { border-color: color-mix(in srgb, var(--azul) 35%, transparent); }
 .accion-lanzar { padding: 8px 22px; }
 

@@ -33,6 +33,7 @@ export function accionesDe(card) {
     fecha: fechaLimite(a.para),
     prevista: a.origen === "prevista",
     porQue: a.por_que || null,
+    hecho: a.hecho === true,
   }));
 }
 
@@ -51,6 +52,9 @@ export function resumenPrevistas(previstas) {
 export function resumenAcciones(acciones) {
   const n = acciones.length;
   if (!n) return "";
+  const hechas = acciones.filter((a) => a.hecho).length;
+  if (hechas === n) return `${n} ${n === 1 ? "acción hecha" : "acciones hechas"}`;
+  if (hechas) return `${hechas} de ${n} hechas`;
   const listas = acciones.filter((a) => a.listo).length;
   const faltan = n - listas;
   return [`${n} ${n === 1 ? "acción" : "acciones"}`, listas ? `${listas} ${listas === 1 ? "lista" : "listas"} para revisar` : null,
