@@ -3,6 +3,7 @@
 Ninguna prueba abre Recordatorios: `crear` se prueba con un `correr` falso y el cliente con un doble."""
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -69,9 +70,47 @@ class PruebaCrear(unittest.TestCase):
             recordatorio.crear(dict(R, vence="29-12-2026"), correr=Corredor())
 
 
+class ClienteSinMarca(ClienteFalso):
+    """El Worker entrega la orden pero no deja marcarla hecha (p. ej. D1 sin escrituras, 28-dic-2026)."""
+
+    def __init__(self, pendientes, fallas):
+        super().__init__(pendientes)
+        self.fallas = fallas
+
+    def recordatorio_hecho(self, uid):
+        if self.fallas > 0:
+            self.fallas -= 1
+            raise ErrorRed("el Worker respondió 500")
+        super().recordatorio_hecho(uid)
+
+
 class PruebaRevisar(unittest.TestCase):
     def setUp(self):
         recordatorio._ultima = recordatorio._pausa_hasta = None
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self._antes = recordatorio.CREADOS
+        recordatorio.CREADOS = Path(self.tmp.name) / "recordatorios-creados.json"
+        self.addCleanup(setattr, recordatorio, "CREADOS", self._antes)
+
+    def test_si_no_se_pudo_marcar_no_lo_vuelve_a_crear(self):
+        # El 28-dic-2026 el Worker no dejó marcar la orden por 55 min y salieron 55 recordatorios iguales.
+        cli, c = ClienteSinMarca([R], fallas=3), Corredor()
+        with self.assertLogs("chasep", level="ERROR"):
+            for t in (100.0, 161.0, 222.0):
+                self.assertEqual(recordatorio.revisar(cli, ahora=lambda t=t: t, correr=c), 0)
+        self.assertEqual(recordatorio.revisar(cli, ahora=lambda: 283.0, correr=c), 1)
+        self.assertEqual(len(c.llamadas), 1)
+        self.assertEqual(cli.hechos, ["oficina-2026-12-2"])
+        self.assertFalse(recordatorio.CREADOS.exists() and "oficina-2026-12-2" in recordatorio.CREADOS.read_text())
+
+    def test_lo_creado_sin_marcar_sobrevive_a_un_reinicio(self):
+        cli, c = ClienteSinMarca([R], fallas=1), Corredor()
+        with self.assertLogs("chasep", level="ERROR"):
+            recordatorio.revisar(cli, ahora=lambda: 100.0, correr=c)
+        recordatorio._ultima = None  # el watcher se reinicia: solo queda el archivo
+        self.assertEqual(recordatorio.revisar(cli, ahora=lambda: 5.0, correr=c), 1)
+        self.assertEqual(len(c.llamadas), 1)
 
     def test_crea_y_marca_hecho_una_vez(self):
         cli, c = ClienteFalso([R]), Corredor()

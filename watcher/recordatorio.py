@@ -8,13 +8,16 @@ solo si el recordatorio se creó; si falla, se reintenta en la siguiente vuelta.
 """
 from __future__ import annotations
 
+import json
 import logging
+import os
 import re
 import subprocess
 import time
 from typing import Callable, Optional
 
 from cliente import ErrorPermanente, ErrorRed
+from constantes import RAIZ
 
 log = logging.getLogger("chasep")
 
@@ -43,6 +46,31 @@ end run
 _ultima: Optional[float] = None
 _pausa_hasta: Optional[float] = None
 
+# Órdenes ya creadas en Recordatorios que el Worker aún no deja marcar hechas. El 28-dic-2026 el Worker respondió 500
+# (D1 sin escrituras) por 55 min y cada vuelta volvió a crear el mismo recordatorio: salieron 55 iguales.
+CREADOS = RAIZ / "estado/recordatorios-creados.json"
+
+
+def _leer_creados() -> set:
+    try:
+        datos = json.loads(CREADOS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return {u for u in datos if isinstance(u, str)} if isinstance(datos, list) else set()
+
+
+def _guardar_creados(creados: set) -> None:
+    try:
+        if not creados:
+            CREADOS.unlink(missing_ok=True)
+            return
+        CREADOS.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CREADOS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(sorted(creados)), encoding="utf-8")
+        os.replace(tmp, CREADOS)
+    except OSError as error:
+        log.error("RECORDATORIO no pude guardar %s (%s)", CREADOS.name, error)
+
 
 def crear(r: dict, correr: Callable = subprocess.run) -> None:
     """Crea un recordatorio. Lanza ValueError con datos malos y RuntimeError si osascript falla."""
@@ -70,10 +98,18 @@ def revisar(cliente, ahora: Callable[[], float] = time.monotonic, correr: Callab
     except (ErrorRed, ErrorPermanente):
         return 0
     hechos = 0
+    creados = _leer_creados()
     for r in pendientes:
         try:
-            crear(r, correr)
-            cliente.recordatorio_hecho(r["uid"])
+            uid = r["uid"]
+            if uid not in creados:
+                crear(r, correr)
+                # Se anota antes de marcarla en el Worker: si marcarla falla, la siguiente vuelta solo reintenta la marca.
+                creados.add(uid)
+                _guardar_creados(creados)
+            cliente.recordatorio_hecho(uid)
+            creados.discard(uid)
+            _guardar_creados(creados)
             log.info("RECORDATORIO creado %s", r.get("uid"))
             hechos += 1
         except subprocess.TimeoutExpired as error:
