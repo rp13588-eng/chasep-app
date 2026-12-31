@@ -1655,3 +1655,11 @@ a.pendiente-textos b { color: var(--navy); }
 :root[data-tema="claro"] .w-barra-cerca { background: #8C98AE; }
 :root[data-tema="claro"] .w-barra-atrasado { background: #D63B3B; }
 :root[data-tema="claro"] .w-barra.con-raya::after { background: #0E2350; }
+
+/* Seguir correos (30-dic-2026): la sección de Mis avisos (seguimientos.js). */
+.seguir .texto-suave { margin: -6px 0 0; }
+.seguir-lista { display: flex; flex-direction: column; gap: 8px; }
+.seguir-historial { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.seguir-historial li { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; border-left: 2px solid var(--linea); }
+.seguir-historial a { color: var(--azul); font-size: 13px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.seguir-historial small { color: var(--plata); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }

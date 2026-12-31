@@ -8,6 +8,7 @@ import { textoErrorCarga } from "./logica.js";
 import { h, icono, aviso } from "./ui.js";
 import { mensajePanel, esqueleto } from "./lista.js";
 import { LIMITE_PREGUNTA_MS } from "./pregunta-logica.js";
+import { seccionSeguimientos } from "./seguimientos.js";
 import {
   CONCEPTOS, MAX_TEXTO, textoRegla, textoActual, textoAviso, estadoLibre, ultimoLibre, textoListo, notaVigilancia, validarCifra,
   textoErrorEntender, textoErrorGuardar,
@@ -26,10 +27,13 @@ export function vistaMisAvisos({ soloLectura = false } = {}) {
 
   const contenido = h("div", { class: "mis-avisos-contenido" });
   const caja = soloLectura ? null : cajaAviso();
+  // Seguir correos (30-dic-2026): su propia sección, arriba de la caja de avisos (seguimientos.js).
+  const seguir = seccionSeguimientos({ soloLectura });
   const vista = h("section", { class: "vista mis-avisos" },
     h("a", { class: "regresar", href: "#/ajustes", "aria-label": "Regresar a Ajustes" }, icono(REGRESAR, 18), "Ajustes"),
     h("header", { class: "encabezado" }, h("span", { class: "marca" }, "CHASEP REPORTES"), h("h1", { class: "titulo" }, "Mis avisos"),
       h("span", { class: "subtitulo" }, "Te aviso cuando se cumpla, sin repetirte lo mismo.")),
+    seguir.panel,
     caja?.panel,
     contenido);
 
@@ -254,5 +258,7 @@ export function vistaMisAvisos({ soloLectura = false } = {}) {
   }
 
   cargar();
+  seguir.cargar();
+  requestAnimationFrame(() => seguir.enfocar());
   return vista;
 }

@@ -21,6 +21,8 @@ import {
   textoPermisosGoogle, filtroCon, filtroCompleto, entraCorreo, dominioDeCorreo, entradaFiltro,
 } from "./correo-logica.js";
 import { h, icono, aviso } from "./ui.js";
+import { seguirCorreo } from "./seguimientos.js";
+import { borradorSeguir } from "./seguimientos-logica.js";
 import { botonCargarMas, mensajePanel, esqueleto } from "./lista.js";
 
 const RECARGA_MS = 120000;
@@ -668,6 +670,11 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
         boton("no", "No era")));
   }
 
+  /** "Seguir" (30-dic-2026): abre Mis avisos con "<remitente>: <asunto>" en el cuadro de Seguir correos. */
+  function botonSeguir(d) {
+    return soloLectura ? null : h("button", { class: "boton-chico", type: "button", onclick: () => seguirCorreo(borradorSeguir(d.de, d.asunto)) }, "Seguir");
+  }
+
   function botonesLector() {
     const d = detalle;
     const sinCambios = soloLectura || ocupado;
@@ -676,7 +683,8 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
       const mail = enlaceMail(d.message_id);
       return h("div", { class: "correo-acciones" },
         mail ? h("a", { class: "boton-chico", href: mail }, icono(ABRIR, 16), "Abrir en Mail") : null,
-        h("button", { class: "boton-chico", type: "button", disabled: sinCambios, onclick: alternarLeido }, d.no_leido ? "Marcar leído" : "Marcar no leído"));
+        h("button", { class: "boton-chico", type: "button", disabled: sinCambios, onclick: alternarLeido }, d.no_leido ? "Marcar leído" : "Marcar no leído"),
+        botonSeguir(d));
     }
     const botones = h("div", { class: "correo-acciones" },
       d.respuesta?.para.length && !respuesta?.abierta
@@ -696,7 +704,8 @@ export function vistaCorreo({ soloLectura = false, id = null } = {}) {
         : null,
       d.de?.correo
         ? h("button", { class: "boton-chico", type: "button", disabled: sinCambios, onclick: () => { confirmandoFiltro = true; confirmandoArchivar = false; pintarLector(); } }, "No ver más")
-        : null);
+        : null,
+      botonSeguir(d));
     if (confirmandoFiltro) {
       const correoDe = d.de.correo;
       const dominio = dominioDeCorreo(correoDe);
