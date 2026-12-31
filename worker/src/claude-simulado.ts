@@ -141,6 +141,7 @@ async function contestarSimulado(entrada: RequestInfo | URL, init?: RequestInit)
   }
   // Avisos libres: ningún veredicto; las pruebas que necesitan uno fuerzan la respuesta.
   if (cuerpo.system?.startsWith("Vigilas avisos")) return mensajeClaude(JSON.stringify({ avisos: [] }));
+  if (cuerpo.system?.startsWith("Sigues correos")) return mensajeClaude(JSON.stringify({ seguimiento: null, titulo: "", que_paso: "", final: false }));
   // Resumen de las 6:00: una línea por reporte con su KPI (budget → budget, CHASEP interno → mes, HyCite → hycite).
   if (cuerpo.system?.startsWith("Escribes la sección de Ventas")) {
     const temas: Record<string, string> = { "Reporte de budget": "budget", "Reporte CHASEP interno": "mes", "Reporte HyCite": "hycite" };
