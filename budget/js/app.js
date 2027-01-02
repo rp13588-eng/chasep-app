@@ -64,6 +64,12 @@ function mensaje(texto) {
 async function cargar(mes) {
   const q = mes && mes !== estado?.hoy?.slice(0, 7) ? `?mes=${mes}` : "";
   estado = await pedir(`/budget-lider/estado${q}`);
+  // Ensayo abierto en otro equipo (sin día elegido): arranca en el día del último corte, no en el día real.
+  const ultimo = estado.cortes.at(-1)?.dia;
+  if (estado.ensayo && !q && !localStorage.getItem(DIA_ENSAYO) && ultimo && ultimo > estado.hoy) {
+    localStorage.setItem(DIA_ENSAYO, ultimo);
+    estado = await pedir("/budget-lider/estado");
+  }
   mesVisto = estado.mes;
 }
 
@@ -90,8 +96,8 @@ function proximo(dow) {
 }
 
 async function simular(dia) {
-  if (dia) sessionStorage.setItem(DIA_ENSAYO, dia);
-  else sessionStorage.removeItem(DIA_ENSAYO);
+  if (dia) localStorage.setItem(DIA_ENSAYO, dia);
+  else localStorage.removeItem(DIA_ENSAYO);
   try { await cargar(); pintar(); } catch (e) { error(e); }
 }
 
@@ -111,6 +117,63 @@ function panelEnsayo() {
     } }, "Borrar ensayo y empezar de nuevo"));
 }
 
+/** Compras o volumen del mes: cifra, compromiso, barra con la raya del esperado y semáforo. */
+function panelAvance(t, c, esperado) {
+  const sem = c === "comp" ? t.semaforo : t.semaforoVol;
+  return h("section", { class: "panel" },
+    h("div", { class: "etiqueta" }, c === "comp" ? "Compras del mes" : "Volumen del mes"),
+    h("div", {}, h("span", { class: "cifra-grande cifra" }, pesos(t[c])), t.compromiso[c] ? h("span", { class: "de cifra" }, `de ${pesos(t.compromiso[c])}`) : h("span", { class: "de" }, "sin compromiso")),
+    barra(t.avance[c], esperado, sem),
+    h("div", { class: "fila linea" },
+      h("span", {}, h("b", { class: "cifra" }, porciento(t.avance[c])), " lleva · debería ", h("b", { class: "cifra" }, porciento(esperado))),
+      sem ? h("span", { class: `chip ${sem}` }, SEMAFORO[sem]) : null));
+}
+
+const mini = (etiqueta, n, s) => h("div", { class: "mini" }, h("div", { class: "etiqueta" }, etiqueta), h("div", { class: "n cifra" }, n), s ? h("div", { class: "s" }, s) : null);
+
+/** El % con su color y una barra chica: para tablas y para la captura. */
+const celdaAvance = (avance, esperado, sem) =>
+  h("div", { class: "celda-avance" }, h("b", { class: `cifra ${sem ?? ""}` }, porciento(avance)), avance === null ? null : barra(avance, esperado, sem, true));
+
+/** iPhone: compañías que se abren y cierran. */
+function listaCompanias(r) {
+  return h("section", { class: "panel solo-movil", style: "padding-top:4px;padding-bottom:4px" }, r.companias.map((c) => {
+    const abierta = abiertas.has(c.nombre);
+    return h("div", { class: "compania" },
+      h("button", { "aria-expanded": String(abierta), onclick: () => { abierta ? abiertas.delete(c.nombre) : abiertas.add(c.nombre); pintar(); } },
+        h("div", { class: "fila" },
+          h("div", {}, h("div", { class: "nombre" }, `${abierta ? "▾" : "▸"} ${c.nombre}`),
+            h("div", { class: "s cifra" }, `${c.personas.dist} dist · ${pesos(c.comp)}${c.compromiso.comp ? ` de ${pesos(c.compromiso.comp)}` : ""}`)),
+          h("div", { style: "text-align:right" }, h("b", { class: `cifra ${c.semaforo ?? ""}` }, porciento(c.avance.comp)),
+            h("div", { class: "s" }, "vol ", h("span", { class: `cifra ${c.semaforoVol ?? ""}` }, porciento(c.avance.vol)))))),
+      abierta ? c.dist.map((d) => h("button", { class: "dist", onclick: () => ir(`#/d/${d.id}`) },
+        h("div", { class: "fila" },
+          h("div", {}, h("div", {}, `${d.numero ? `${d.numero} ` : ""}${d.nombre}`),
+            h("div", { class: "s cifra" }, `${pesos(d.comp)}${d.compromiso.comp ? ` de ${pesos(d.compromiso.comp)}` : " · sin compromiso"} · EMP ${d.emp} · RP ${d.rp}`)),
+          h("div", { style: "text-align:right" }, h("b", { class: `cifra ${d.semaforo ?? ""}` }, porciento(d.avance.comp)),
+            h("div", { class: "s cifra" }, "vol ", h("span", { class: d.semaforoVol ?? "" }, porciento(d.avance.vol)), d.mov.avisos.length ? " ⚠" : ""))))) : null);
+  }));
+}
+
+/** Mac: tabla completa, compañía por compañía, con compras y volumen lado a lado. */
+function tablaCompanias(r) {
+  const fila = (x, clase, onclick) => h("tr", { class: clase, onclick },
+    h("td", { class: "nom" }, x.nombreFila),
+    h("td", { class: "cifra" }, pesos(x.comp)), h("td", { class: "cifra tenue" }, x.compromiso.comp ? pesos(x.compromiso.comp) : "—"), h("td", {}, celdaAvance(x.avance.comp, r.esperado, x.semaforo)),
+    h("td", { class: "cifra" }, pesos(x.vol)), h("td", { class: "cifra tenue" }, x.compromiso.vol ? pesos(x.compromiso.vol) : "—"), h("td", {}, celdaAvance(x.avance.vol, r.esperado, x.semaforoVol)),
+    h("td", { class: "cifra" }, nuevoSpan(x.mov.comp.nuevo)), h("td", { class: "cifra" }, nuevoSpan(x.mov.vol.nuevo)),
+    h("td", { class: "cifra" }, pesos(x.prem)), h("td", { class: "cifra" }, x.emp ?? x.personas?.emp), h("td", { class: "cifra" }, x.rp ?? x.personas?.rp));
+  const cab = ["Distribuidor", "Compras", "Compromiso", "Avance", "Volumen", "Compromiso", "Avance", "Compras nuevo", "Volumen nuevo", "Prem", "EMP", "RP"];
+  return h("section", { class: "panel solo-ancho tabla-panel" },
+    h("table", { class: "tabla" },
+      h("thead", {}, h("tr", {}, h("th"), h("th", { colspan: "3", class: "grupo" }, "Compras"), h("th", { colspan: "3", class: "grupo" }, "Volumen"), h("th", { colspan: "2", class: "grupo" }, "Este corte"), h("th", { colspan: "3" })),
+        h("tr", {}, cab.map((t) => h("th", {}, t)))),
+      r.companias.map((c) => h("tbody", {},
+        fila({ ...c, nombreFila: `${c.nombre} · ${c.personas.dist} dist` }, "subtotal"),
+        c.dist.map((d) => fila({ ...d, nombreFila: [`${d.numero ? `${d.numero} ` : ""}${d.nombre}`, d.mov.avisos.length ? h("span", { class: "chip aviso", style: "margin-left:6px" }, "⚠") : null] }, "dist-fila", () => ir(`#/d/${d.id}`))))),
+      h("tfoot", {}, fila({ ...r.total, nombreFila: "Total" }, "total"))));
+}
+
 function vistaResumen() {
   const r = resumen(estado);
   const t = r.total;
@@ -128,50 +191,31 @@ function vistaResumen() {
     nodos.push(h("div", { class: "mensaje" }, "Aún no hay distribuidores en este budget."));
   } else {
     nodos.push(
-      h("section", { class: "panel" },
-        h("div", { class: "etiqueta" }, "Compras del mes"),
-        h("div", {}, h("span", { class: "cifra-grande cifra" }, pesos(t.comp)), t.compromiso.comp ? h("span", { class: "de cifra" }, `de ${pesos(t.compromiso.comp)}`) : h("span", { class: "de" }, "sin compromiso")),
-        barra(t.avance.comp, r.esperado, t.semaforo),
-        h("div", { class: "fila linea" },
-          h("span", {}, h("b", { class: "cifra" }, porciento(t.avance.comp)), " lleva · debería ", h("b", { class: "cifra" }, porciento(r.esperado))),
-          t.semaforo ? h("span", { class: `chip ${t.semaforo}` }, SEMAFORO[t.semaforo]) : null)),
-      h("section", { class: "panel" },
-        h("div", { class: "fila" }, h("div", { class: "etiqueta" }, r.anterior ? `Lo que sumó el corte (vs ${fechaCorta(r.anterior)})` : "Lo que sumó el primer corte del mes"),
-          t.avisos ? h("span", { class: "chip aviso" }, `${t.avisos} por revisar`) : null),
-        h("div", { class: "dos linea", style: "margin-top:6px" },
-          ["comp", "vol"].map((c) => h("div", {}, CONCEPTO[c], h("br"),
-            nuevoSpan(t.mov[c].nuevo), " nuevo", h("br"),
-            h("span", { class: "archivo cifra" }, pesos(t.mov[c].archivado)), " se archivó")))),
-      h("div", { class: "tres" },
-        h("div", { class: "mini" }, h("div", { class: "etiqueta" }, "Volumen"), h("div", { class: "n cifra" }, pesos(t.vol)), h("div", { class: "s cifra" }, t.compromiso.vol ? `${porciento(t.avance.vol)} de ${pesos(t.compromiso.vol)}` : "sin compromiso")),
-        h("div", { class: "mini" }, h("div", { class: "etiqueta" }, "Premiums"), h("div", { class: "n cifra" }, pesos(t.prem)), h("div", { class: "s" }, "del mes")),
-        h("div", { class: "mini" }, h("div", { class: "etiqueta" }, "Vol ÷ comp"), h("div", { class: "n cifra" }, t.relacion === null ? "—" : t.relacion.toFixed(1)), h("div", { class: "s" }, "relación"))),
-      h("div", { class: "tres" },
-        h("div", { class: "mini" }, h("div", { class: "etiqueta" }, "Distrib."), h("div", { class: "n cifra" }, t.personas.dist)),
-        h("div", { class: "mini" }, h("div", { class: "etiqueta" }, "EMP"), h("div", { class: "n cifra" }, t.personas.emp)),
-        h("div", { class: "mini" }, h("div", { class: "etiqueta" }, "RP"), h("div", { class: "n cifra" }, t.personas.rp))),
-      h("section", { class: "panel" },
-        h("div", { class: "etiqueta", style: "margin-bottom:6px" }, "Promedios"),
-        h("div", { class: "dos linea" },
-          h("div", {}, "Compras por dist.", h("br"), h("b", { class: "cifra" }, pesos(t.promedios.comp))),
-          h("div", {}, "Volumen por dist.", h("br"), h("b", { class: "cifra" }, pesos(t.promedios.vol))),
-          h("div", {}, "Personas por dist.", h("br"), h("b", { class: "cifra" }, t.promedios.personas.toFixed(1))),
-          h("div", {}, "Compras por persona", h("br"), h("b", { class: "cifra" }, t.promedios.compPersona === null ? "—" : pesos(t.promedios.compPersona))))),
-      h("section", { class: "panel", style: "padding-top:4px;padding-bottom:4px" }, r.companias.map((c) => {
-        const abierta = abiertas.has(c.nombre);
-        return h("div", { class: "compania" },
-          h("button", { "aria-expanded": String(abierta), onclick: () => { abierta ? abiertas.delete(c.nombre) : abiertas.add(c.nombre); pintar(); } },
-            h("div", { class: "fila" },
-              h("div", {}, h("div", { class: "nombre" }, `${abierta ? "▾" : "▸"} ${c.nombre}`),
-                h("div", { class: "s cifra" }, `${c.personas.dist} dist · ${pesos(c.comp)}${c.compromiso.comp ? ` de ${pesos(c.compromiso.comp)}` : ""}`)),
-              h("div", { style: "text-align:right" }, h("b", { class: `cifra ${c.semaforo ?? ""}` }, porciento(c.avance.comp)), h("div", { class: "s" }, nuevoSpan(c.mov.comp.nuevo))))),
-          abierta ? c.dist.map((d) => h("button", { class: "dist", onclick: () => ir(`#/d/${d.id}`) },
-            h("div", { class: "fila" },
-              h("div", {}, h("div", {}, `${d.numero ? `${d.numero} ` : ""}${d.nombre}`),
-                h("div", { class: "s cifra" }, `${pesos(d.comp)}${d.compromiso.comp ? ` de ${pesos(d.compromiso.comp)}` : " · sin compromiso"} · EMP ${d.emp} · RP ${d.rp}`)),
-              h("div", { style: "text-align:right" }, h("b", { class: `cifra ${d.semaforo ?? ""}` }, porciento(d.avance.comp)),
-                h("div", { class: "s cifra" }, nuevoSpan(d.mov.comp.nuevo), d.mov.avisos.length ? " ⚠" : ""))))) : null);
-      })),
+      h("div", { class: "tablero" },
+        panelAvance(t, "comp", r.esperado),
+        panelAvance(t, "vol", r.esperado),
+        h("section", { class: "panel" },
+          h("div", { class: "fila" }, h("div", { class: "etiqueta" }, r.anterior ? `Lo que sumó el corte (vs ${fechaCorta(r.anterior)})` : "Lo que sumó el primer corte del mes"),
+            t.avisos ? h("span", { class: "chip aviso" }, `${t.avisos} por revisar`) : null),
+          h("div", { class: "dos linea", style: "margin-top:6px" },
+            ["comp", "vol"].map((c) => h("div", {}, CONCEPTO[c], h("br"),
+              nuevoSpan(t.mov[c].nuevo), " nuevo", h("br"),
+              h("span", { class: "archivo cifra" }, pesos(t.mov[c].archivado)), " se archivó")))),
+        h("section", { class: "panel promedios" },
+          h("div", { class: "etiqueta", style: "margin-bottom:6px" }, "Promedios"),
+          h("div", { class: "dos linea" },
+            h("div", {}, "Compras por dist.", h("br"), h("b", { class: "cifra" }, pesos(t.promedios.comp))),
+            h("div", {}, "Volumen por dist.", h("br"), h("b", { class: "cifra" }, pesos(t.promedios.vol))),
+            h("div", {}, "Personas por dist.", h("br"), h("b", { class: "cifra" }, t.promedios.personas.toFixed(1))),
+            h("div", {}, "Compras por persona", h("br"), h("b", { class: "cifra" }, t.promedios.compPersona === null ? "—" : pesos(t.promedios.compPersona))))),
+        h("div", { class: "minis" },
+          mini("Premiums", pesos(t.prem), "del mes"),
+          mini("Vol ÷ comp", t.relacion === null ? "—" : t.relacion.toFixed(1), "relación"),
+          mini("Distrib.", t.personas.dist),
+          mini("EMP", t.personas.emp),
+          mini("RP", t.personas.rp))),
+      listaCompanias(r),
+      tablaCompanias(r),
     );
   }
   nodos.push(h("div", { class: "pie-fijo" }, h("div", {},
@@ -226,24 +270,42 @@ function textoAvisos(avisos) {
   });
 }
 
-function resultadoDe(d) {
+/** Un concepto (compras o volumen) de un distribuidor o una compañía, en vivo: lo que sumó y cómo va contra su compromiso. */
+function avanceEnVivo(x, c, esperado) {
+  const sem = c === "comp" ? x.semaforo : x.semaforoVol;
+  const m = x.mov[c];
+  return h("div", { class: "av" },
+    h("div", { class: "fila" }, h("b", {}, CONCEPTO[c]),
+      x.compromiso[c] ? h("span", { class: `cifra ${sem ?? ""}`, style: "font-weight:800" }, porciento(x.avance[c])) : h("span", { class: "s" }, "sin compromiso")),
+    x.compromiso[c] ? barra(x.avance[c], esperado, sem, true) : null,
+    h("div", { class: "s cifra" }, pesos(x[c]), x.compromiso[c] ? ` de ${pesos(x.compromiso[c])}` : ""),
+    h("div", { class: "s cifra" }, nuevoSpan(m.nuevo), " nuevo · ", h("span", { class: "archivo" }, pesos(m.archivado)), " archivó"));
+}
+
+function resultadoDe(d, esperado) {
   const malo = CAMPOS.some(([k]) => Number.isNaN(leerPesos(captura.valores[d.id][k])));
   if (malo) return [h("div", { class: "avisos" }, "Revisa las cifras marcadas: solo números, sin signo de menos.")];
-  const m = d.mov;
-  const nodos = [h("div", { class: "resultado" },
-    h("b", {}, "Este corte: "), "compras ", nuevoSpan(m.comp.nuevo), " nuevo · ", h("span", { class: "archivo cifra" }, pesos(m.comp.archivado)), " se archivó",
-    h("br"), "volumen ", nuevoSpan(m.vol.nuevo), " nuevo · ", h("span", { class: "archivo cifra" }, pesos(m.vol.archivado)), " se archivó",
-    d.avance.comp !== null ? [" · avance ", h("b", { class: "cifra" }, porciento(d.avance.comp))] : null)];
-  if (m.avisos.length) nodos.push(h("div", { class: "avisos" }, "⚠ ", textoAvisos(m.avisos).join(" ")));
+  const nodos = [h("div", { class: "avances" }, avanceEnVivo(d, "comp", esperado), avanceEnVivo(d, "vol", esperado))];
+  if (d.mov.avisos.length) nodos.push(h("div", { class: "avisos" }, "⚠ ", textoAvisos(d.mov.avisos).join(" ")));
   return nodos;
 }
+
+/** Lo de la compañía en su encabezado, también en vivo. */
+const cabeceraCompania = (c, esperado) => [
+  h("span", { class: "nombre" }, c.nombre),
+  h("span", { class: "s cifra" }, "Compras ", h("b", { class: c.semaforo ?? "" }, pesos(c.comp)), c.compromiso.comp ? ` · ${porciento(c.avance.comp)}` : "",
+    "  ·  Volumen ", h("b", { class: c.semaforoVol ?? "" }, pesos(c.vol)), c.compromiso.vol ? ` · ${porciento(c.avance.vol)}` : ""),
+];
 
 function pieCaptura(r) {
   const t = r.total;
   const malos = r.dist.filter((d) => CAMPOS.some(([k]) => Number.isNaN(leerPesos(captura.valores[d.id][k])))).length;
-  return h("div", {},
-    h("div", { class: "linea" }, "Compras ", nuevoSpan(t.mov.comp.nuevo), " nuevo · ", h("span", { class: "archivo cifra" }, pesos(t.mov.comp.archivado)), " se archivó",
-      t.avisos ? h("span", { class: "chip aviso", style: "margin-left:6px" }, `${t.avisos} por revisar`) : null),
+  const parte = (c) => h("span", {}, CONCEPTO[c], " ", h("b", { class: `cifra ${(c === "comp" ? t.semaforo : t.semaforoVol) ?? ""}` }, pesos(t[c])),
+    t.compromiso[c] ? h("span", { class: "cifra" }, ` (${porciento(t.avance[c])})`) : null, " · ", nuevoSpan(t.mov[c].nuevo), " nuevo");
+  return h("div", { class: "pie-captura" },
+    h("div", { class: "linea" }, parte("comp"), h("span", { class: "sep" }, "   "), parte("vol"),
+      t.avisos ? h("span", { class: "chip aviso", style: "margin-left:6px" }, `${t.avisos} por revisar`) : null,
+      h("span", { class: "s" }, ` · debería ${porciento(r.esperado)}`)),
     h("button", { class: "boton", id: "guardar", disabled: malos > 0, onclick: guardarCorte }, malos ? "Revisa las cifras marcadas" : "Guardar corte"));
 }
 
@@ -255,19 +317,21 @@ function vistaCaptura() {
   const pie = h("div", { class: "pie-fijo" }, pieCaptura(r));
   const recalcular = () => {
     const r2 = resumen(estadoCaptura(), { hoy: estado.hoy, valores: valoresCaptura() });
-    for (const d of r2.dist) document.getElementById(`res-${d.id}`)?.replaceChildren(...resultadoDe(d));
+    for (const d of r2.dist) document.getElementById(`res-${d.id}`)?.replaceChildren(...resultadoDe(d, r2.esperado));
+    r2.companias.forEach((c, n) => document.getElementById(`cab-${n}`)?.replaceChildren(...cabeceraCompania(c, r2.esperado)));
     pie.replaceChildren(pieCaptura(r2));
   };
+  const antesTxt = base.anterior ? fechaCorta(base.anterior) : "Antes";
   const nodos = [
     h("button", { class: "volver", onclick: () => salirCaptura() }, "‹ Resumen"),
     h("header", { class: "encabezado" }, logo(estado.budget), h("div", {}, h("h1", {}, `Corte ${fechaCorta(estado.hoy)}`),
       h("div", { class: "sub" }, base.anterior ? `Escribe lo que lleva el mes. Se compara contra el ${fechaCorta(base.anterior)}.` : "Primer corte del mes: escribe lo que lleva cada distribuidor."))),
   ];
-  for (const c of r.companias) {
-    nodos.push(h("h2", { class: "etiqueta", style: "margin:14px 4px 6px" }, c.nombre));
+  r.companias.forEach((c, n) => {
+    nodos.push(h("h2", { class: "cab-compania", id: `cab-${n}` }, cabeceraCompania(c, r.esperado)));
     for (const d0 of c.dist) {
       const d = porId.get(d0.id);
-      const campos = h("div", { class: "campos" }, h("span"), h("span", { class: "cab" }, base.anterior ? fechaCorta(base.anterior) : "Antes"), h("span", { class: "cab" }, "Hoy"));
+      const campos = h("div", { class: "campos" }, h("span", { class: "cab" }), h("span", { class: "cab" }, antesTxt), h("span", { class: "cab" }, "Hoy"));
       for (const [k, etiqueta] of CAMPOS) {
         const input = h("input", { inputmode: "decimal", autocomplete: "off", value: captura.valores[d.id][k], "aria-label": `${etiqueta} de ${d.nombre}` });
         input.addEventListener("input", () => {
@@ -276,15 +340,21 @@ function vistaCaptura() {
           recalcular();
         });
         input.addEventListener("focus", () => input.select());
-        campos.append(h("span", {}, etiqueta), h("span", { class: "antes cifra" }, d.antes ? pesos(d.antes[k]) : "—"), input);
+        campos.append(h("div", { class: "campo" },
+          h("span", { class: "et" }, etiqueta),
+          h("span", { class: "antes cifra" }, d.antes ? pesos(d.antes[k]) : "—", h("span", { class: "solo-ancho-i" }, ` el ${antesTxt}`)),
+          input));
       }
-      nodos.push(h("section", { class: "panel" },
-        h("div", { class: "nombre", style: "font-weight:800;font-size:15px" }, `${d.numero ? `${d.numero} ` : ""}${d.nombre}`),
-        h("div", { class: "s cifra" }, d.compromiso.comp ? `Compromiso compras ${pesos(d.compromiso.comp)} (${d.compromiso.cual})` : "Sin compromiso este mes"),
+      nodos.push(h("section", { class: "panel dcap" },
+        h("div", { class: "dcap-nombre" },
+          h("div", { class: "nombre", style: "font-weight:800;font-size:15px" }, `${d.numero ? `${d.numero} ` : ""}${d.nombre}`),
+          h("div", { class: "s cifra" }, d.compromiso.comp || d.compromiso.vol
+            ? `Compromiso ${d.compromiso.cual ?? ""}: compras ${d.compromiso.comp ? pesos(d.compromiso.comp) : "—"} · volumen ${d.compromiso.vol ? pesos(d.compromiso.vol) : "—"}`
+            : "Sin compromiso este mes")),
         campos,
-        h("div", { id: `res-${d.id}` }, resultadoDe(d))));
+        h("div", { class: "dcap-res", id: `res-${d.id}` }, resultadoDe(d, r.esperado))));
     }
-  }
+  });
   nodos.push(pie);
   principal.replaceChildren(...nodos);
 }

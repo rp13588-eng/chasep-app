@@ -22,7 +22,7 @@ const limite = (ms) => (typeof globalThis.AbortSignal?.timeout === "function" ? 
 export async function pedir(ruta, { metodo = "GET", cuerpo } = {}) {
   const headers = { Authorization: `Bearer ${clave() ?? ""}` };
   // En un budget de ensayo, el día que se simula (el Worker lo ignora en uno real).
-  const dia = sessionStorage.getItem(DIA_ENSAYO);
+  const dia = localStorage.getItem(DIA_ENSAYO);
   if (dia) headers["X-Dia-Ensayo"] = dia;
   const op = { method: metodo, headers, signal: limite(15000) };
   if (cuerpo !== undefined) {

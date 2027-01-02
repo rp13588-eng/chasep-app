@@ -4,5 +4,5 @@ export const API = enLocal ? "http://localhost:8787" : "https://chasep-reportes.
 // ícono abre la misma dirección (con su clave), porque en iPhone el ícono no comparte lo guardado con Safari.
 export const CLAVE = "budget.clave";
 
-/** Día simulado en un budget de ensayo (solo en esta pestaña). */
+/** Día simulado en un budget de ensayo (se queda en este equipo hasta borrar el ensayo). */
 export const DIA_ENSAYO = "budget.dia-ensayo";

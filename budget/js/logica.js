@@ -121,7 +121,7 @@ export function resumen(estado, opciones = {}) {
     const comp = totalDe(v, "comp");
     const vol = totalDe(v, "vol");
     const avance = { comp: compromiso.comp > 0 ? comp / compromiso.comp : null, vol: compromiso.vol > 0 ? vol / compromiso.vol : null };
-    return { ...d, v, antes, comp, vol, prem: num(v.prem), mov: movimiento(antes, v), compromiso, avance, semaforo: semaforo(avance.comp, esperado) };
+    return { ...d, v, antes, comp, vol, prem: num(v.prem), mov: movimiento(antes, v), compromiso, avance, semaforo: semaforo(avance.comp, esperado), semaforoVol: semaforo(avance.vol, esperado) };
   });
   const orden = [];
   const grupos = new Map();
@@ -135,11 +135,11 @@ export function resumen(estado, opciones = {}) {
     dia,
     anterior: anterior?.dia ?? null,
     esperado,
-    total: { ...total, semaforo: semaforo(total.avance.comp, esperado) },
+    total: { ...total, semaforo: semaforo(total.avance.comp, esperado), semaforoVol: semaforo(total.avance.vol, esperado) },
     dist,
     companias: orden.map((nombre) => {
       const j = juntar(grupos.get(nombre));
-      return { nombre, ...j, semaforo: semaforo(j.avance.comp, esperado), dist: grupos.get(nombre) };
+      return { nombre, ...j, semaforo: semaforo(j.avance.comp, esperado), semaforoVol: semaforo(j.avance.vol, esperado), dist: grupos.get(nombre) };
     }),
   };
 }

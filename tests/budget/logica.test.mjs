@@ -141,3 +141,10 @@ test("leer pesos: la coma con uno o dos decimales al final es punto decimal", ()
   assert.equal(leerPesos("1234,50"), 1234.5);
   assert.equal(leerPesos("1,234"), 1234);
 });
+
+test("semáforo de volumen, aparte del de compras, por distribuidor, compañía y total", () => {
+  const r = resumen(estado); // esperado al 8-ene: 8/31 ≈ 26 %
+  assert.deepEqual(r.dist.map((d) => d.semaforoVol), ["ritmo", null, "atrasado"]); // 40 %, sin compromiso, 13 %
+  assert.deepEqual(r.companias.map((c) => c.semaforoVol), ["ritmo", "atrasado"]);
+  assert.equal(r.total.semaforoVol, "ritmo"); // (4000 + 800) / 16000 = 30 %
+});
