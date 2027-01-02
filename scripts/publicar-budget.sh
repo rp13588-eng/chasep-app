@@ -19,7 +19,7 @@ done
 raiz="$(git rev-parse --show-toplevel)"
 cd "$raiz"
 
-# Solo se publica lo que está en el repo: un cambio suelto en oficina/ no debe llegar a producción sin commit.
+# Solo se publica lo que está en el repo: un cambio suelto en budget/ no debe llegar a producción sin commit.
 if [ "$OBJETIVO" = "HEAD" ] && [ -n "$(git status --porcelain -- budget)" ]; then
   echo "budget/ tiene cambios sin commit o archivos sin seguimiento. Haz commit (o descártalos) y vuelve a correr." >&2
   git status --short -- budget >&2

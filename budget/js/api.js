@@ -4,7 +4,7 @@ export class SinConexion extends Error {
   constructor() { super("Sin conexión, intenta de nuevo"); this.name = "SinConexion"; }
 }
 export class ErrorApi extends Error {
-  constructor(estado, cuerpo) { super(cuerpo?.error ?? `Error ${estado}`); this.name = "ErrorApi"; this.estado = estado; }
+  constructor(estado, cuerpo) { super(cuerpo?.error ?? `Error ${estado}`); this.name = "ErrorApi"; this.estado = estado; this.cuerpo = cuerpo; }
 }
 
 /** La clave de la liga: la de la dirección (?b=) manda y se guarda; si no viene, la guardada. */

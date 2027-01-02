@@ -34,6 +34,12 @@ export function esperadoAl(dia) {
   return d / new Date(Date.UTC(a, m, 0)).getUTCDate();
 }
 
+/** El último día del mes "AAAA-MM". */
+const finDe = (mes) => {
+  const [a, m] = mes.split("-").map(Number);
+  return `${mes}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0")}`;
+};
+
 /** Al ritmo (≥ esperado), cerca (≥ 80 % del esperado) o atrasado; null si no hay avance que medir. */
 export function semaforo(avance, esperado) {
   if (avance === null || avance === undefined) return null;
@@ -44,9 +50,10 @@ export function semaforo(avance, esperado) {
 /** El compromiso contra el que se mide: el de cierre cuando ya existe; si no, el de inicio. */
 export function compromisoVigente(c) {
   if (!c) return { vol: null, comp: null, cual: null };
-  const cierre = (c.cie_comp ?? 0) > 0 || (c.cie_vol ?? 0) > 0;
   const uno = (ini, cie) => ((cie ?? 0) > 0 ? cie : ini ?? null);
-  return { vol: uno(c.ini_vol, c.cie_vol), comp: uno(c.ini_comp, c.cie_comp), cual: cierre ? "cierre" : c.ini_comp != null || c.ini_vol != null ? "inicio" : null };
+  // "cual" habla de compras, que es lo que se muestra.
+  const cual = (c.cie_comp ?? 0) > 0 ? "cierre" : c.ini_comp != null || c.ini_vol != null ? "inicio" : null;
+  return { vol: uno(c.ini_vol, c.cie_vol), comp: uno(c.ini_comp, c.cie_comp), cual };
 }
 
 const totalDe = (v, c) => r2(num(v[`${c}_flujo`]) + num(v[`${c}_arch`]));
@@ -73,7 +80,11 @@ function juntar(filas) {
       vol: { nuevo: s((x) => x.mov.vol.nuevo), archivado: s((x) => x.mov.vol.archivado) },
     },
     compromiso,
-    avance: { comp: compromiso.comp > 0 ? comp / compromiso.comp : null, vol: compromiso.vol > 0 ? vol / compromiso.vol : null },
+    // El avance solo cuenta a los que tienen compromiso: uno sin compromiso no infla el porcentaje.
+    avance: {
+      comp: compromiso.comp > 0 ? r2(conComp.reduce((t, x) => t + x.comp, 0)) / compromiso.comp : null,
+      vol: compromiso.vol > 0 ? r2(conVol.reduce((t, x) => t + x.vol, 0)) / compromiso.vol : null,
+    },
     relacion: comp > 0 ? vol / comp : null,
     personas: { dist: n, emp, rp },
     promedios: n ? { comp: comp / n, vol: vol / n, personas: (emp + rp) / n, compPersona: emp + rp > 0 ? comp / (emp + rp) : null } : null,
@@ -101,7 +112,8 @@ export function resumen(estado, opciones = {}) {
     anterior = cortes.at(-2) ?? null;
     actuales = ultimo?.valores ?? {};
   }
-  const esperado = esperadoAl(dia ?? estado.hoy);
+  // Sin cortes: hoy si es el mes en curso; el último día si es un mes pasado.
+  const esperado = esperadoAl(dia ?? (estado.mes && estado.mes !== estado.hoy.slice(0, 7) ? finDe(estado.mes) : estado.hoy));
   const dist = estado.distribuidores.map((d) => {
     const v = actuales[d.id] ?? CERO;
     const antes = anterior ? anterior.valores[d.id] ?? null : null;
@@ -132,9 +144,12 @@ export function resumen(estado, opciones = {}) {
   };
 }
 
-/** "$1,234.50" → 1234.5; vacío → 0; cualquier otra cosa (letras, negativos) → NaN. */
+/** "$1,234.50" o "1234,50" → 1234.5; vacío → 0; cualquier otra cosa (letras, negativos) → NaN. */
 export function leerPesos(texto) {
-  const t = String(texto ?? "").replace(/[\s$,]/g, "");
+  let t = String(texto ?? "").replace(/[\s$]/g, "");
+  // Coma con uno o dos decimales al final (teclado de otra región): es el punto decimal.
+  if (/^\d+,\d{1,2}$/.test(t)) t = t.replace(",", ".");
+  t = t.replace(/,/g, "");
   if (t === "") return 0;
   return /^\d+(\.\d{1,2})?$/.test(t) ? Number(t) : NaN;
 }

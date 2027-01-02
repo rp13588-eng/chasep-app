@@ -16,8 +16,9 @@ async function liga(id = "damaro"): Promise<string> {
   return b.clave;
 }
 
+let consecutivo = 10000;
 async function altaDist(clave: string, nombre = "Distribuidor Uno", compania = "ALFA"): Promise<number> {
-  const r = await pedirB("/budget-lider/distribuidores", json("POST", { numero: "10001", nombre, compania }, clave));
+  const r = await pedirB("/budget-lider/distribuidores", json("POST", { numero: String(++consecutivo), nombre, compania }, clave));
   expect(r.status).toBe(201);
   return (await r.json<{ id: number }>()).id;
 }
@@ -26,7 +27,7 @@ type Estado = {
   budget: { id: string; nombre: string; logo: string | null };
   mes: string;
   hoy: string;
-  distribuidores: { id: number; numero: string; nombre: string; compania: string; emp: number; rp: number }[];
+  distribuidores: { id: number; numero: string; nombre: string; compania: string; emp: number; rp: number; activo: number }[];
   compromisos: Record<string, { ini_vol: number | null; ini_comp: number | null; cie_vol: number | null; cie_comp: number | null }>;
   cortes: { dia: string; guardado: string; valores: Record<string, { vol_flujo: number; vol_arch: number; comp_flujo: number; comp_arch: number; prem: number }> }[];
 };
@@ -211,5 +212,74 @@ describe("cortes", () => {
     expect((await pedirB("/budget-lider/corte", json("POST", { valores: [v(ajeno, 1, 1)] }, clave))).status).toBe(400);
     expect((await pedirB("/budget-lider/corte", json("POST", { valores: [] }, clave))).status).toBe(400);
     expect((await estado(clave)).cortes).toEqual([]);
+  });
+});
+
+describe("arreglos de la revisión", () => {
+  const v = (dist: number, comp_flujo: number) => ({ dist, vol_flujo: 0, vol_arch: 0, comp_flujo, comp_arch: 0, prem: 0 });
+  const corte = (clave: string, cuerpo: unknown) => pedirB("/budget-lider/corte", json("POST", cuerpo, clave));
+
+  it("una página que cargó otro día no guarda: 409 dia", async () => {
+    const clave = await liga();
+    const a = await altaDist(clave);
+    const r = await corte(clave, { dia: "2027-01-06", base: null, valores: [v(a, 1)] });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "dia" });
+    expect((await corte(clave, { dia: "2027-01-07", base: null, valores: [v(a, 1)] })).status).toBe(201);
+  });
+
+  it("si otra persona ya guardó hoy, 409 cambio; con su versión sí guarda", async () => {
+    const clave = await liga();
+    const a = await altaDist(clave);
+    expect((await corte(clave, { dia: "2027-01-07", base: null, valores: [v(a, 1)] })).status).toBe(201);
+    const r = await corte(clave, { dia: "2027-01-07", base: null, valores: [v(a, 2)] });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "cambio" });
+    const base = (await estado(clave)).cortes[0].guardado;
+    expect((await corte(clave, { dia: "2027-01-07", base, valores: [v(a, 3)] })).status).toBe(201);
+    expect((await estado(clave)).cortes[0].valores[String(a)].comp_flujo).toBe(3);
+  });
+
+  it("lo que no viene se completa primero con lo guardado hoy", async () => {
+    const clave = await liga();
+    const a = await altaDist(clave, "A");
+    const b = await altaDist(clave, "B");
+    await corte(clave, { dia: "2027-01-07", base: null, valores: [v(a, 10), v(b, 20)] });
+    const base = (await estado(clave)).cortes[0].guardado;
+    await corte(clave, { dia: "2027-01-07", base, valores: [v(a, 11)] });
+    const e = await estado(clave);
+    expect(e.cortes[0].valores[String(b)].comp_flujo).toBe(20);
+    expect(e.cortes[0].valores[String(a)].comp_flujo).toBe(11);
+  });
+
+  it("un distribuidor dado de baja en el camino se ignora, no traba el corte", async () => {
+    const clave = await liga();
+    const a = await altaDist(clave, "A");
+    const b = await altaDist(clave, "B");
+    await pedirB(`/budget-lider/distribuidores/${b}`, { method: "DELETE", headers: con(clave) });
+    const r = await corte(clave, { valores: [v(a, 1), v(b, 2)] });
+    expect(r.status).toBe(201);
+    expect(await r.json()).toMatchObject({ ignorados: 1 });
+  });
+
+  it("un mes trae a los dados de baja que tuvieron cifras ese mes y no a los creados después", async () => {
+    const clave = await liga();
+    vi.setSystemTime(new Date("2026-12-20T20:00:00Z"));
+    const viejo = await altaDist(clave, "Viejo");
+    await corte(clave, { valores: [v(viejo, 500)] });
+    vi.setSystemTime(new Date("2027-01-08T01:30:00Z"));
+    const nuevo = await altaDist(clave, "Nuevo");
+    await pedirB(`/budget-lider/distribuidores/${viejo}`, { method: "DELETE", headers: con(clave) });
+    const dic = await estado(clave, "2026-12");
+    expect(dic.distribuidores.map((d) => [d.nombre, d.activo])).toEqual([["Viejo", 0]]);
+    const ene = await estado(clave);
+    expect(ene.distribuidores.map((d) => d.id)).toEqual([nuevo]);
+  });
+
+  it("un id que no es número da 404 y un número repetido da 409", async () => {
+    const clave = await liga();
+    await altaDist(clave, "Uno");
+    expect((await pedirB("/budget-lider/distribuidores/abc", { method: "DELETE", headers: con(clave) })).status).toBe(404);
+    expect((await pedirB("/budget-lider/distribuidores", json("POST", { numero: String(consecutivo), nombre: "Otro" }, clave))).status).toBe(409);
   });
 });

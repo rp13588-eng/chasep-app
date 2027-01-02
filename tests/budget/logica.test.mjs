@@ -49,6 +49,8 @@ test("semáforo: al ritmo, cerca (80 % del esperado) o atrasado; sin compromiso,
 test("el compromiso vigente es el de cierre cuando ya existe; si no, el de inicio", () => {
   assert.deepEqual(compromisoVigente({ ini_vol: 10500, ini_comp: 3500, cie_vol: null, cie_comp: null }), { vol: 10500, comp: 3500, cual: "inicio" });
   assert.deepEqual(compromisoVigente({ ini_vol: 10500, ini_comp: 3500, cie_vol: 8939, cie_comp: 2585 }), { vol: 8939, comp: 2585, cual: "cierre" });
+  // "cual" habla de compras: con cierre solo en volumen, las compras siguen contra el de inicio
+  assert.deepEqual(compromisoVigente({ ini_vol: 10500, ini_comp: 3500, cie_vol: 8939, cie_comp: null }), { vol: 8939, comp: 3500, cual: "inicio" });
   assert.deepEqual(compromisoVigente(undefined), { vol: null, comp: null, cual: null });
 });
 
@@ -77,7 +79,8 @@ test("resumen: totales, lo que sumó el último corte y avance por compañía", 
   assert.equal(r.total.prem, 50);
   assert.deepEqual(r.total.mov.comp, { nuevo: 1300, archivado: 1700 });
   assert.equal(r.total.compromiso.comp, 5000);
-  assert.equal(r.total.avance.comp, 2600 / 5000);
+  // el avance solo cuenta las compras de los que tienen compromiso (el 2 no tiene): (2000 + 300) / 5000
+  assert.equal(r.total.avance.comp, 2300 / 5000);
   assert.equal(r.total.relacion, 5400 / 2600);
   assert.deepEqual(r.total.personas, { dist: 3, emp: 4, rp: 6 });
   assert.deepEqual(r.total.promedios, { comp: 2600 / 3, vol: 5400 / 3, personas: 10 / 3, compPersona: 260 });
@@ -119,4 +122,22 @@ test("pesos: sin centavos y con signo cuando se pide", () => {
   assert.equal(pesos(21715.4), "$21,715");
   assert.equal(pesos(2300, true), "+$2,300");
   assert.equal(pesos(-500, true), "−$500");
+});
+
+test("avance: un distribuidor sin compromiso no infla el porcentaje", () => {
+  const e = { ...estado, distribuidores: estado.distribuidores.slice(0, 2), compromisos: { 1: { ini_comp: 10000 } },
+    cortes: [{ dia: "2027-01-08", guardado: "", valores: { 1: val(1000, 0), 2: val(50000, 0) } }] };
+  const r = resumen(e);
+  assert.equal(r.total.comp, 51000);
+  assert.equal(r.total.avance.comp, 0.1);
+});
+
+test("un mes pasado sin cortes mide el esperado a fin de ese mes", () => {
+  const r = resumen({ ...estado, mes: "2026-12", cortes: [] });
+  assert.equal(r.esperado, 1);
+});
+
+test("leer pesos: la coma con uno o dos decimales al final es punto decimal", () => {
+  assert.equal(leerPesos("1234,50"), 1234.5);
+  assert.equal(leerPesos("1,234"), 1234);
 });

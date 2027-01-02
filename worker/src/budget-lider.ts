@@ -20,6 +20,11 @@ const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 const CAMPOS = ["vol_flujo", "vol_arch", "comp_flujo", "comp_arch", "prem"] as const;
 const COMPROMISOS = ["ini_vol", "ini_comp", "cie_vol", "cie_comp"] as const;
 
+/** Cuándo acaba el mes en CDMX (UTC−6), como ISO: el día 1 del mes siguiente a las 06:00Z. */
+const finDeMes = (mes: string) => {
+  const [a, m] = mes.split("-").map(Number);
+  return new Date(Date.UTC(a, m, 1, 6)).toISOString();
+};
 const aCentavos = (pesos: number) => Math.round(pesos * 100);
 const aPesos = (c: number | null) => (c === null ? null : c / 100);
 const pesosValidos = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= MAX_PESOS;
@@ -74,7 +79,11 @@ budgetLider.get("/budget-lider/estado", async (c) => {
   const db = c.env.DB;
   const [b, dist, comp, cortes, valores] = await db.batch([
     db.prepare("SELECT id, nombre, logo FROM budget_lideres WHERE id = ?").bind(budget),
-    db.prepare("SELECT id, numero, nombre, compania, emp, rp FROM budget_dist WHERE budget_id = ? AND activo = 1 ORDER BY compania, orden, id").bind(budget),
+    // Los del mes: activos creados antes de que acabara, y los dados de baja que sí tuvieron cifras ese mes.
+    db.prepare(
+      "SELECT id, numero, nombre, compania, emp, rp, activo FROM budget_dist WHERE budget_id = ? AND ((activo = 1 AND creado < ?) OR id IN " +
+        "(SELECT v.dist_id FROM budget_valores v JOIN budget_cortes k ON k.id = v.corte_id WHERE k.budget_id = ? AND k.mes = ?)) ORDER BY compania, orden, id",
+    ).bind(budget, finDeMes(mes), budget, mes),
     db.prepare("SELECT dist_id, ini_vol, ini_comp, cie_vol, cie_comp FROM budget_compromisos WHERE budget_id = ? AND mes = ?").bind(budget, mes),
     db.prepare("SELECT id, dia, guardado FROM budget_cortes WHERE budget_id = ? AND mes = ? ORDER BY dia").bind(budget, mes),
     db.prepare("SELECT v.* FROM budget_valores v JOIN budget_cortes k ON k.id = v.corte_id WHERE k.budget_id = ? AND k.mes = ?").bind(budget, mes),
@@ -105,6 +114,9 @@ budgetLider.post("/budget-lider/distribuidores", async (c) => {
   const numero = typeof b?.numero === "string" ? b.numero.trim() : "";
   const compania = typeof b?.compania === "string" ? b.compania.trim().toUpperCase() : "";
   if (!nombre || nombre.length > 80 || !/^\d{0,12}$/.test(numero) || compania.length > 60) return c.json({ error: "datos" }, 400);
+  if (numero && (await c.env.DB.prepare("SELECT 1 FROM budget_dist WHERE budget_id = ? AND numero = ? AND activo = 1").bind(c.get("budget"), numero).first())) {
+    return c.json({ error: "repetido" }, 409);
+  }
   const f = await c.env.DB.prepare("INSERT INTO budget_dist (budget_id, numero, nombre, compania, creado) VALUES (?, ?, ?, ?, ?) RETURNING id")
     .bind(c.get("budget"), numero, nombre, compania, new Date().toISOString())
     .first<{ id: number }>();
@@ -113,6 +125,7 @@ budgetLider.post("/budget-lider/distribuidores", async (c) => {
 
 budgetLider.delete("/budget-lider/distribuidores/:id", async (c) => {
   const id = Number(c.req.param("id"));
+  if (!idValido(id)) return c.json({ error: "no_existe" }, 404);
   const r = await c.env.DB.prepare("UPDATE budget_dist SET activo = 0 WHERE id = ? AND budget_id = ? AND activo = 1").bind(id, c.get("budget")).run();
   return r.meta.changes ? c.json({ ok: true }) : c.json({ error: "no_existe" }, 404);
 });
@@ -151,36 +164,47 @@ budgetLider.post("/budget-lider/corte", async (c) => {
   if (!lista.length || lista.length > 300) return c.json({ error: "valores" }, 400);
   const budget = c.get("budget");
   const db = c.env.DB;
-  const { results: activos } = await db.prepare("SELECT id FROM budget_dist WHERE budget_id = ? AND activo = 1").bind(budget).all<{ id: number }>();
-  const ids = new Set(activos.map((a) => a.id));
+  const dia = diaCdmx(Date.now());
+  const mes = dia.slice(0, 7);
+  // La página manda el día con el que calculó: si ya es otro (la dejaron abierta de un día para otro), no se guarda.
+  if (b!.dia !== undefined && b!.dia !== dia) return c.json({ error: "dia" }, 409);
+  const [{ results: dist }, { results: cortes }] = await db.batch([
+    db.prepare("SELECT id, activo FROM budget_dist WHERE budget_id = ?").bind(budget),
+    db.prepare("SELECT id, dia, guardado FROM budget_cortes WHERE budget_id = ? AND mes = ? AND dia <= ? ORDER BY dia DESC LIMIT 2").bind(budget, mes, dia),
+  ]) as [D1Result<{ id: number; activo: number }>, D1Result<{ id: number; dia: string; guardado: string }>];
+  const deHoy = cortes.find((k) => k.dia === dia) ?? null;
+  const anterior = cortes.find((k) => k.dia < dia) ?? null;
+  // Con `base` (el `guardado` que la página conoce), si alguien más guardó hoy después, no se pisa.
+  if ("base" in b! && (deHoy?.guardado ?? null) !== b!.base) return c.json({ error: "cambio" }, 409);
+  const activo = new Map(dist.map((d) => [d.id, d.activo === 1]));
   const nuevos = new Map<number, number[]>();
+  let ignorados = 0;
   for (const f of lista) {
-    if (!f || typeof f !== "object" || !idValido(f.dist) || !ids.has(f.dist) || nuevos.has(f.dist)) return c.json({ error: "valores" }, 400);
+    if (!f || typeof f !== "object" || !idValido(f.dist) || !activo.has(f.dist) || nuevos.has(f.dist)) return c.json({ error: "valores" }, 400);
     const fila: number[] = [];
     for (const k of CAMPOS) {
       if (!pesosValidos(f[k])) return c.json({ error: "valores" }, 400);
       fila.push(aCentavos(f[k] as number));
     }
+    if (!activo.get(f.dist)) { ignorados++; continue; } // lo dieron de baja mientras se capturaba
     nuevos.set(f.dist, fila);
   }
-  const dia = diaCdmx(Date.now());
-  const mes = dia.slice(0, 7);
-  // Lo que no viene se queda como en el corte anterior del mes (otro día).
-  const anterior = await db.prepare("SELECT id FROM budget_cortes WHERE budget_id = ? AND mes = ? AND dia < ? ORDER BY dia DESC LIMIT 1").bind(budget, mes, dia).first<{ id: number }>();
-  if (anterior) {
-    const { results } = await db.prepare("SELECT * FROM budget_valores WHERE corte_id = ?").bind(anterior.id).all<Record<string, number>>();
-    for (const f of results) if (ids.has(f.dist_id) && !nuevos.has(f.dist_id)) nuevos.set(f.dist_id, CAMPOS.map((k) => f[k]));
+  // Lo que no viene: primero como quedó guardado hoy, luego como en el corte anterior del mes.
+  for (const k of [deHoy, anterior]) {
+    if (!k) continue;
+    const { results } = await db.prepare("SELECT * FROM budget_valores WHERE corte_id = ?").bind(k.id).all<Record<string, number>>();
+    for (const f of results) if (activo.get(f.dist_id) && !nuevos.has(f.dist_id)) nuevos.set(f.dist_id, CAMPOS.map((x) => f[x]));
   }
-  const corte = await db.prepare(
-    "INSERT INTO budget_cortes (budget_id, mes, dia, guardado) VALUES (?, ?, ?, ?) ON CONFLICT (budget_id, dia) DO UPDATE SET guardado = excluded.guardado RETURNING id",
-  )
-    .bind(budget, mes, dia, new Date().toISOString())
-    .first<{ id: number }>();
+  if (!nuevos.size) return c.json({ error: "valores" }, 400);
+  const guardado = new Date().toISOString();
+  const idCorte = "(SELECT id FROM budget_cortes WHERE budget_id = ? AND dia = ?)";
+  // Todo en un solo batch (una transacción): nunca queda un corte sin sus valores.
   await db.batch([
-    db.prepare("DELETE FROM budget_valores WHERE corte_id = ?").bind(corte!.id),
-    ...[...nuevos].map(([dist, v]) =>
-      db.prepare("INSERT INTO budget_valores (corte_id, dist_id, vol_flujo, vol_arch, comp_flujo, comp_arch, prem) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(corte!.id, dist, ...v),
+    db.prepare("INSERT INTO budget_cortes (budget_id, mes, dia, guardado) VALUES (?, ?, ?, ?) ON CONFLICT (budget_id, dia) DO UPDATE SET guardado = excluded.guardado").bind(budget, mes, dia, guardado),
+    db.prepare(`DELETE FROM budget_valores WHERE corte_id = ${idCorte}`).bind(budget, dia),
+    ...[...nuevos].map(([d, v]) =>
+      db.prepare(`INSERT INTO budget_valores (corte_id, dist_id, vol_flujo, vol_arch, comp_flujo, comp_arch, prem) SELECT id, ?, ?, ?, ?, ?, ? FROM budget_cortes WHERE budget_id = ? AND dia = ?`).bind(d, ...v, budget, dia),
     ),
   ]);
-  return c.json({ dia, distribuidores: nuevos.size }, 201);
+  return c.json({ dia, guardado, distribuidores: nuevos.size, ignorados }, 201);
 });

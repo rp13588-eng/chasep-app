@@ -14,7 +14,7 @@ const CONCEPTO = { comp: "Compras", vol: "Volumen" };
 let estado = null;
 let mesVisto = null;
 let abiertas = new Set();
-let captura = null; // { valores: { distId: {campo: texto} } } mientras se captura
+let captura = null; // mientras se captura: { valores, originales: { distId: {campo: texto} }, base: guardado del corte de hoy o null }
 
 /** h("div", { class: "x", onclick }, "texto", otroNodo): crea elementos sin pasar nada por innerHTML. */
 function h(tag, attrs = {}, ...hijos) {
@@ -39,6 +39,7 @@ const horaDe = (iso) => (iso ? new Date(iso).toLocaleTimeString("es-MX", { hour:
 const mesAntes = (mes, n) => { const [a, m] = mes.split("-").map(Number); const d = new Date(Date.UTC(a, m - 1 - n, 1)); return d.toISOString().slice(0, 7); };
 /** La venta nueva: verde si suma, roja si es negativa (flujo que salió sin archivarse). */
 const nuevoSpan = (n) => h("span", { class: n < 0 ? "baja cifra" : "nuevo cifra" }, pesos(n, true));
+const hayActivos = () => estado.distribuidores.some((d) => d.activo !== 0);
 const sinDecimales = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(2));
 
 function toast(texto) {
@@ -138,7 +139,12 @@ function vistaResumen() {
     );
   }
   nodos.push(h("div", { class: "pie-fijo" }, h("div", {},
-    esMesActual && estado.distribuidores.length ? h("button", { class: "boton", onclick: () => ir("#/capturar") }, "Capturar corte de hoy") : null,
+    esMesActual && hayActivos() ? h("button", { class: "boton", onclick: async (ev) => {
+      // Antes de capturar, lo último guardado (otra persona pudo haber guardado, o ya cambió el día).
+      ev.currentTarget.disabled = true;
+      try { await cargar(); } catch (e) { ev.currentTarget.disabled = false; return error(e); }
+      ir("#/capturar");
+    } }, "Capturar corte de hoy") : null,
     esMesActual ? h("button", { class: "volver", style: "display:block;margin:8px auto 0", onclick: () => ir("#/alta") }, "+ Agregar distribuidor") : null)));
   principal.replaceChildren(...nodos);
 }
@@ -148,6 +154,25 @@ async function irMes(m) {
 }
 
 // ---------- Captura ----------
+/** En la captura solo entran los activos (un dado de baja con cifras del mes sigue en el resumen, no aquí). */
+const estadoCaptura = () => ({ ...estado, distribuidores: estado.distribuidores.filter((d) => d.activo !== 0) });
+
+/** Arma la captura con lo último guardado; con `previa`, vuelve a poner lo que el líder ya había cambiado. */
+function nuevaCaptura(previa = null) {
+  const base = resumen(estadoCaptura(), { hoy: estado.hoy, valores: {} });
+  const deHoy = estado.cortes.find((k) => k.dia === estado.hoy);
+  const c = { valores: {}, originales: {}, base: deHoy?.guardado ?? null };
+  for (const d of base.dist) {
+    c.originales[d.id] = Object.fromEntries(CAMPOS.map(([k]) => [k, sinDecimales(d.v[k] ?? 0)]));
+    c.valores[d.id] = { ...c.originales[d.id] };
+  }
+  for (const id of previa ? cambiados(previa) : []) if (c.valores[id]) c.valores[id] = { ...previa.valores[id] };
+  return c;
+}
+
+/** Los distribuidores en los que el líder cambió algo. */
+const cambiados = (c) => Object.keys(c.valores).filter((id) => CAMPOS.some(([k]) => c.valores[id][k] !== c.originales[id][k]));
+
 function valoresCaptura() {
   const v = {};
   for (const [id, campos] of Object.entries(captura.valores)) {
@@ -187,16 +212,13 @@ function pieCaptura(r) {
 }
 
 function vistaCaptura() {
-  const base = resumen(estado, { hoy: estado.hoy, valores: {} });
-  if (!captura) {
-    captura = { valores: {} };
-    for (const d of base.dist) captura.valores[d.id] = Object.fromEntries(CAMPOS.map(([k]) => [k, sinDecimales(d.v[k] ?? 0)]));
-  }
-  const r = resumen(estado, { hoy: estado.hoy, valores: valoresCaptura() });
+  const base = resumen(estadoCaptura(), { hoy: estado.hoy, valores: {} });
+  if (!captura) captura = nuevaCaptura();
+  const r = resumen(estadoCaptura(), { hoy: estado.hoy, valores: valoresCaptura() });
   const porId = new Map(r.dist.map((d) => [d.id, d]));
   const pie = h("div", { class: "pie-fijo" }, pieCaptura(r));
   const recalcular = () => {
-    const r2 = resumen(estado, { hoy: estado.hoy, valores: valoresCaptura() });
+    const r2 = resumen(estadoCaptura(), { hoy: estado.hoy, valores: valoresCaptura() });
     for (const d of r2.dist) document.getElementById(`res-${d.id}`)?.replaceChildren(...resultadoDe(d));
     pie.replaceChildren(pieCaptura(r2));
   };
@@ -241,18 +263,36 @@ async function guardarCorte() {
   const boton = document.getElementById("guardar");
   boton.disabled = true;
   boton.textContent = "Guardando…";
+  const v = valoresCaptura();
+  // Solo lo que el líder cambió (lo demás el Worker lo deja como está); si no cambió nada, todo, para que quede el corte del día.
+  const ids = cambiados(captura);
+  const lista = (ids.length ? ids : Object.keys(v)).map((id) => ({ dist: Number(id), ...v[id] }));
   try {
-    const v = valoresCaptura();
-    await pedir("/budget-lider/corte", { metodo: "POST", cuerpo: { valores: Object.entries(v).map(([dist, x]) => ({ dist: Number(dist), ...x })) } });
-    captura = null;
-    await cargar();
-    toast("Corte guardado");
-    ir("#/");
+    await pedir("/budget-lider/corte", { metodo: "POST", cuerpo: { dia: estado.hoy, base: captura.base, valores: lista } });
   } catch (e) {
     boton.disabled = false;
     boton.textContent = "Guardar corte";
-    error(e);
+    if (e instanceof ErrorApi && e.estado === 409) return conflicto(e.cuerpo?.error);
+    return error(e);
   }
+  try { await cargar(); } catch { /* se guardó; el resumen se pone al día la próxima vez */ }
+  captura = null;
+  toast("Corte guardado");
+  ir("#/");
+}
+
+/** 409: ya es otro día, u otra persona guardó el corte de hoy. Se recarga sin perder lo que el líder escribió. */
+async function conflicto(motivo) {
+  const previa = captura;
+  try { await cargar(); } catch (e) { return error(e); }
+  if (motivo === "dia") {
+    captura = null;
+    toast("Ya cambió el día: vuelve a capturar el corte de hoy.");
+    return ir("#/");
+  }
+  captura = nuevaCaptura(previa);
+  vistaCaptura();
+  toast("Alguien más guardó el corte de hoy. Ya tienes sus cifras; revisa y vuelve a guardar.");
 }
 
 // ---------- Distribuidor ----------
@@ -294,9 +334,9 @@ function vistaDist(id) {
       barra(d.avance.comp, r.esperado, d.semaforo),
       h("div", { class: "linea" }, `Volumen ${pesos(d.vol)} · Premiums ${pesos(d.prem)} · Vol ÷ comp ${d.comp > 0 ? (d.vol / d.comp).toFixed(1) : "—"}`),
       h("div", { class: "linea s" }, `Flujo: volumen ${pesos(d.v.vol_flujo)}, compras ${pesos(d.v.comp_flujo)} · Archivado: volumen ${pesos(d.v.vol_arch)}, compras ${pesos(d.v.comp_arch)}`)),
-    esMesActual ? h("section", { class: "panel" }, h("div", { class: "etiqueta", style: "margin-bottom:8px" }, "Compromisos del mes"), formComp) : null,
-    h("section", { class: "panel" }, h("div", { class: "etiqueta", style: "margin-bottom:8px" }, "Personas"), formPer),
-    esMesActual ? h("button", { class: "boton rojo", onclick: async () => {
+    esMesActual && d.activo !== 0 ? h("section", { class: "panel" }, h("div", { class: "etiqueta", style: "margin-bottom:8px" }, "Compromisos del mes"), formComp) : null,
+    esMesActual && d.activo !== 0 ? h("section", { class: "panel" }, h("div", { class: "etiqueta", style: "margin-bottom:8px" }, "Personas"), formPer) : null,
+    esMesActual && d.activo !== 0 ? h("button", { class: "boton rojo", onclick: async () => {
       if (!confirm(`¿Dar de baja a ${d.nombre}? Deja de salir en el budget.`)) return;
       try { await pedir(`/budget-lider/distribuidores/${d.id}`, { metodo: "DELETE" }); await cargar(); toast("Dado de baja"); ir("#/"); } catch (e) { error(e); }
     } }, "Dar de baja") : null,
@@ -311,11 +351,22 @@ function vistaAlta() {
     h("label", {}, "Número de distribuidor", h("input", { name: "numero", inputmode: "numeric", maxlength: "12" })),
     h("label", {}, "Nombre", h("input", { name: "nombre", maxlength: "80", autocomplete: "off" })),
     h("label", {}, "Compañía", h("input", { name: "compania", list: "companias", maxlength: "60", autocomplete: "off" })), lista,
-    h("button", { class: "boton", onclick: async () => {
+    h("button", { class: "boton", onclick: async (ev) => {
       const v = (n) => form.querySelector(`[name=${n}]`).value.trim();
       if (!v("nombre")) return toast("Escribe el nombre");
       if (!/^\d{0,12}$/.test(v("numero"))) return toast("El número: solo dígitos");
-      try { await pedir("/budget-lider/distribuidores", { metodo: "POST", cuerpo: { numero: v("numero"), nombre: v("nombre"), compania: v("compania") } }); await cargar(); toast("Distribuidor agregado"); ir("#/"); } catch (e) { error(e); }
+      const boton = ev.currentTarget;
+      boton.disabled = true; // un doble toque no da de alta dos veces
+      try {
+        await pedir("/budget-lider/distribuidores", { metodo: "POST", cuerpo: { numero: v("numero"), nombre: v("nombre"), compania: v("compania") } });
+      } catch (e) {
+        boton.disabled = false;
+        if (e instanceof ErrorApi && e.estado === 409) return toast("Ya hay un distribuidor con ese número");
+        return error(e);
+      }
+      try { await cargar(); } catch { /* ya quedó dado de alta */ }
+      toast("Distribuidor agregado");
+      ir("#/");
     } }, "Agregar"));
   principal.replaceChildren(
     h("button", { class: "volver", onclick: () => ir("#/") }, "‹ Resumen"),
@@ -333,7 +384,7 @@ function pintar() {
   if (!estado) return;
   const ruta = location.hash.replace(/^#/, "") || "/";
   window.scrollTo(0, 0);
-  if (ruta === "/capturar" && estado.mes === estado.hoy.slice(0, 7) && estado.distribuidores.length) return vistaCaptura();
+  if (ruta === "/capturar" && estado.mes === estado.hoy.slice(0, 7) && hayActivos()) return vistaCaptura();
   if (captura && ruta !== "/capturar") captura = null;
   const d = /^\/d\/(\d+)$/.exec(ruta);
   if (d) return vistaDist(Number(d[1]));
@@ -342,6 +393,13 @@ function pintar() {
 }
 
 window.addEventListener("hashchange", pintar);
+// Al volver a la página (Safari la deja dormida días): se pone al día si no se está capturando.
+let oculta = 0;
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden) { oculta = Date.now(); return; }
+  if (!estado || captura || Date.now() - oculta < 60_000) return;
+  try { await cargar(estado.mes === estado.hoy.slice(0, 7) ? undefined : estado.mes); pintar(); } catch { /* se queda lo que había */ }
+});
 window.addEventListener("beforeunload", (e) => { if (captura) e.preventDefault(); });
 
 (async () => {
