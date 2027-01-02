@@ -283,3 +283,61 @@ describe("arreglos de la revisión", () => {
     expect((await pedirB("/budget-lider/distribuidores", json("POST", { numero: String(consecutivo), nombre: "Otro" }, clave))).status).toBe(409);
   });
 });
+
+describe("modo ensayo (simular el día)", () => {
+  const conDia = (clave: string, dia: string) => ({ ...con(clave), "X-Dia-Ensayo": dia });
+  const val = (comp_flujo: number, comp_arch: number) => ({ vol_flujo: 0, vol_arch: 0, comp_flujo, comp_arch, prem: 0 });
+
+  beforeEach(async () => {
+    await env.DB.prepare("INSERT OR REPLACE INTO budget_lideres (id, nombre, logo, orden, ensayo) VALUES ('ensayo', 'Ensayo', 'damaro', 9, 1)").run();
+  });
+  afterEach(async () => {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM budget_valores"),
+      env.DB.prepare("DELETE FROM budget_cortes"),
+      env.DB.prepare("DELETE FROM budget_compromisos"),
+      env.DB.prepare("DELETE FROM budget_dist"),
+      env.DB.prepare("DELETE FROM budget_lideres WHERE id = 'ensayo'"),
+    ]);
+  });
+
+  it("un budget de ensayo guarda el corte en el día simulado: lunes y luego jueves", async () => {
+    const clave = await liga("ensayo");
+    const d = await altaDist(clave);
+    const lunes = await pedirB("/budget-lider/corte", { method: "POST", headers: conDia(clave, "2027-01-04"), body: JSON.stringify({ dia: "2027-01-04", base: null, valores: [{ dist: d, ...val(5000, 0) }] }) });
+    expect(lunes.status).toBe(201);
+    const jueves = await pedirB("/budget-lider/corte", { method: "POST", headers: conDia(clave, "2027-01-07"), body: JSON.stringify({ dia: "2027-01-07", base: null, valores: [{ dist: d, ...val(2000, 3000) }] }) });
+    expect(jueves.status).toBe(201);
+    const e = await (await pedirB("/budget-lider/estado", { headers: conDia(clave, "2027-01-07") })).json<Estado & { ensayo: boolean }>();
+    expect(e.ensayo).toBe(true);
+    expect(e.hoy).toBe("2027-01-07");
+    expect(e.cortes.map((k) => k.dia)).toEqual(["2027-01-04", "2027-01-07"]);
+  });
+
+  it("un budget real no acepta el día simulado", async () => {
+    const clave = await liga("damaro");
+    const e = await (await pedirB("/budget-lider/estado", { headers: conDia(clave, "2027-01-04") })).json<Estado & { ensayo: boolean }>();
+    expect(e.hoy).toBe("2027-01-07");
+    expect(e.ensayo).toBe(false);
+  });
+
+  it("un día simulado que no es fecha se ignora", async () => {
+    const clave = await liga("ensayo");
+    const e = await (await pedirB("/budget-lider/estado", { headers: conDia(clave, "2027-02-30") })).json<Estado>();
+    expect(e.hoy).toBe("2027-01-07");
+  });
+
+  it("borrar el ensayo deja el budget de ensayo en cero; en uno real da 404", async () => {
+    const clave = await liga("ensayo");
+    const d = await altaDist(clave);
+    await pedirB("/budget-lider/corte", json("POST", { valores: [{ dist: d, ...val(100, 0) }] }, clave));
+    await pedirB("/budget-lider/compromisos", json("PUT", { dist: d, ini_comp: 1000 }, clave));
+    expect((await pedirB("/budget-lider/ensayo", { method: "DELETE", headers: con(clave) })).status).toBe(200);
+    const e = await estado(clave);
+    expect(e.cortes).toEqual([]);
+    expect(e.compromisos).toEqual({});
+    expect(e.distribuidores).toHaveLength(1); // los distribuidores se quedan
+    const real = await liga("damaro");
+    expect((await pedirB("/budget-lider/ensayo", { method: "DELETE", headers: con(real) })).status).toBe(404);
+  });
+});

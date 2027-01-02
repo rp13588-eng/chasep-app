@@ -7,6 +7,7 @@ CREATE TABLE budget_lideres (
   logo TEXT, -- archivo(s) de budget/logos, separados por coma (Forza y Matte lleva el de FORZA y el de ARLISSA)
   orden INTEGER NOT NULL DEFAULT 0,
   activo INTEGER NOT NULL DEFAULT 1,
+  ensayo INTEGER NOT NULL DEFAULT 0, -- 1: budget para ensayar; acepta X-Dia-Ensayo (simular el día) y se puede borrar
   clave_hash TEXT UNIQUE,
   clave_creada TEXT
 );

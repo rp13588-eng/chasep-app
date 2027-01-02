@@ -93,6 +93,10 @@ button { cursor: pointer; border: 0; background: none; }
 
 .boton { display: block; width: 100%; text-align: center; font-weight: 700; font-size: 16px; border-radius: 14px; padding: 14px; background: var(--azul-boton); color: #fff; }
 .boton.plata { background: var(--plata-boton); }
+.panel.ensayo { border-color: rgba(240, 178, 107, 0.45); }
+.panel.ensayo .etiqueta { color: var(--ambar); }
+.panel.ensayo .meses { margin: 10px 0; flex-wrap: wrap; }
+.panel.ensayo input[type="date"] { background: var(--tinte); color: inherit; border: 1px solid var(--borde); border-radius: 20px; padding: 5px 10px; font: inherit; font-size: 13px; }
 .boton.rojo { background: rgba(255, 138, 138, 0.16); color: var(--rojo); }
 .boton:disabled { opacity: 0.5; }
 .pie-fijo { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(12px + var(--seguro-abajo)); background: linear-gradient(to top, rgba(10, 26, 63, 0.98) 70%, rgba(10, 26, 63, 0)); }

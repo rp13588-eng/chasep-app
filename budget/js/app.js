@@ -1,6 +1,7 @@
 // Budget de líderes · la página del líder: resumen del mes, captura del corte (lunes y jueves), detalle de cada
 // distribuidor (compromisos, EMP y RP, baja) y alta. Los nombres se pintan como texto, nunca como HTML.
 import { clave, pedir, ErrorApi, SinConexion } from "./api.js";
+import { DIA_ENSAYO } from "./config.js";
 import { resumen, leerPesos, pesos, porciento } from "./logica.js";
 
 const principal = document.getElementById("principal");
@@ -80,6 +81,36 @@ function barra(avance, esperado, sem, chica = false) {
     h("b", { style: `left:${Math.round(esperado * 100)}%` }));
 }
 
+// ---------- Ensayo ----------
+/** "AAAA-MM-DD" del próximo día de la semana `dow` (1 = lunes, 4 = jueves) desde hoy en este equipo. */
+function proximo(dow) {
+  const d = new Date();
+  d.setDate(d.getDate() + ((dow - d.getDay() + 7) % 7 || 7));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+async function simular(dia) {
+  if (dia) sessionStorage.setItem(DIA_ENSAYO, dia);
+  else sessionStorage.removeItem(DIA_ENSAYO);
+  try { await cargar(); pintar(); } catch (e) { error(e); }
+}
+
+/** Solo en el budget de ensayo: qué día se simula, y borrar lo capturado para empezar de nuevo. */
+function panelEnsayo() {
+  const lunes = proximo(1), jueves = proximo(4);
+  const input = h("input", { type: "date", value: estado.hoy, "aria-label": "Día que se simula" });
+  input.addEventListener("change", () => input.value && simular(input.value));
+  const chip = (dia, texto) => h("button", { "aria-pressed": String(estado.hoy === dia), onclick: () => simular(dia) }, texto);
+  return h("section", { class: "panel ensayo" },
+    h("div", { class: "etiqueta" }, "Ensayo · nada de esto cuenta"),
+    h("div", { class: "s" }, `Simulando el ${fechaCorta(estado.hoy)}. Elige el día del corte, captura y guarda.`),
+    h("div", { class: "meses" }, chip(lunes, `Lunes ${fechaCorta(lunes).split(" ")[1]}`), chip(jueves, `Jueves ${fechaCorta(jueves).split(" ")[1]}`), input),
+    h("button", { class: "boton rojo", onclick: async () => {
+      if (!confirm("¿Borrar todos los cortes y compromisos del ensayo? Los distribuidores se quedan.")) return;
+      try { await pedir("/budget-lider/ensayo", { metodo: "DELETE" }); toast("Ensayo borrado"); await simular(null); } catch (e) { error(e); }
+    } }, "Borrar ensayo y empezar de nuevo"));
+}
+
 function vistaResumen() {
   const r = resumen(estado);
   const t = r.total;
@@ -92,6 +123,7 @@ function vistaResumen() {
     h("div", { class: "meses", role: "group", "aria-label": "Mes" }, meses.map((m) =>
       h("button", { "aria-pressed": String(m === estado.mes), onclick: () => irMes(m) }, m === meses[0] ? "Este mes" : MESES[Number(m.slice(5)) - 1]))),
   ];
+  if (estado.ensayo) nodos.push(panelEnsayo());
   if (!estado.distribuidores.length) {
     nodos.push(h("div", { class: "mensaje" }, "Aún no hay distribuidores en este budget."));
   } else {

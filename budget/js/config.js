@@ -3,3 +3,6 @@ export const API = enLocal ? "http://localhost:8787" : "https://chasep-reportes.
 // La clave de la liga (?b=…) se queda en el equipo. La liga la guarda como ícono: sin "start_url" en el manifiesto, el
 // ícono abre la misma dirección (con su clave), porque en iPhone el ícono no comparte lo guardado con Safari.
 export const CLAVE = "budget.clave";
+
+/** Día simulado en un budget de ensayo (solo en esta pestaña). */
+export const DIA_ENSAYO = "budget.dia-ensayo";

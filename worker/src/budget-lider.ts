@@ -12,7 +12,7 @@ import { exigirIngest } from "./ingest";
 import { diaCdmx } from "./agenda";
 import { sha256Hex, tokenAleatorio } from "./util";
 
-type AmbienteLider = { Bindings: Cloudflare.Env; Variables: { budget: string } };
+type AmbienteLider = { Bindings: Cloudflare.Env; Variables: { budget: string; ensayo: boolean; hoy: string } };
 
 export const BUDGET_PAGINA = "https://chasep-budget.pages.dev/";
 const MAX_PESOS = 10_000_000;
@@ -30,6 +30,9 @@ const aPesos = (c: number | null) => (c === null ? null : c / 100);
 const pesosValidos = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= MAX_PESOS;
 const idValido = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x > 0;
 
+/** "AAAA-MM-DD" que existe en el calendario. */
+const esFecha = (x: string) => /^\d{4}-\d{2}-\d{2}$/.test(x) && new Date(`${x}T12:00:00Z`).toISOString().slice(0, 10) === x;
+
 const leer = async (req: Request): Promise<Record<string, unknown> | null> => {
   const b = await req.json().catch(() => null);
   return b && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : null;
@@ -38,11 +41,15 @@ const leer = async (req: Request): Promise<Record<string, unknown> | null> => {
 export const exigirLider: MiddlewareHandler<AmbienteLider> = async (c, next) => {
   const m = /^Bearer (.+)$/.exec(c.req.header("Authorization") ?? "");
   if (m) {
-    const fila = await c.env.DB.prepare("SELECT id FROM budget_lideres WHERE clave_hash = ? AND activo = 1")
+    const fila = await c.env.DB.prepare("SELECT id, ensayo FROM budget_lideres WHERE clave_hash = ? AND activo = 1")
       .bind(await sha256Hex(`budget|${m[1]}`))
-      .first<{ id: string }>();
+      .first<{ id: string; ensayo: number }>();
     if (fila) {
       c.set("budget", fila.id);
+      c.set("ensayo", fila.ensayo === 1);
+      // Un budget de ensayo puede simular el día (para probar lunes y jueves en una sola tarde); uno real, nunca.
+      const simulado = c.req.header("X-Dia-Ensayo") ?? "";
+      c.set("hoy", fila.ensayo === 1 && esFecha(simulado) ? simulado : diaCdmx(Date.now()));
       return next();
     }
   }
@@ -73,7 +80,7 @@ budgetLider.use("/budget-lider/*", async (c, next) => (c.req.path.startsWith("/b
 
 budgetLider.get("/budget-lider/estado", async (c) => {
   const budget = c.get("budget");
-  const hoy = diaCdmx(Date.now());
+  const hoy = c.get("hoy");
   const mes = c.req.query("mes") ?? hoy.slice(0, 7);
   if (!MES.test(mes)) return c.json({ error: "mes" }, 400);
   const db = c.env.DB;
@@ -100,6 +107,7 @@ budgetLider.get("/budget-lider/estado", async (c) => {
   }
   return c.json({
     budget: b.results[0],
+    ensayo: c.get("ensayo"),
     mes,
     hoy,
     distribuidores: dist.results,
@@ -153,7 +161,7 @@ budgetLider.put("/budget-lider/compromisos", async (c) => {
     "INSERT INTO budget_compromisos (budget_id, mes, dist_id, ini_vol, ini_comp, cie_vol, cie_comp) VALUES (?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT (budget_id, mes, dist_id) DO UPDATE SET ini_vol = excluded.ini_vol, ini_comp = excluded.ini_comp, cie_vol = excluded.cie_vol, cie_comp = excluded.cie_comp",
   )
-    .bind(budget, diaCdmx(Date.now()).slice(0, 7), b.dist, ...v)
+    .bind(budget, c.get("hoy").slice(0, 7), b.dist, ...v)
     .run();
   return c.json({ ok: true });
 });
@@ -164,7 +172,7 @@ budgetLider.post("/budget-lider/corte", async (c) => {
   if (!lista.length || lista.length > 300) return c.json({ error: "valores" }, 400);
   const budget = c.get("budget");
   const db = c.env.DB;
-  const dia = diaCdmx(Date.now());
+  const dia = c.get("hoy");
   const mes = dia.slice(0, 7);
   // La página manda el día con el que calculó: si ya es otro (la dejaron abierta de un día para otro), no se guarda.
   if (b!.dia !== undefined && b!.dia !== dia) return c.json({ error: "dia" }, 409);
@@ -207,4 +215,17 @@ budgetLider.post("/budget-lider/corte", async (c) => {
     ),
   ]);
   return c.json({ dia, guardado, distribuidores: nuevos.size, ignorados }, 201);
+});
+
+// Borra lo capturado de un budget de ensayo (cortes y compromisos; los distribuidores se quedan). En uno real, 404.
+budgetLider.delete("/budget-lider/ensayo", async (c) => {
+  if (!c.get("ensayo")) return c.json({ error: "no_existe" }, 404);
+  const budget = c.get("budget");
+  const db = c.env.DB;
+  await db.batch([
+    db.prepare("DELETE FROM budget_valores WHERE corte_id IN (SELECT id FROM budget_cortes WHERE budget_id = ?)").bind(budget),
+    db.prepare("DELETE FROM budget_cortes WHERE budget_id = ?").bind(budget),
+    db.prepare("DELETE FROM budget_compromisos WHERE budget_id = ?").bind(budget),
+  ]);
+  return c.json({ ok: true });
 });

@@ -49,7 +49,7 @@ app.use(
   "*",
   cors({
     origin: (_origin, c) => origenPermitido(new URL(c.req.url).pathname, c.env),
-    allowHeaders: ["Authorization", "Content-Type", "X-Sucursal", "X-Bonos-Llave"],
+    allowHeaders: ["Authorization", "Content-Type", "X-Sucursal", "X-Bonos-Llave", "X-Dia-Ensayo"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     maxAge: 86400,
   }),
