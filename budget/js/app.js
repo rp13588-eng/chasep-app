@@ -160,7 +160,7 @@ function listaCompanias(r) {
 function tablaCompanias(r) {
   const cifraDe = (x, c) => [h("div", { class: "cifra" }, pesos(x[c])), h("div", { class: "s cifra" }, x.compromiso[c] ? `de ${pesos(x.compromiso[c])}` : "sin compromiso")];
   const fila = (x, clase, onclick) => h("tr", { class: clase, onclick },
-    h("td", { class: "nom" }, x.nombreFila),
+    h("td", { class: "nom", title: x.titulo ?? null }, x.nombreFila),
     h("td", {}, cifraDe(x, "comp")), h("td", {}, celdaAvance(x.avance.comp, r.esperado, x.semaforo)),
     h("td", {}, cifraDe(x, "vol")), h("td", {}, celdaAvance(x.avance.vol, r.esperado, x.semaforoVol)),
     h("td", {}, h("div", { class: "cifra" }, nuevoSpan(x.mov.comp.nuevo)), h("div", { class: "cifra" }, nuevoSpan(x.mov.vol.nuevo))),
@@ -174,7 +174,7 @@ function tablaCompanias(r) {
         h("tr", {}, ["Distribuidor", "Lleva", "Avance", "Lleva", "Avance", "Nuevo (comp / vol)", "Prem", "EMP · RP"].map((t) => h("th", {}, t)))),
       r.companias.map((c) => h("tbody", {},
         fila({ ...c, nombreFila: [c.nombre, h("span", { class: "s" }, ` · ${c.personas.dist} dist`)] }, "subtotal"),
-        c.dist.map((d) => fila({ ...d, nombreFila: [`${d.numero ? `${d.numero} ` : ""}${d.nombre}`, d.mov.avisos.length ? h("span", { class: "chip aviso", style: "margin-left:6px" }, "⚠") : null] }, "dist-fila", () => ir(`#/d/${d.id}`))))),
+        c.dist.map((d) => fila({ ...d, titulo: `${d.numero ? `${d.numero} ` : ""}${d.nombre}`, nombreFila: [`${d.numero ? `${d.numero} ` : ""}${d.nombre}`, d.mov.avisos.length ? h("span", { class: "chip aviso", style: "margin-left:6px" }, "⚠") : null] }, "dist-fila", () => ir(`#/d/${d.id}`))))),
       h("tfoot", {}, fila({ ...r.total, nombreFila: "Total" }, "total"))));
 }
 

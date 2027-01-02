@@ -168,11 +168,15 @@ button { cursor: pointer; border: 0; background: none; }
   .tabla .tenue { color: var(--plata); }
   .tabla .celda-avance { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 6px; }
   .tabla .celda-avance .barra.chica { margin: 0; }
-  .tabla tr.subtotal td { font-weight: 700; background: rgba(143, 178, 255, 0.07); font-family: "Outfit", sans-serif; }
+  .tabla tr.subtotal td { font-weight: 600; background: rgba(143, 178, 255, 0.07); }
+  .tabla tr.subtotal td.nom { color: #BFD2FF; letter-spacing: 0.3px; }
   .tabla tr.dist-fila { cursor: pointer; }
   .tabla tr.dist-fila:hover td { background: rgba(255, 255, 255, 0.05); }
   .tabla tr.dist-fila td.nom { padding-left: 18px; }
-  .tabla tfoot td { font-weight: 800; border-top: 2px solid var(--borde); font-family: "Outfit", sans-serif; }
+  .tabla tfoot td { font-weight: 600; border-top: 2px solid var(--borde); }
+  /* Todos los renglones del mismo alto: el nombre va en una línea (completo al pasar el cursor). */
+  .tabla td.nom { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tabla td .s { font-weight: 400; }
 
   .cab-compania { margin: 20px 4px 8px; font-size: 17px; }
   .dcap { display: grid; grid-template-columns: 230px minmax(0, 5fr) minmax(320px, 3fr); gap: 18px; align-items: center; margin-bottom: 8px; }
