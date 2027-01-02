@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/index";
-import { sesionDePrueba } from "./ayudas";
+import { conToken, sesionDePrueba } from "./ayudas";
 
 const pedirB = (ruta: string, init?: RequestInit) => Promise.resolve(app.request(`https://worker.prueba${ruta}`, init ?? {}, env));
 const con = (clave: string) => ({ Authorization: `Bearer ${clave}`, "Content-Type": "application/json" });
@@ -64,6 +64,17 @@ describe("acceso con la liga del líder", () => {
     expect((await pedirB("/budget-lider/estado", { headers: con(nueva) })).status).toBe(200);
     const fila = await env.DB.prepare("SELECT clave_hash FROM budget_lideres WHERE id = 'damaro'").first<{ clave_hash: string }>();
     expect(fila!.clave_hash).not.toContain(nueva);
+  });
+
+  it("la liga también sale con el token de ingesta (el script de la Mac) y reemplaza la anterior", async () => {
+    const vieja = await liga();
+    expect((await pedirB("/ingest/budget-liga/damaro", { method: "POST" })).status).toBe(401);
+    const r = await pedirB("/ingest/budget-liga/damaro", { method: "POST", headers: conToken() });
+    expect(r.status).toBe(201);
+    const { clave } = await r.json<{ clave: string }>();
+    expect((await pedirB("/budget-lider/estado", { headers: con(vieja) })).status).toBe(401);
+    expect((await pedirB("/budget-lider/estado", { headers: con(clave) })).status).toBe(200);
+    expect((await pedirB("/ingest/budget-liga/mejab", { method: "POST", headers: conToken() })).status).toBe(404);
   });
 
   it("la clave del líder no abre las rutas de Alejandro", async () => {

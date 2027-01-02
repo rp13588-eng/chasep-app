@@ -1,0 +1,117 @@
+/* Budget de líderes: el diseño oscuro "Eléctrico" de CHASEP Reportes (azul, blanco y plata; nunca dorado). */
+@font-face { font-family: "Outfit"; src: url("../fonts/outfit.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Plus Jakarta Sans"; src: url("../fonts/plus-jakarta-sans.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+
+:root {
+  color-scheme: dark;
+  --fondo: #0A1A3F;
+  --panel: rgba(20, 42, 92, 0.72);
+  --panel-solido: #142A5C;
+  --borde: #23407F;
+  --azul: #8FB2FF;
+  --azul-boton: #1E5EFF;
+  --plata: #C3CBD8;
+  --plata-boton: #3A5288;
+  --texto: #FFFFFF;
+  --verde: #6FDDA8;
+  --rojo: #FF8A8A;
+  --ambar: #F0B26B;
+  --tinte: rgba(143, 178, 255, 0.14);
+  --seguro-abajo: env(safe-area-inset-bottom, 0px);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--fondo); }
+body {
+  font-family: "Plus Jakarta Sans", -apple-system, system-ui, sans-serif; color: var(--texto); min-height: 100vh;
+  -webkit-text-size-adjust: 100%; isolation: isolate;
+  padding: max(14px, env(safe-area-inset-top)) 16px calc(110px + var(--seguro-abajo));
+}
+.fondo-app { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.fondo-app > div { position: absolute; inset: 0;
+  background:
+    url("../icons/mosaico-arriba.svg") right top / 130px 156px no-repeat,
+    url("../icons/mosaico-abajo.svg") left bottom / 78px 182px no-repeat,
+    url("../icons/mosaico-derecha.svg") right bottom / 52px 208px no-repeat,
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px) 0 0 / 26px 26px,
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px) 0 0 / 26px 26px,
+    radial-gradient(75% 60% at 100% 0, rgba(30, 94, 255, 0.55), rgba(30, 94, 255, 0)),
+    radial-gradient(60% 50% at 0 100%, rgba(143, 178, 255, 0.3), rgba(143, 178, 255, 0)),
+    #0A1A3F; }
+main { max-width: 620px; margin: 0 auto; }
+h1, h2, .cifra-grande, .nombre { font-family: "Outfit", sans-serif; }
+.cifra { font-variant-numeric: tabular-nums; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; }
+.oculto { display: none !important; }
+
+.carga { text-align: center; padding-top: 30vh; color: var(--plata); }
+.carga img { display: block; margin: 0 auto 12px; }
+
+.encabezado { display: flex; align-items: center; gap: 12px; margin: 6px 0 14px; }
+.logo { width: 54px; height: 54px; border-radius: 14px; background: #fff center / contain no-repeat; flex: none; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); }
+.logo.sin { background: var(--tinte); border: 1.5px dashed var(--azul); display: flex; align-items: center; justify-content: center; font-family: "Outfit"; font-weight: 800; color: var(--azul); font-size: 18px; }
+.encabezado h1 { font-size: 23px; font-weight: 800; line-height: 1.1; }
+.sub { font-size: 12.5px; color: var(--plata); }
+.volver { color: var(--azul); font-weight: 700; font-size: 15px; padding: 6px 0; display: inline-block; }
+
+.panel { background: var(--panel); border: 1px solid var(--borde); border-radius: 18px; padding: 14px; margin-bottom: 10px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.etiqueta { font-size: 11px; color: var(--plata); text-transform: uppercase; letter-spacing: 0.6px; }
+.cifra-grande { font-size: 32px; font-weight: 800; }
+.de { font-size: 13px; color: var(--plata); margin-left: 6px; }
+.barra { height: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); position: relative; margin: 10px 0 7px; }
+.barra i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; background: var(--plata); max-width: 100%; }
+.barra b { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #fff; }
+.barra.chica { height: 6px; margin: 6px 0 4px; }
+.ritmo { color: var(--verde); } .barra i.ritmo { background: var(--verde); }
+.cerca { color: var(--plata); } .barra i.cerca { background: var(--plata); }
+.atrasado { color: var(--rojo); } .barra i.atrasado { background: var(--rojo); }
+.fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.chip { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 20px; background: var(--tinte); color: #BFD2FF; }
+.chip.ritmo { background: rgba(111, 221, 168, 0.14); color: var(--verde); }
+.chip.cerca { background: rgba(195, 203, 216, 0.14); color: var(--plata); }
+.chip.atrasado { background: rgba(255, 138, 138, 0.14); color: var(--rojo); }
+.chip.aviso { background: rgba(240, 178, 107, 0.14); color: var(--ambar); }
+
+.dos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.mini { background: var(--panel); border: 1px solid var(--borde); border-radius: 14px; padding: 10px; }
+.mini .n { font-family: "Outfit"; font-size: 19px; font-weight: 800; }
+.mini .s { font-size: 11.5px; color: var(--plata); }
+.nuevo { color: var(--verde); font-weight: 700; }
+.archivo { color: var(--azul); font-weight: 700; }
+.baja { color: var(--rojo); font-weight: 700; }
+.linea { font-size: 13.5px; line-height: 1.6; }
+
+.compania { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.compania:first-child { border-top: 0; }
+.compania > button { width: 100%; text-align: left; padding: 10px 0; }
+.compania .nombre { font-size: 15px; font-weight: 700; }
+.s { font-size: 12px; color: var(--plata); }
+.dist { display: block; width: 100%; text-align: left; padding: 9px 0 9px 12px; border-top: 1px dashed rgba(255, 255, 255, 0.08); }
+
+.boton { display: block; width: 100%; text-align: center; font-weight: 700; font-size: 16px; border-radius: 14px; padding: 14px; background: var(--azul-boton); color: #fff; }
+.boton.plata { background: var(--plata-boton); }
+.boton.rojo { background: rgba(255, 138, 138, 0.16); color: var(--rojo); }
+.boton:disabled { opacity: 0.5; }
+.pie-fijo { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(12px + var(--seguro-abajo)); background: linear-gradient(to top, rgba(10, 26, 63, 0.98) 70%, rgba(10, 26, 63, 0)); }
+.pie-fijo > div { max-width: 620px; margin: 0 auto; }
+.pie-fijo .linea { margin-bottom: 8px; font-size: 13px; }
+
+.campos { display: grid; grid-template-columns: 1fr 86px 104px; gap: 6px 8px; align-items: center; font-size: 13.5px; margin-top: 8px; }
+.campos .cab { font-size: 10.5px; color: var(--plata); text-transform: uppercase; letter-spacing: 0.5px; text-align: right; }
+.campos .antes { color: var(--plata); text-align: right; font-size: 12.5px; }
+.campos input { width: 100%; text-align: right; font-weight: 700; background: rgba(255, 255, 255, 0.1); border: 1px solid var(--plata-boton); border-radius: 9px; padding: 8px; font-size: 16px; }
+.campos input:focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 2px rgba(143, 178, 255, 0.25); }
+.campos input.malo { border-color: var(--rojo); }
+.resultado { background: rgba(111, 221, 168, 0.08); border: 1px solid rgba(111, 221, 168, 0.3); border-radius: 12px; padding: 8px 11px; font-size: 12.5px; margin-top: 10px; line-height: 1.55; }
+.avisos { background: rgba(240, 178, 107, 0.1); border: 1px solid rgba(240, 178, 107, 0.35); border-radius: 12px; padding: 8px 11px; font-size: 12.5px; margin-top: 8px; color: #F6CF9E; line-height: 1.5; }
+
+.form { display: grid; gap: 10px; }
+.form label { font-size: 12.5px; color: var(--plata); display: grid; gap: 4px; }
+.form label, .dos > * { min-width: 0; }
+.form input { width: 100%; min-width: 0; background: rgba(255, 255, 255, 0.1); border: 1px solid var(--plata-boton); border-radius: 10px; padding: 10px; font-size: 16px; }
+.mensaje { text-align: center; color: var(--plata); padding: 30px 10px; line-height: 1.5; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(96px + var(--seguro-abajo)); background: var(--panel-solido); border: 1px solid var(--borde); padding: 10px 16px; border-radius: 14px; font-size: 14px; z-index: 10; }
+.meses { display: flex; gap: 8px; margin: 4px 0 12px; flex-wrap: wrap; }
+.meses button { padding: 6px 12px; border-radius: 20px; background: var(--tinte); font-size: 13px; font-weight: 600; }
+.meses button[aria-pressed="true"] { background: var(--azul-boton); }

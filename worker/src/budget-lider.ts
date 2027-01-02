@@ -6,8 +6,9 @@
  * guarda su SHA-256. Cantidades: pesos en la API, centavos en D1. Diseño: docs/superpowers/specs/2027-01-02-budget-lideres-design.md.
  */
 import { Hono } from "hono";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { exigirSesion } from "./auth";
+import { exigirIngest } from "./ingest";
 import { diaCdmx } from "./agenda";
 import { sha256Hex, tokenAleatorio } from "./util";
 
@@ -49,16 +50,19 @@ const esDelBudget = async (db: D1Database, budget: string, dist: number) =>
 
 export const budgetLider = new Hono<AmbienteLider>();
 
-// La liga la crea Alejandro con su sesión: una nueva deja sin efecto la anterior.
-budgetLider.post("/budget-lider/admin/liga/:id", exigirSesion as unknown as MiddlewareHandler<AmbienteLider>, async (c) => {
-  const id = c.req.param("id");
+/** Genera la liga de un budget (una nueva deja sin efecto la anterior). */
+const nuevaLiga = async (c: Context<AmbienteLider>) => {
+  const id = c.req.param("id") ?? "";
   const clave = tokenAleatorio();
   const r = await c.env.DB.prepare("UPDATE budget_lideres SET clave_hash = ?, clave_creada = ? WHERE id = ?")
     .bind(await sha256Hex(`budget|${clave}`), new Date().toISOString(), id)
     .run();
   if (!r.meta.changes) return c.json({ error: "no_existe" }, 404);
   return c.json({ id, clave, liga: `${BUDGET_PAGINA}?b=${clave}` }, 201);
-});
+};
+// Alejandro la pide con su sesión (su app, Fase 2) o con el token de ingesta (scripts/budget-liga.sh, en la Mac).
+budgetLider.post("/budget-lider/admin/liga/:id", exigirSesion as unknown as MiddlewareHandler<AmbienteLider>, nuevaLiga);
+budgetLider.post("/ingest/budget-liga/:id", exigirIngest as unknown as MiddlewareHandler<AmbienteLider>, nuevaLiga);
 
 budgetLider.use("/budget-lider/*", async (c, next) => (c.req.path.startsWith("/budget-lider/admin/") ? next() : exigirLider(c, next)));
 

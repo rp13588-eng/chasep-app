@@ -1,0 +1,357 @@
+// Budget de líderes · la página del líder: resumen del mes, captura del corte (lunes y jueves), detalle de cada
+// distribuidor (compromisos, EMP y RP, baja) y alta. Los nombres se pintan como texto, nunca como HTML.
+import { clave, pedir, ErrorApi, SinConexion } from "./api.js";
+import { resumen, leerPesos, pesos, porciento } from "./logica.js";
+
+const principal = document.getElementById("principal");
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const MES_CORTO = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const DIAS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+const SEMAFORO = { ritmo: "Al ritmo", cerca: "Cerca", atrasado: "Atrasado" };
+const CAMPOS = [["vol_flujo", "Volumen flujo"], ["vol_arch", "Volumen archivado"], ["comp_flujo", "Compras flujo"], ["comp_arch", "Compras archivado"], ["prem", "Premiums"]];
+const CONCEPTO = { comp: "Compras", vol: "Volumen" };
+
+let estado = null;
+let mesVisto = null;
+let abiertas = new Set();
+let captura = null; // { valores: { distId: {campo: texto} } } mientras se captura
+
+/** h("div", { class: "x", onclick }, "texto", otroNodo): crea elementos sin pasar nada por innerHTML. */
+function h(tag, attrs = {}, ...hijos) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs ?? {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "style") el.style.cssText = v; // por CSSOM: la CSP (style-src 'self') bloquea el atributo style
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const x of hijos.flat()) if (x !== null && x !== undefined && x !== false) el.append(x instanceof Node ? x : String(x));
+  return el;
+}
+
+const fechaCorta = (dia) => {
+  if (!dia) return "";
+  const [a, m, d] = dia.split("-").map(Number);
+  return `${DIAS[new Date(Date.UTC(a, m - 1, d)).getUTCDay()]} ${d}-${MES_CORTO[m - 1]}`;
+};
+const nombreMes = (mes) => { const [a, m] = mes.split("-").map(Number); return `${MESES[m - 1]} ${a}`; };
+const horaDe = (iso) => (iso ? new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Mexico_City" }) : "");
+const mesAntes = (mes, n) => { const [a, m] = mes.split("-").map(Number); const d = new Date(Date.UTC(a, m - 1 - n, 1)); return d.toISOString().slice(0, 7); };
+/** La venta nueva: verde si suma, roja si es negativa (flujo que salió sin archivarse). */
+const nuevoSpan = (n) => h("span", { class: n < 0 ? "baja cifra" : "nuevo cifra" }, pesos(n, true));
+const sinDecimales = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(2));
+
+function toast(texto) {
+  const t = h("div", { class: "toast", role: "status" }, texto);
+  document.body.append(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+function logo(b) {
+  return b.logo ? h("div", { class: "logo", style: `background-image:url("logos/${b.logo}.png")`, role: "img", "aria-label": b.nombre }) : h("div", { class: "logo sin" }, b.nombre.slice(0, 1));
+}
+
+function mensaje(texto) {
+  principal.replaceChildren(h("div", { class: "mensaje" }, texto));
+}
+
+async function cargar(mes) {
+  const q = mes && mes !== estado?.hoy?.slice(0, 7) ? `?mes=${mes}` : "";
+  estado = await pedir(`/budget-lider/estado${q}`);
+  mesVisto = estado.mes;
+}
+
+function error(e) {
+  if (e instanceof ErrorApi && e.estado === 401) return mensaje("Esta liga ya no funciona. Pide a Alejandro una liga nueva.");
+  if (e instanceof SinConexion) return toast("Sin conexión, intenta de nuevo");
+  toast("No se pudo, intenta de nuevo");
+  console.error(e);
+}
+
+// ---------- Resumen ----------
+function barra(avance, esperado, sem, chica = false) {
+  return h("div", { class: `barra${chica ? " chica" : ""}` },
+    h("i", { class: sem ?? "", style: `width:${Math.min(100, Math.round((avance ?? 0) * 100))}%` }),
+    h("b", { style: `left:${Math.round(esperado * 100)}%` }));
+}
+
+function vistaResumen() {
+  const r = resumen(estado);
+  const t = r.total;
+  const esMesActual = estado.mes === estado.hoy.slice(0, 7);
+  const ultimo = estado.cortes.at(-1);
+  const sub = ultimo ? `Budget ${nombreMes(estado.mes)} · Corte ${fechaCorta(ultimo.dia)}, ${horaDe(ultimo.guardado)}` : `Budget ${nombreMes(estado.mes)} · Sin cortes todavía`;
+  const meses = [0, 1, 2].map((n) => mesAntes(estado.hoy.slice(0, 7), n));
+  const nodos = [
+    h("header", { class: "encabezado" }, logo(estado.budget), h("div", {}, h("h1", {}, estado.budget.nombre), h("div", { class: "sub" }, sub))),
+    h("div", { class: "meses", role: "group", "aria-label": "Mes" }, meses.map((m) =>
+      h("button", { "aria-pressed": String(m === estado.mes), onclick: () => irMes(m) }, m === meses[0] ? "Este mes" : MESES[Number(m.slice(5)) - 1]))),
+  ];
+  if (!estado.distribuidores.length) {
+    nodos.push(h("div", { class: "mensaje" }, "Aún no hay distribuidores en este budget."));
+  } else {
+    nodos.push(
+      h("section", { class: "panel" },
+        h("div", { class: "etiqueta" }, "Compras del mes"),
+        h("div", {}, h("span", { class: "cifra-grande cifra" }, pesos(t.comp)), t.compromiso.comp ? h("span", { class: "de cifra" }, `de ${pesos(t.compromiso.comp)}`) : h("span", { class: "de" }, "sin compromiso")),
+        barra(t.avance.comp, r.esperado, t.semaforo),
+        h("div", { class: "fila linea" },
+          h("span", {}, h("b", { class: "cifra" }, porciento(t.avance.comp)), " lleva · debería ", h("b", { class: "cifra" }, porciento(r.esperado))),
+          t.semaforo ? h("span", { class: `chip ${t.semaforo}` }, SEMAFORO[t.semaforo]) : null)),
+      h("section", { class: "panel" },
+        h("div", { class: "fila" }, h("div", { class: "etiqueta" }, r.anterior ? `Lo que sumó el corte (vs ${fechaCorta(r.anterior)})` : "Lo que sumó el primer corte del mes"),
+          t.avisos ? h("span", { class: "chip aviso" }, `${t.avisos} por revisar`) : null),
+        h("div", { class: "dos linea", style: "margin-top:6px" },
+          ["comp", "vol"].map((c) => h("div", {}, CONCEPTO[c], h("br"),
+            nuevoSpan(t.mov[c].nuevo), " nuevo", h("br"),
+            h("span", { class: "archivo cifra" }, pesos(t.mov[c].archivado)), " se archivó")))),
+      h("div", { class: "tres" },
+        h("div", { class: "mini" }, h("div", { class: "etiqueta" }, "Volumen"), h("div", { class: "n cifra" }, pesos(t.vol)), h("div", { class: "s cifra" }, t.compromiso.vol ? `${porciento(t.avance.vol)} de ${pesos(t.compromiso.vol)}` : "sin compromiso")),
+        h("div", { class: "mini" }, h("div", { class: "etiqueta" }, "Premiums"), h("div", { class: "n cifra" }, pesos(t.prem)), h("div", { class: "s" }, "del mes")),
+        h("div", { class: "mini" }, h("div", { class: "etiqueta" }, "Vol ÷ comp"), h("div", { class: "n cifra" }, t.relacion === null ? "—" : t.relacion.toFixed(1)), h("div", { class: "s" }, "relación"))),
+      h("div", { class: "tres" },
+        h("div", { class: "mini" }, h("div", { class: "etiqueta" }, "Distrib."), h("div", { class: "n cifra" }, t.personas.dist)),
+        h("div", { class: "mini" }, h("div", { class: "etiqueta" }, "EMP"), h("div", { class: "n cifra" }, t.personas.emp)),
+        h("div", { class: "mini" }, h("div", { class: "etiqueta" }, "RP"), h("div", { class: "n cifra" }, t.personas.rp))),
+      h("section", { class: "panel" },
+        h("div", { class: "etiqueta", style: "margin-bottom:6px" }, "Promedios"),
+        h("div", { class: "dos linea" },
+          h("div", {}, "Compras por dist.", h("br"), h("b", { class: "cifra" }, pesos(t.promedios.comp))),
+          h("div", {}, "Volumen por dist.", h("br"), h("b", { class: "cifra" }, pesos(t.promedios.vol))),
+          h("div", {}, "Personas por dist.", h("br"), h("b", { class: "cifra" }, t.promedios.personas.toFixed(1))),
+          h("div", {}, "Compras por persona", h("br"), h("b", { class: "cifra" }, t.promedios.compPersona === null ? "—" : pesos(t.promedios.compPersona))))),
+      h("section", { class: "panel", style: "padding-top:4px;padding-bottom:4px" }, r.companias.map((c) => {
+        const abierta = abiertas.has(c.nombre);
+        return h("div", { class: "compania" },
+          h("button", { "aria-expanded": String(abierta), onclick: () => { abierta ? abiertas.delete(c.nombre) : abiertas.add(c.nombre); pintar(); } },
+            h("div", { class: "fila" },
+              h("div", {}, h("div", { class: "nombre" }, `${abierta ? "▾" : "▸"} ${c.nombre}`),
+                h("div", { class: "s cifra" }, `${c.personas.dist} dist · ${pesos(c.comp)}${c.compromiso.comp ? ` de ${pesos(c.compromiso.comp)}` : ""}`)),
+              h("div", { style: "text-align:right" }, h("b", { class: `cifra ${c.semaforo ?? ""}` }, porciento(c.avance.comp)), h("div", { class: "s" }, nuevoSpan(c.mov.comp.nuevo))))),
+          abierta ? c.dist.map((d) => h("button", { class: "dist", onclick: () => ir(`#/d/${d.id}`) },
+            h("div", { class: "fila" },
+              h("div", {}, h("div", {}, `${d.numero ? `${d.numero} ` : ""}${d.nombre}`),
+                h("div", { class: "s cifra" }, `${pesos(d.comp)}${d.compromiso.comp ? ` de ${pesos(d.compromiso.comp)}` : " · sin compromiso"} · EMP ${d.emp} · RP ${d.rp}`)),
+              h("div", { style: "text-align:right" }, h("b", { class: `cifra ${d.semaforo ?? ""}` }, porciento(d.avance.comp)),
+                h("div", { class: "s cifra" }, nuevoSpan(d.mov.comp.nuevo), d.mov.avisos.length ? " ⚠" : ""))))) : null);
+      })),
+    );
+  }
+  nodos.push(h("div", { class: "pie-fijo" }, h("div", {},
+    esMesActual && estado.distribuidores.length ? h("button", { class: "boton", onclick: () => ir("#/capturar") }, "Capturar corte de hoy") : null,
+    esMesActual ? h("button", { class: "volver", style: "display:block;margin:8px auto 0", onclick: () => ir("#/alta") }, "+ Agregar distribuidor") : null)));
+  principal.replaceChildren(...nodos);
+}
+
+async function irMes(m) {
+  try { await cargar(m); pintar(); } catch (e) { error(e); }
+}
+
+// ---------- Captura ----------
+function valoresCaptura() {
+  const v = {};
+  for (const [id, campos] of Object.entries(captura.valores)) {
+    v[id] = Object.fromEntries(CAMPOS.map(([k]) => [k, leerPesos(campos[k])]));
+  }
+  return v;
+}
+
+function textoAvisos(avisos) {
+  return avisos.map((a) => {
+    const c = CONCEPTO[a.concepto];
+    if (a.tipo === "sin_flujo") return `${c}: subieron ${pesos(a.monto)} más a archivado de lo que había en flujo.`;
+    if (a.tipo === "no_archivado") return `${c}: bajaron ${pesos(a.monto)} de flujo que no aparecen en archivado.`;
+    return `${c}: el archivado bajó ${pesos(a.monto)}.`;
+  });
+}
+
+function resultadoDe(d) {
+  const malo = CAMPOS.some(([k]) => Number.isNaN(leerPesos(captura.valores[d.id][k])));
+  if (malo) return [h("div", { class: "avisos" }, "Revisa las cifras marcadas: solo números, sin signo de menos.")];
+  const m = d.mov;
+  const nodos = [h("div", { class: "resultado" },
+    h("b", {}, "Este corte: "), "compras ", nuevoSpan(m.comp.nuevo), " nuevo · ", h("span", { class: "archivo cifra" }, pesos(m.comp.archivado)), " se archivó",
+    h("br"), "volumen ", nuevoSpan(m.vol.nuevo), " nuevo · ", h("span", { class: "archivo cifra" }, pesos(m.vol.archivado)), " se archivó",
+    d.avance.comp !== null ? [" · avance ", h("b", { class: "cifra" }, porciento(d.avance.comp))] : null)];
+  if (m.avisos.length) nodos.push(h("div", { class: "avisos" }, "⚠ ", textoAvisos(m.avisos).join(" ")));
+  return nodos;
+}
+
+function pieCaptura(r) {
+  const t = r.total;
+  const malos = r.dist.filter((d) => CAMPOS.some(([k]) => Number.isNaN(leerPesos(captura.valores[d.id][k])))).length;
+  return h("div", {},
+    h("div", { class: "linea" }, "Compras ", nuevoSpan(t.mov.comp.nuevo), " nuevo · ", h("span", { class: "archivo cifra" }, pesos(t.mov.comp.archivado)), " se archivó",
+      t.avisos ? h("span", { class: "chip aviso", style: "margin-left:6px" }, `${t.avisos} por revisar`) : null),
+    h("button", { class: "boton", id: "guardar", disabled: malos > 0, onclick: guardarCorte }, malos ? "Revisa las cifras marcadas" : "Guardar corte"));
+}
+
+function vistaCaptura() {
+  const base = resumen(estado, { hoy: estado.hoy, valores: {} });
+  if (!captura) {
+    captura = { valores: {} };
+    for (const d of base.dist) captura.valores[d.id] = Object.fromEntries(CAMPOS.map(([k]) => [k, sinDecimales(d.v[k] ?? 0)]));
+  }
+  const r = resumen(estado, { hoy: estado.hoy, valores: valoresCaptura() });
+  const porId = new Map(r.dist.map((d) => [d.id, d]));
+  const pie = h("div", { class: "pie-fijo" }, pieCaptura(r));
+  const recalcular = () => {
+    const r2 = resumen(estado, { hoy: estado.hoy, valores: valoresCaptura() });
+    for (const d of r2.dist) document.getElementById(`res-${d.id}`)?.replaceChildren(...resultadoDe(d));
+    pie.replaceChildren(pieCaptura(r2));
+  };
+  const nodos = [
+    h("button", { class: "volver", onclick: () => salirCaptura() }, "‹ Resumen"),
+    h("header", { class: "encabezado" }, logo(estado.budget), h("div", {}, h("h1", {}, `Corte ${fechaCorta(estado.hoy)}`),
+      h("div", { class: "sub" }, base.anterior ? `Escribe lo que lleva el mes. Se compara contra el ${fechaCorta(base.anterior)}.` : "Primer corte del mes: escribe lo que lleva cada distribuidor."))),
+  ];
+  for (const c of r.companias) {
+    nodos.push(h("h2", { class: "etiqueta", style: "margin:14px 4px 6px" }, c.nombre));
+    for (const d0 of c.dist) {
+      const d = porId.get(d0.id);
+      const campos = h("div", { class: "campos" }, h("span"), h("span", { class: "cab" }, base.anterior ? fechaCorta(base.anterior) : "Antes"), h("span", { class: "cab" }, "Hoy"));
+      for (const [k, etiqueta] of CAMPOS) {
+        const input = h("input", { inputmode: "decimal", autocomplete: "off", value: captura.valores[d.id][k], "aria-label": `${etiqueta} de ${d.nombre}` });
+        input.addEventListener("input", () => {
+          captura.valores[d.id][k] = input.value;
+          input.classList.toggle("malo", Number.isNaN(leerPesos(input.value)));
+          recalcular();
+        });
+        input.addEventListener("focus", () => input.select());
+        campos.append(h("span", {}, etiqueta), h("span", { class: "antes cifra" }, d.antes ? pesos(d.antes[k]) : "—"), input);
+      }
+      nodos.push(h("section", { class: "panel" },
+        h("div", { class: "nombre", style: "font-weight:800;font-size:15px" }, `${d.numero ? `${d.numero} ` : ""}${d.nombre}`),
+        h("div", { class: "s cifra" }, d.compromiso.comp ? `Compromiso compras ${pesos(d.compromiso.comp)} (${d.compromiso.cual})` : "Sin compromiso este mes"),
+        campos,
+        h("div", { id: `res-${d.id}` }, resultadoDe(d))));
+    }
+  }
+  nodos.push(pie);
+  principal.replaceChildren(...nodos);
+}
+
+function salirCaptura() {
+  if (captura && !confirm("¿Salir sin guardar el corte?")) return;
+  captura = null;
+  ir("#/");
+}
+
+async function guardarCorte() {
+  const boton = document.getElementById("guardar");
+  boton.disabled = true;
+  boton.textContent = "Guardando…";
+  try {
+    const v = valoresCaptura();
+    await pedir("/budget-lider/corte", { metodo: "POST", cuerpo: { valores: Object.entries(v).map(([dist, x]) => ({ dist: Number(dist), ...x })) } });
+    captura = null;
+    await cargar();
+    toast("Corte guardado");
+    ir("#/");
+  } catch (e) {
+    boton.disabled = false;
+    boton.textContent = "Guardar corte";
+    error(e);
+  }
+}
+
+// ---------- Distribuidor ----------
+function vistaDist(id) {
+  const r = resumen(estado);
+  const d = r.dist.find((x) => x.id === id);
+  if (!d) return ir("#/");
+  const c = estado.compromisos[d.id] ?? {};
+  const esMesActual = estado.mes === estado.hoy.slice(0, 7);
+  const campo = (nombre, etiqueta, valor) => h("label", {}, etiqueta, h("input", { name: nombre, inputmode: "decimal", value: valor === null || valor === undefined ? "" : sinDecimales(valor) }));
+  const formComp = h("div", { class: "form" },
+    h("div", { class: "dos" }, campo("ini_comp", "Inicio · compras", c.ini_comp), campo("ini_vol", "Inicio · volumen", c.ini_vol)),
+    h("div", { class: "dos" }, campo("cie_comp", "Cierre · compras", c.cie_comp), campo("cie_vol", "Cierre · volumen", c.cie_vol)),
+    h("button", { class: "boton plata", onclick: async () => {
+      const cuerpo = { dist: d.id };
+      for (const k of ["ini_vol", "ini_comp", "cie_vol", "cie_comp"]) {
+        const t = formComp.querySelector(`[name=${k}]`).value.trim();
+        const x = t === "" ? null : leerPesos(t);
+        if (Number.isNaN(x)) return toast("Revisa los compromisos: solo números");
+        cuerpo[k] = x;
+      }
+      try { await pedir("/budget-lider/compromisos", { metodo: "PUT", cuerpo }); await cargar(); toast("Compromisos guardados"); pintar(); } catch (e) { error(e); }
+    } }, "Guardar compromisos"));
+  const num = (nombre, etiqueta, valor) => h("label", {}, etiqueta, h("input", { name: nombre, inputmode: "numeric", value: String(valor) }));
+  const formPer = h("div", { class: "form" },
+    h("div", { class: "dos" }, num("emp", "EMP", d.emp), num("rp", "RP", d.rp)),
+    h("button", { class: "boton plata", onclick: async () => {
+      const emp = Number(formPer.querySelector("[name=emp]").value);
+      const rp = Number(formPer.querySelector("[name=rp]").value);
+      if (![emp, rp].every((x) => Number.isInteger(x) && x >= 0 && x <= 999)) return toast("EMP y RP: números enteros");
+      try { await pedir("/budget-lider/personas", { metodo: "PUT", cuerpo: { dist: d.id, emp, rp } }); await cargar(); toast("Personas guardadas"); pintar(); } catch (e) { error(e); }
+    } }, "Guardar personas"));
+  principal.replaceChildren(
+    h("button", { class: "volver", onclick: () => ir("#/") }, "‹ Resumen"),
+    h("header", { class: "encabezado" }, logo(estado.budget), h("div", {}, h("h1", {}, d.nombre), h("div", { class: "sub" }, [d.numero, d.compania].filter(Boolean).join(" · ")))),
+    h("section", { class: "panel" },
+      h("div", { class: "etiqueta" }, `Compras de ${nombreMes(estado.mes)}`),
+      h("div", {}, h("span", { class: "cifra-grande cifra" }, pesos(d.comp)), d.compromiso.comp ? h("span", { class: "de cifra" }, `de ${pesos(d.compromiso.comp)}`) : null),
+      barra(d.avance.comp, r.esperado, d.semaforo),
+      h("div", { class: "linea" }, `Volumen ${pesos(d.vol)} · Premiums ${pesos(d.prem)} · Vol ÷ comp ${d.comp > 0 ? (d.vol / d.comp).toFixed(1) : "—"}`),
+      h("div", { class: "linea s" }, `Flujo: volumen ${pesos(d.v.vol_flujo)}, compras ${pesos(d.v.comp_flujo)} · Archivado: volumen ${pesos(d.v.vol_arch)}, compras ${pesos(d.v.comp_arch)}`)),
+    esMesActual ? h("section", { class: "panel" }, h("div", { class: "etiqueta", style: "margin-bottom:8px" }, "Compromisos del mes"), formComp) : null,
+    h("section", { class: "panel" }, h("div", { class: "etiqueta", style: "margin-bottom:8px" }, "Personas"), formPer),
+    esMesActual ? h("button", { class: "boton rojo", onclick: async () => {
+      if (!confirm(`¿Dar de baja a ${d.nombre}? Deja de salir en el budget.`)) return;
+      try { await pedir(`/budget-lider/distribuidores/${d.id}`, { metodo: "DELETE" }); await cargar(); toast("Dado de baja"); ir("#/"); } catch (e) { error(e); }
+    } }, "Dar de baja") : null,
+  );
+}
+
+// ---------- Alta ----------
+function vistaAlta() {
+  const companias = [...new Set(estado.distribuidores.map((d) => d.compania).filter(Boolean))];
+  const lista = h("datalist", { id: "companias" }, companias.map((c) => h("option", { value: c })));
+  const form = h("div", { class: "form" },
+    h("label", {}, "Número de distribuidor", h("input", { name: "numero", inputmode: "numeric", maxlength: "12" })),
+    h("label", {}, "Nombre", h("input", { name: "nombre", maxlength: "80", autocomplete: "off" })),
+    h("label", {}, "Compañía", h("input", { name: "compania", list: "companias", maxlength: "60", autocomplete: "off" })), lista,
+    h("button", { class: "boton", onclick: async () => {
+      const v = (n) => form.querySelector(`[name=${n}]`).value.trim();
+      if (!v("nombre")) return toast("Escribe el nombre");
+      if (!/^\d{0,12}$/.test(v("numero"))) return toast("El número: solo dígitos");
+      try { await pedir("/budget-lider/distribuidores", { metodo: "POST", cuerpo: { numero: v("numero"), nombre: v("nombre"), compania: v("compania") } }); await cargar(); toast("Distribuidor agregado"); ir("#/"); } catch (e) { error(e); }
+    } }, "Agregar"));
+  principal.replaceChildren(
+    h("button", { class: "volver", onclick: () => ir("#/") }, "‹ Resumen"),
+    h("header", { class: "encabezado" }, logo(estado.budget), h("div", {}, h("h1", {}, "Nuevo distribuidor"), h("div", { class: "sub" }, estado.budget.nombre))),
+    h("section", { class: "panel" }, form));
+}
+
+// ---------- Rutas ----------
+function ir(hash) {
+  if (location.hash === hash) pintar();
+  else location.hash = hash;
+}
+
+function pintar() {
+  if (!estado) return;
+  const ruta = location.hash.replace(/^#/, "") || "/";
+  window.scrollTo(0, 0);
+  if (ruta === "/capturar" && estado.mes === estado.hoy.slice(0, 7) && estado.distribuidores.length) return vistaCaptura();
+  if (captura && ruta !== "/capturar") captura = null;
+  const d = /^\/d\/(\d+)$/.exec(ruta);
+  if (d) return vistaDist(Number(d[1]));
+  if (ruta === "/alta") return vistaAlta();
+  return vistaResumen();
+}
+
+window.addEventListener("hashchange", pintar);
+window.addEventListener("beforeunload", (e) => { if (captura) e.preventDefault(); });
+
+(async () => {
+  if (!clave()) return mensaje("Abre el budget con la liga que te mandó Alejandro.");
+  try {
+    await cargar();
+    document.title = `Budget ${estado.budget.nombre}`;
+    pintar();
+  } catch (e) {
+    if (e instanceof SinConexion) return mensaje("Sin conexión. Revisa tu internet y vuelve a abrir el budget.");
+    error(e);
+  }
+})();
