@@ -89,7 +89,7 @@ budgetLider.get("/budget-lider/estado", async (c) => {
     // Los del mes: activos creados antes de que acabara, y los dados de baja que sí tuvieron cifras ese mes.
     db.prepare(
       "SELECT id, numero, nombre, compania, emp, rp, activo FROM budget_dist WHERE budget_id = ? AND ((activo = 1 AND creado < ?) OR id IN " +
-        "(SELECT v.dist_id FROM budget_valores v JOIN budget_cortes k ON k.id = v.corte_id WHERE k.budget_id = ? AND k.mes = ?)) ORDER BY compania, orden, id",
+        "(SELECT v.dist_id FROM budget_valores v JOIN budget_cortes k ON k.id = v.corte_id WHERE k.budget_id = ? AND k.mes = ?)) ORDER BY orden, id",
     ).bind(budget, finDeMes(mes), budget, mes),
     db.prepare("SELECT dist_id, ini_vol, ini_comp, cie_vol, cie_comp FROM budget_compromisos WHERE budget_id = ? AND mes = ?").bind(budget, mes),
     db.prepare("SELECT id, dia, guardado FROM budget_cortes WHERE budget_id = ? AND mes = ? ORDER BY dia").bind(budget, mes),
@@ -125,10 +125,39 @@ budgetLider.post("/budget-lider/distribuidores", async (c) => {
   if (numero && (await c.env.DB.prepare("SELECT 1 FROM budget_dist WHERE budget_id = ? AND numero = ? AND activo = 1").bind(c.get("budget"), numero).first())) {
     return c.json({ error: "repetido" }, 409);
   }
-  const f = await c.env.DB.prepare("INSERT INTO budget_dist (budget_id, numero, nombre, compania, creado) VALUES (?, ?, ?, ?, ?) RETURNING id")
-    .bind(c.get("budget"), numero, nombre, compania, new Date().toISOString())
+  // Al final: la página lo junta con su grupo (el orden de los grupos es el de su primer distribuidor).
+  const f = await c.env.DB.prepare(
+    "INSERT INTO budget_dist (budget_id, numero, nombre, compania, orden, creado) VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(orden), 0) + 1 FROM budget_dist WHERE budget_id = ?), ?) RETURNING id",
+  )
+    .bind(c.get("budget"), numero, nombre, compania, c.get("budget"), new Date().toISOString())
     .first<{ id: number }>();
   return c.json({ id: f!.id }, 201);
+});
+
+// El líder acomoda sus distribuidores en grupos (nombre y orden). Los activos que no vengan se quedan como están, al final.
+budgetLider.put("/budget-lider/grupos", async (c) => {
+  const b = await leer(c.req.raw);
+  const grupos = Array.isArray(b?.grupos) ? (b!.grupos as Record<string, unknown>[]) : null;
+  if (!grupos || !grupos.length || grupos.length > 50) return c.json({ error: "datos" }, 400);
+  const budget = c.get("budget");
+  const db = c.env.DB;
+  const { results } = await db.prepare("SELECT id FROM budget_dist WHERE budget_id = ? AND activo = 1").bind(budget).all<{ id: number }>();
+  const activos = new Set(results.map((f) => f.id));
+  const vistos = new Set<number>();
+  const pasos: D1PreparedStatement[] = [];
+  for (const g of grupos) {
+    const nombre = typeof g?.nombre === "string" ? g.nombre.trim().toUpperCase() : "";
+    if (!nombre || nombre.length > 60 || !Array.isArray(g.dist)) return c.json({ error: "datos" }, 400);
+    for (const d of g.dist as unknown[]) {
+      if (!idValido(d) || !activos.has(d) || vistos.has(d)) return c.json({ error: "datos" }, 400);
+      vistos.add(d);
+      pasos.push(db.prepare("UPDATE budget_dist SET compania = ?, orden = ? WHERE id = ? AND budget_id = ?").bind(nombre, vistos.size, d, budget));
+    }
+  }
+  let n = vistos.size;
+  for (const d of activos) if (!vistos.has(d)) pasos.push(db.prepare("UPDATE budget_dist SET orden = ? WHERE id = ?").bind(++n, d));
+  if (pasos.length) await db.batch(pasos);
+  return c.json({ ok: true });
 });
 
 budgetLider.delete("/budget-lider/distribuidores/:id", async (c) => {

@@ -156,22 +156,92 @@ function listaCompanias(r) {
 }
 
 /** Mac: tabla completa, compañía por compañía, con compras y volumen lado a lado. */
+/** Mac: tabla completa, grupo por grupo, con compras y volumen lado a lado; cabe sin moverse de lado. */
 function tablaCompanias(r) {
+  const cifraDe = (x, c) => [h("div", { class: "cifra" }, pesos(x[c])), h("div", { class: "s cifra" }, x.compromiso[c] ? `de ${pesos(x.compromiso[c])}` : "sin compromiso")];
   const fila = (x, clase, onclick) => h("tr", { class: clase, onclick },
     h("td", { class: "nom" }, x.nombreFila),
-    h("td", { class: "cifra" }, pesos(x.comp)), h("td", { class: "cifra tenue" }, x.compromiso.comp ? pesos(x.compromiso.comp) : "—"), h("td", {}, celdaAvance(x.avance.comp, r.esperado, x.semaforo)),
-    h("td", { class: "cifra" }, pesos(x.vol)), h("td", { class: "cifra tenue" }, x.compromiso.vol ? pesos(x.compromiso.vol) : "—"), h("td", {}, celdaAvance(x.avance.vol, r.esperado, x.semaforoVol)),
-    h("td", { class: "cifra" }, nuevoSpan(x.mov.comp.nuevo)), h("td", { class: "cifra" }, nuevoSpan(x.mov.vol.nuevo)),
-    h("td", { class: "cifra" }, pesos(x.prem)), h("td", { class: "cifra" }, x.emp ?? x.personas?.emp), h("td", { class: "cifra" }, x.rp ?? x.personas?.rp));
-  const cab = ["Distribuidor", "Compras", "Compromiso", "Avance", "Volumen", "Compromiso", "Avance", "Compras nuevo", "Volumen nuevo", "Prem", "EMP", "RP"];
+    h("td", {}, cifraDe(x, "comp")), h("td", {}, celdaAvance(x.avance.comp, r.esperado, x.semaforo)),
+    h("td", {}, cifraDe(x, "vol")), h("td", {}, celdaAvance(x.avance.vol, r.esperado, x.semaforoVol)),
+    h("td", {}, h("div", { class: "cifra" }, nuevoSpan(x.mov.comp.nuevo)), h("div", { class: "cifra" }, nuevoSpan(x.mov.vol.nuevo))),
+    h("td", { class: "cifra" }, pesos(x.prem)),
+    h("td", { class: "cifra" }, `${x.emp ?? x.personas?.emp} · ${x.rp ?? x.personas?.rp}`));
   return h("section", { class: "panel solo-ancho tabla-panel" },
     h("table", { class: "tabla" },
-      h("thead", {}, h("tr", {}, h("th"), h("th", { colspan: "3", class: "grupo" }, "Compras"), h("th", { colspan: "3", class: "grupo" }, "Volumen"), h("th", { colspan: "2", class: "grupo" }, "Este corte"), h("th", { colspan: "3" })),
-        h("tr", {}, cab.map((t) => h("th", {}, t)))),
+      h("colgroup", {}, ["24%", "12%", "12%", "12%", "12%", "11%", "9%", "8%"].map((w) => h("col", { style: `width:${w}` }))),
+      h("thead", {},
+        h("tr", {}, h("th"), h("th", { colspan: "2", class: "grupo" }, "Compras"), h("th", { colspan: "2", class: "grupo" }, "Volumen (ventas)"), h("th", { colspan: "3" })),
+        h("tr", {}, ["Distribuidor", "Lleva", "Avance", "Lleva", "Avance", "Nuevo (comp / vol)", "Prem", "EMP · RP"].map((t) => h("th", {}, t)))),
       r.companias.map((c) => h("tbody", {},
-        fila({ ...c, nombreFila: `${c.nombre} · ${c.personas.dist} dist` }, "subtotal"),
+        fila({ ...c, nombreFila: [c.nombre, h("span", { class: "s" }, ` · ${c.personas.dist} dist`)] }, "subtotal"),
         c.dist.map((d) => fila({ ...d, nombreFila: [`${d.numero ? `${d.numero} ` : ""}${d.nombre}`, d.mov.avisos.length ? h("span", { class: "chip aviso", style: "margin-left:6px" }, "⚠") : null] }, "dist-fila", () => ir(`#/d/${d.id}`))))),
       h("tfoot", {}, fila({ ...r.total, nombreFila: "Total" }, "total"))));
+}
+
+// ---------- Grupos ----------
+let arreglo = null; // mientras se acomodan los grupos: [{ nombre, dist: [{ id, numero, nombre }] }]
+
+function nuevoArreglo() {
+  const grupos = [];
+  for (const d of estado.distribuidores.filter((x) => x.activo !== 0)) {
+    const nombre = d.compania || "SIN GRUPO";
+    let g = grupos.find((x) => x.nombre === nombre);
+    if (!g) grupos.push((g = { nombre, dist: [] }));
+    g.dist.push({ id: d.id, numero: d.numero, nombre: d.nombre });
+  }
+  return grupos;
+}
+
+/** El líder arma sus grupos: nombre, orden de los grupos y de sus distribuidores, y quién va en cuál. */
+function vistaGrupos() {
+  if (!arreglo) arreglo = nuevoArreglo();
+  const mover = (lista, i, paso) => { const j = i + paso; if (j < 0 || j >= lista.length) return; [lista[i], lista[j]] = [lista[j], lista[i]]; vistaGrupos(); };
+  const nodos = [
+    h("button", { class: "volver", onclick: () => { arreglo = null; ir("#/"); } }, "‹ Resumen"),
+    h("header", { class: "encabezado" }, logo(estado.budget), h("div", {}, h("h1", {}, "Acomodar grupos"),
+      h("div", { class: "sub" }, "Ponle nombre a cada grupo, ordénalos y mueve a cada distribuidor al suyo. Cada grupo sale con su total de compras y de volumen."))),
+  ];
+  const rejilla = h("div", { class: "grupos" });
+  arreglo.forEach((g, gi) => {
+    const nombre = h("input", { value: g.nombre, maxlength: "60", "aria-label": "Nombre del grupo" });
+    nombre.addEventListener("input", () => { g.nombre = nombre.value; });
+    nombre.addEventListener("change", () => vistaGrupos());
+    rejilla.append(h("section", { class: "panel grupo-edit" },
+      h("div", { class: "grupo-cab" }, nombre,
+        h("button", { class: "mini-boton", "aria-label": "Subir grupo", disabled: gi === 0, onclick: () => mover(arreglo, gi, -1) }, "↑"),
+        h("button", { class: "mini-boton", "aria-label": "Bajar grupo", disabled: gi === arreglo.length - 1, onclick: () => mover(arreglo, gi, 1) }, "↓"),
+        g.dist.length ? null : h("button", { class: "mini-boton rojo", "aria-label": "Quitar grupo vacío", onclick: () => { arreglo.splice(gi, 1); vistaGrupos(); } }, "✕")),
+      h("div", { class: "s", style: "margin:2px 0 6px" }, g.dist.length ? `${g.dist.length} distribuidor${g.dist.length === 1 ? "" : "es"}` : "Vacío: mueve aquí a alguien o quítalo"),
+      g.dist.map((d, di) => {
+        const sel = h("select", { "aria-label": `Grupo de ${d.nombre}` }, arreglo.map((o, oi) => h("option", { value: String(oi), selected: oi === gi }, o.nombre.trim() || "(sin nombre)")));
+        sel.addEventListener("change", () => { g.dist.splice(di, 1); arreglo[Number(sel.value)].dist.push(d); vistaGrupos(); });
+        return h("div", { class: "grupo-dist" },
+          h("span", { class: "n" }, `${d.numero ? `${d.numero} ` : ""}${d.nombre}`),
+          h("button", { class: "mini-boton", "aria-label": `Subir a ${d.nombre}`, disabled: di === 0, onclick: () => mover(g.dist, di, -1) }, "↑"),
+          h("button", { class: "mini-boton", "aria-label": `Bajar a ${d.nombre}`, disabled: di === g.dist.length - 1, onclick: () => mover(g.dist, di, 1) }, "↓"),
+          sel);
+      })));
+  });
+  nodos.push(rejilla,
+    h("button", { class: "volver", style: "display:block;margin:4px auto 0", onclick: () => { arreglo.push({ nombre: `GRUPO ${arreglo.length + 1}`, dist: [] }); vistaGrupos(); } }, "+ Nuevo grupo"),
+    h("div", { class: "pie-fijo" }, h("div", {}, h("button", { class: "boton", id: "guardar-grupos", onclick: guardarGrupos }, "Guardar grupos"))));
+  principal.replaceChildren(...nodos);
+}
+
+async function guardarGrupos() {
+  const llenos = arreglo.filter((g) => g.dist.length);
+  if (llenos.some((g) => !g.nombre.trim())) return toast("Ponle nombre a cada grupo");
+  const nombres = llenos.map((g) => g.nombre.trim().toUpperCase());
+  if (new Set(nombres).size !== nombres.length) return toast("Hay dos grupos con el mismo nombre");
+  const boton = document.getElementById("guardar-grupos");
+  boton.disabled = true;
+  try {
+    await pedir("/budget-lider/grupos", { metodo: "PUT", cuerpo: { grupos: llenos.map((g) => ({ nombre: g.nombre.trim(), dist: g.dist.map((d) => d.id) })) } });
+  } catch (e) { boton.disabled = false; return error(e); }
+  try { await cargar(); } catch { /* ya se guardó */ }
+  arreglo = null;
+  toast("Grupos guardados");
+  ir("#/");
 }
 
 function vistaResumen() {
@@ -225,7 +295,9 @@ function vistaResumen() {
       try { await cargar(); } catch (e) { ev.currentTarget.disabled = false; return error(e); }
       ir("#/capturar");
     } }, "Capturar corte de hoy") : null,
-    esMesActual ? h("button", { class: "volver", style: "display:block;margin:8px auto 0", onclick: () => ir("#/alta") }, "+ Agregar distribuidor") : null)));
+    esMesActual ? h("div", { class: "acciones-pie" },
+      h("button", { class: "volver", onclick: () => ir("#/alta") }, "+ Agregar distribuidor"),
+      hayActivos() ? h("button", { class: "volver", onclick: () => ir("#/grupos") }, "Acomodar grupos") : null) : null)));
   principal.replaceChildren(...nodos);
 }
 
@@ -495,6 +567,8 @@ function pintar() {
   const d = /^\/d\/(\d+)$/.exec(ruta);
   if (d) return vistaDist(Number(d[1]));
   if (ruta === "/alta") return vistaAlta();
+  if (ruta === "/grupos" && estado.mes === estado.hoy.slice(0, 7) && hayActivos()) return vistaGrupos();
+  if (arreglo && ruta !== "/grupos") arreglo = null;
   return vistaResumen();
 }
 

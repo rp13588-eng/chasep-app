@@ -157,20 +157,21 @@ button { cursor: pointer; border: 0; background: none; }
   .panel.ensayo .meses { grid-column: 2; grid-row: 1 / 3; margin: 0; }
   .panel.ensayo .boton { grid-column: 3; grid-row: 1 / 3; width: auto; padding: 10px 18px; font-size: 14px; }
 
-  .tabla-panel { padding: 6px 8px; overflow-x: auto; }
-  .tabla { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-  .tabla th { font-size: 10.5px; color: var(--plata); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; text-align: right; padding: 8px 10px; white-space: nowrap; }
+  .tabla-panel { padding: 6px 8px; }
+  .tabla { width: 100%; border-collapse: collapse; font-size: 13.5px; table-layout: fixed; }
+  .tabla th { font-size: 10.5px; color: var(--plata); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; text-align: right; padding: 8px 8px; }
   .tabla th.grupo { text-align: center; border-bottom: 1px solid var(--borde); color: #BFD2FF; }
-  .tabla td { padding: 9px 10px; text-align: right; border-top: 1px solid rgba(255, 255, 255, 0.06); white-space: nowrap; }
+  .tabla td { padding: 8px 8px; text-align: right; border-top: 1px solid rgba(255, 255, 255, 0.06); overflow-wrap: anywhere; vertical-align: middle; }
+  .tabla td .s { font-size: 11px; }
   .tabla td.nom, .tabla th:first-child { text-align: left; }
-  .tabla td.nom { white-space: normal; min-width: 220px; }
+
   .tabla .tenue { color: var(--plata); }
-  .tabla .celda-avance { display: grid; grid-template-columns: 42px minmax(70px, 1fr); align-items: center; gap: 8px; }
+  .tabla .celda-avance { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 6px; }
   .tabla .celda-avance .barra.chica { margin: 0; }
   .tabla tr.subtotal td { font-weight: 700; background: rgba(143, 178, 255, 0.07); font-family: "Outfit", sans-serif; }
   .tabla tr.dist-fila { cursor: pointer; }
   .tabla tr.dist-fila:hover td { background: rgba(255, 255, 255, 0.05); }
-  .tabla tr.dist-fila td.nom { padding-left: 22px; }
+  .tabla tr.dist-fila td.nom { padding-left: 18px; }
   .tabla tfoot td { font-weight: 800; border-top: 2px solid var(--borde); font-family: "Outfit", sans-serif; }
 
   .cab-compania { margin: 20px 4px 8px; font-size: 17px; }
@@ -189,4 +190,19 @@ button { cursor: pointer; border: 0; background: none; }
   .pie-captura .sep { display: inline; }
   .pie-captura .linea > .s { display: inline; }
   .pie-captura .boton { width: 280px; flex: none; }
+}
+
+/* Acomodar grupos */
+.acciones-pie { display: flex; justify-content: center; gap: 22px; margin-top: 8px; }
+.grupo-cab { display: flex; gap: 6px; align-items: center; }
+.grupo-cab input { flex: 1; min-width: 0; font-family: "Outfit", sans-serif; font-weight: 800; font-size: 16px; text-transform: uppercase; background: rgba(255, 255, 255, 0.1); border: 1px solid var(--plata-boton); border-radius: 10px; padding: 8px 10px; }
+.grupo-dist { display: grid; grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 38%); gap: 6px; align-items: center; padding: 7px 0; border-top: 1px dashed rgba(255, 255, 255, 0.08); font-size: 13.5px; }
+.grupo-dist .n { overflow-wrap: anywhere; }
+.grupo-dist select { min-width: 0; width: 100%; background: var(--tinte); border: 1px solid var(--borde); border-radius: 9px; padding: 6px; font-size: 13px; }
+.mini-boton { width: 32px; height: 32px; border-radius: 9px; background: var(--tinte); font-weight: 800; flex: none; }
+.mini-boton:disabled { opacity: 0.3; }
+.mini-boton.rojo { color: var(--rojo); }
+@media (min-width: 1000px) {
+  .grupos { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; align-items: start; }
+  .grupos .panel { margin: 0; }
 }

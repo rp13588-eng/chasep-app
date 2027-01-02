@@ -341,3 +341,36 @@ describe("modo ensayo (simular el día)", () => {
     expect((await pedirB("/budget-lider/ensayo", { method: "DELETE", headers: con(real) })).status).toBe(404);
   });
 });
+
+describe("grupos que arma el líder", () => {
+  it("acomoda distribuidores en grupos con nombre y orden; el estado sale en ese orden", async () => {
+    const clave = await liga();
+    const a = await altaDist(clave, "Ana", "ALFA");
+    const b = await altaDist(clave, "Beto", "ALFA");
+    const c = await altaDist(clave, "Caro", "BETA");
+    const r = await pedirB("/budget-lider/grupos", json("PUT", { grupos: [{ nombre: "Zeta nueva", dist: [c, a] }, { nombre: "alfa", dist: [b] }] }, clave));
+    expect(r.status).toBe(200);
+    const e = await estado(clave);
+    expect(e.distribuidores.map((d) => [d.nombre, d.compania])).toEqual([["Caro", "ZETA NUEVA"], ["Ana", "ZETA NUEVA"], ["Beto", "ALFA"]]);
+  });
+
+  it("un alta nueva cae al final de su grupo", async () => {
+    const clave = await liga();
+    const a = await altaDist(clave, "Ana", "ALFA");
+    const b = await altaDist(clave, "Beto", "BETA");
+    await pedirB("/budget-lider/grupos", json("PUT", { grupos: [{ nombre: "BETA", dist: [b] }, { nombre: "ALFA", dist: [a] }] }, clave));
+    await altaDist(clave, "Dani", "BETA");
+    const e = await estado(clave);
+    expect(e.distribuidores.map((d) => d.nombre)).toEqual(["Beto", "Ana", "Dani"]); // la página junta a Dani con BETA
+  });
+
+  it("rechaza distribuidores ajenos, repetidos o nombres vacíos", async () => {
+    const clave = await liga();
+    const a = await altaDist(clave, "Ana");
+    const otra = await liga("henkem");
+    const ajeno = await altaDist(otra, "Ajeno");
+    for (const grupos of [[{ nombre: "X", dist: [a, ajeno] }], [{ nombre: "X", dist: [a] }, { nombre: "Y", dist: [a] }], [{ nombre: " ", dist: [a] }], "no"]) {
+      expect((await pedirB("/budget-lider/grupos", json("PUT", { grupos }, clave))).status).toBe(400);
+    }
+  });
+});
