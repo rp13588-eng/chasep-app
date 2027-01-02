@@ -48,8 +48,12 @@ function toast(texto) {
   setTimeout(() => t.remove(), 2600);
 }
 
+/** El logo del budget; con dos ("forza,arlissa"), van lado a lado. */
 function logo(b) {
-  return b.logo ? h("div", { class: "logo", style: `background-image:url("logos/${b.logo}.png")`, role: "img", "aria-label": b.nombre }) : h("div", { class: "logo sin" }, b.nombre.slice(0, 1));
+  const nombres = (b.logo ?? "").split(",").filter((x) => /^[a-z0-9-]+$/.test(x));
+  if (!nombres.length) return h("div", { class: "logo sin" }, b.nombre.slice(0, 1));
+  return h("div", { class: `logos n${Math.min(nombres.length, 2)}`, role: "img", "aria-label": b.nombre },
+    nombres.slice(0, 2).map((n) => h("div", { class: "logo", style: `background-image:url("logos/${n}.png")` })));
 }
 
 function mensaje(texto) {

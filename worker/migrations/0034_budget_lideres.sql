@@ -4,7 +4,7 @@
 CREATE TABLE budget_lideres (
   id TEXT PRIMARY KEY,
   nombre TEXT NOT NULL,
-  logo TEXT,
+  logo TEXT, -- archivo(s) de budget/logos, separados por coma (Forza y Matte lleva el de FORZA y el de ARLISSA)
   orden INTEGER NOT NULL DEFAULT 0,
   activo INTEGER NOT NULL DEFAULT 1,
   clave_hash TEXT UNIQUE,
@@ -13,8 +13,8 @@ CREATE TABLE budget_lideres (
 INSERT INTO budget_lideres (id, nombre, logo, orden) VALUES
   ('damaro', 'DAMARO', 'damaro', 1),
   ('henkem', 'HENKEM', 'henkem', 2),
-  ('forza-matte', 'Forza y Matte', 'forza', 3),
-  ('forza-fabel', 'Forza y Fabel & Co', 'forza', 4);
+  ('forza-matte', 'Forza y Matte', 'forza,arlissa', 3),
+  ('forza-fabel', 'Forza y Fabel & Co', 'forza,fabell', 4);
 
 CREATE TABLE budget_dist (
   id INTEGER PRIMARY KEY,
