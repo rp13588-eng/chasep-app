@@ -1,0 +1,204 @@
+import { env } from "cloudflare:workers";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { app } from "../src/index";
+import { sesionDePrueba } from "./ayudas";
+
+const pedirB = (ruta: string, init?: RequestInit) => Promise.resolve(app.request(`https://worker.prueba${ruta}`, init ?? {}, env));
+const con = (clave: string) => ({ Authorization: `Bearer ${clave}`, "Content-Type": "application/json" });
+const json = (metodo: string, cuerpo: unknown, clave: string): RequestInit => ({ method: metodo, headers: con(clave), body: JSON.stringify(cuerpo) });
+
+async function liga(id = "damaro"): Promise<string> {
+  const s = await sesionDePrueba();
+  const r = await pedirB(`/budget-lider/admin/liga/${id}`, { method: "POST", headers: { Authorization: `Bearer ${s}` } });
+  expect(r.status).toBe(201);
+  const b = await r.json<{ clave: string; liga: string }>();
+  expect(b.liga).toBe(`https://chasep-budget.pages.dev/?b=${b.clave}`);
+  return b.clave;
+}
+
+async function altaDist(clave: string, nombre = "Distribuidor Uno", compania = "ALFA"): Promise<number> {
+  const r = await pedirB("/budget-lider/distribuidores", json("POST", { numero: "10001", nombre, compania }, clave));
+  expect(r.status).toBe(201);
+  return (await r.json<{ id: number }>()).id;
+}
+
+type Estado = {
+  budget: { id: string; nombre: string; logo: string | null };
+  mes: string;
+  hoy: string;
+  distribuidores: { id: number; numero: string; nombre: string; compania: string; emp: number; rp: number }[];
+  compromisos: Record<string, { ini_vol: number | null; ini_comp: number | null; cie_vol: number | null; cie_comp: number | null }>;
+  cortes: { dia: string; guardado: string; valores: Record<string, { vol_flujo: number; vol_arch: number; comp_flujo: number; comp_arch: number; prem: number }> }[];
+};
+const estado = async (clave: string, mes?: string) => (await pedirB(`/budget-lider/estado${mes ? `?mes=${mes}` : ""}`, { headers: con(clave) })).json<Estado>();
+
+beforeEach(async () => {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM budget_valores"),
+    env.DB.prepare("DELETE FROM budget_cortes"),
+    env.DB.prepare("DELETE FROM budget_compromisos"),
+    env.DB.prepare("DELETE FROM budget_dist"),
+    env.DB.prepare("UPDATE budget_lideres SET clave_hash = NULL, clave_creada = NULL"),
+  ]);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2027-01-08T01:30:00Z")); // jueves 7-ene 19:30 CDMX
+});
+afterEach(() => vi.useRealTimers());
+
+describe("acceso con la liga del líder", () => {
+  it("sin clave o con una clave que no existe responde 401", async () => {
+    expect((await pedirB("/budget-lider/estado")).status).toBe(401);
+    expect((await pedirB("/budget-lider/estado", { headers: con("no-existe") })).status).toBe(401);
+  });
+
+  it("la liga la crea Alejandro con su sesión; sin sesión 401 y un budget que no existe 404", async () => {
+    expect((await pedirB("/budget-lider/admin/liga/damaro", { method: "POST" })).status).toBe(401);
+    const s = await sesionDePrueba();
+    expect((await pedirB("/budget-lider/admin/liga/mejab", { method: "POST", headers: { Authorization: `Bearer ${s}` } })).status).toBe(404);
+  });
+
+  it("crear otra liga deja sin efecto la anterior y solo se guarda el hash", async () => {
+    const vieja = await liga();
+    const nueva = await liga();
+    expect((await pedirB("/budget-lider/estado", { headers: con(vieja) })).status).toBe(401);
+    expect((await pedirB("/budget-lider/estado", { headers: con(nueva) })).status).toBe(200);
+    const fila = await env.DB.prepare("SELECT clave_hash FROM budget_lideres WHERE id = 'damaro'").first<{ clave_hash: string }>();
+    expect(fila!.clave_hash).not.toContain(nueva);
+  });
+
+  it("la clave del líder no abre las rutas de Alejandro", async () => {
+    const clave = await liga();
+    expect((await pedirB("/cards", { headers: con(clave) })).status).toBe(401);
+  });
+
+  it("CORS de /budget-lider/ es solo la página del budget", async () => {
+    const r = await pedirB("/budget-lider/estado", { method: "OPTIONS", headers: { Origin: "https://chasep-budget.pages.dev", "Access-Control-Request-Method": "GET" } });
+    expect(r.headers.get("Access-Control-Allow-Origin")).toBe("https://chasep-budget.pages.dev");
+    const otra = await pedirB("/cards", { method: "OPTIONS", headers: { Origin: "https://chasep-budget.pages.dev", "Access-Control-Request-Method": "GET" } });
+    expect(otra.headers.get("Access-Control-Allow-Origin")).not.toBe("https://chasep-budget.pages.dev");
+  });
+});
+
+describe("estado", () => {
+  it("trae el budget, el mes de hoy en CDMX y sus distribuidores activos", async () => {
+    const clave = await liga();
+    const otro = await liga("henkem");
+    await altaDist(clave, "Uno");
+    await altaDist(otro, "De Henkem");
+    const e = await estado(clave);
+    expect(e.budget).toEqual({ id: "damaro", nombre: "DAMARO", logo: "damaro" });
+    expect(e.mes).toBe("2027-01");
+    expect(e.hoy).toBe("2027-01-07");
+    expect(e.distribuidores.map((d) => d.nombre)).toEqual(["Uno"]);
+    expect(e.cortes).toEqual([]);
+  });
+
+  it("un mes que no es AAAA-MM responde 400", async () => {
+    const clave = await liga();
+    expect((await pedirB("/budget-lider/estado?mes=2027-1", { headers: con(clave) })).status).toBe(400);
+  });
+});
+
+describe("distribuidores y personas", () => {
+  it("valida el alta: nombre obligatorio y corto", async () => {
+    const clave = await liga();
+    expect((await pedirB("/budget-lider/distribuidores", json("POST", { nombre: "" }, clave))).status).toBe(400);
+    expect((await pedirB("/budget-lider/distribuidores", json("POST", { nombre: "x".repeat(81) }, clave))).status).toBe(400);
+    expect((await pedirB("/budget-lider/distribuidores", json("POST", { nombre: "Ok", numero: "abc" }, clave))).status).toBe(400);
+  });
+
+  it("dar de baja lo saca del estado; uno de otro budget da 404", async () => {
+    const clave = await liga();
+    const otro = await liga("henkem");
+    const id = await altaDist(clave);
+    const ajeno = await altaDist(otro);
+    expect((await pedirB(`/budget-lider/distribuidores/${ajeno}`, { method: "DELETE", headers: con(clave) })).status).toBe(404);
+    expect((await pedirB(`/budget-lider/distribuidores/${id}`, { method: "DELETE", headers: con(clave) })).status).toBe(200);
+    expect((await estado(clave)).distribuidores).toEqual([]);
+  });
+
+  it("EMP y RP: enteros de 0 a 999", async () => {
+    const clave = await liga();
+    const id = await altaDist(clave);
+    expect((await pedirB("/budget-lider/personas", json("PUT", { dist: id, emp: 3, rp: -1 }, clave))).status).toBe(400);
+    expect((await pedirB("/budget-lider/personas", json("PUT", { dist: id, emp: 3, rp: 4 }, clave))).status).toBe(200);
+    expect((await estado(clave)).distribuidores[0]).toMatchObject({ emp: 3, rp: 4 });
+  });
+});
+
+describe("compromisos", () => {
+  it("se guardan en el mes en curso, en pesos con centavos; null deja vacío", async () => {
+    const clave = await liga();
+    const id = await altaDist(clave);
+    const r = await pedirB("/budget-lider/compromisos", json("PUT", { dist: id, ini_vol: 10500, ini_comp: 3500.5, cie_vol: null, cie_comp: null }, clave));
+    expect(r.status).toBe(200);
+    expect((await estado(clave)).compromisos[String(id)]).toEqual({ ini_vol: 10500, ini_comp: 3500.5, cie_vol: null, cie_comp: null });
+    expect((await estado(clave, "2026-12")).compromisos).toEqual({});
+  });
+
+  it("rechaza negativos y cifras absurdas", async () => {
+    const clave = await liga();
+    const id = await altaDist(clave);
+    expect((await pedirB("/budget-lider/compromisos", json("PUT", { dist: id, ini_vol: -1 }, clave))).status).toBe(400);
+    expect((await pedirB("/budget-lider/compromisos", json("PUT", { dist: id, ini_vol: 20_000_000 }, clave))).status).toBe(400);
+  });
+});
+
+describe("cortes", () => {
+  const v = (dist: number, comp_flujo: number, comp_arch: number) => ({ dist, vol_flujo: comp_flujo * 2, vol_arch: comp_arch * 2, comp_flujo, comp_arch, prem: 10 });
+
+  it("guarda un corte del día con la foto de sus distribuidores", async () => {
+    const clave = await liga();
+    const a = await altaDist(clave, "A");
+    const r = await pedirB("/budget-lider/corte", json("POST", { valores: [v(a, 1200, 697.25)] }, clave));
+    expect(r.status).toBe(201);
+    const e = await estado(clave);
+    expect(e.cortes).toHaveLength(1);
+    expect(e.cortes[0].dia).toBe("2027-01-07");
+    expect(e.cortes[0].valores[String(a)]).toEqual({ vol_flujo: 2400, vol_arch: 1394.5, comp_flujo: 1200, comp_arch: 697.25, prem: 10 });
+  });
+
+  it("guardar otra vez el mismo día reemplaza ese corte", async () => {
+    const clave = await liga();
+    const a = await altaDist(clave);
+    await pedirB("/budget-lider/corte", json("POST", { valores: [v(a, 100, 0)] }, clave));
+    await pedirB("/budget-lider/corte", json("POST", { valores: [v(a, 300, 0)] }, clave));
+    const e = await estado(clave);
+    expect(e.cortes).toHaveLength(1);
+    expect(e.cortes[0].valores[String(a)].comp_flujo).toBe(300);
+  });
+
+  it("un distribuidor que no viene conserva lo del corte anterior del mes", async () => {
+    const clave = await liga();
+    const a = await altaDist(clave, "A");
+    const b = await altaDist(clave, "B");
+    vi.setSystemTime(new Date("2027-01-05T20:00:00Z"));
+    await pedirB("/budget-lider/corte", json("POST", { valores: [v(a, 100, 0), v(b, 50, 5)] }, clave));
+    vi.setSystemTime(new Date("2027-01-08T01:30:00Z"));
+    await pedirB("/budget-lider/corte", json("POST", { valores: [v(a, 20, 80)] }, clave));
+    const e = await estado(clave);
+    expect(e.cortes.map((c) => c.dia)).toEqual(["2027-01-05", "2027-01-07"]);
+    expect(e.cortes[1].valores[String(b)]).toEqual(e.cortes[0].valores[String(b)]);
+  });
+
+  it("un mes nuevo empieza sin cortes y el anterior queda", async () => {
+    const clave = await liga();
+    const a = await altaDist(clave);
+    vi.setSystemTime(new Date("2026-12-30T20:00:00Z"));
+    await pedirB("/budget-lider/corte", json("POST", { valores: [v(a, 100, 0)] }, clave));
+    vi.setSystemTime(new Date("2027-01-08T01:30:00Z"));
+    expect((await estado(clave)).cortes).toEqual([]);
+    expect((await estado(clave, "2026-12")).cortes).toHaveLength(1);
+  });
+
+  it("rechaza negativos, un distribuidor de otro budget y un cuerpo sin valores", async () => {
+    const clave = await liga();
+    const otro = await liga("henkem");
+    const a = await altaDist(clave);
+    const ajeno = await altaDist(otro);
+    expect((await pedirB("/budget-lider/corte", json("POST", { valores: [{ ...v(a, 1, 1), prem: -5 }] }, clave))).status).toBe(400);
+    expect((await pedirB("/budget-lider/corte", json("POST", { valores: [v(ajeno, 1, 1)] }, clave))).status).toBe(400);
+    expect((await pedirB("/budget-lider/corte", json("POST", { valores: [] }, clave))).status).toBe(400);
+    expect((await estado(clave)).cortes).toEqual([]);
+  });
+});

@@ -22,7 +22,9 @@ oficina.route("/", padron);
 oficina.route("/", padronAdmin);
 oficina.route("/", padronIngest);
 
-/** El origen al que CORS deja llamar: la app de oficina solo a /oficina/* (menos /oficina/admin/*); lo demás, la app de Alejandro. */
+/** El origen al que CORS deja llamar: la app de oficina solo a /oficina/* (menos /oficina/admin/*), la del budget de líderes a /budget-lider/*; lo demás, la app de Alejandro. */
 export function origenPermitido(ruta: string, env: Cloudflare.Env): string {
+  // El budget de líderes (su página) solo a /budget-lider/*, menos las rutas de Alejandro (/budget-lider/admin/*).
+  if (ruta.startsWith("/budget-lider/")) return ruta.startsWith("/budget-lider/admin/") ? env.APP_ORIGIN : env.BUDGET_ORIGIN;
   return ruta.startsWith("/oficina/") && !ruta.startsWith("/oficina/admin/") ? env.OFICINA_ORIGIN : env.APP_ORIGIN;
 }

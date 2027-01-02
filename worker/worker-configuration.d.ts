@@ -6,6 +6,7 @@ interface __BaseEnv_Env {
 	DB: D1Database;
 	APP_ORIGIN: "https://chasep-app.pages.dev";
 	OFICINA_ORIGIN: "https://chasep-oficina.pages.dev";
+	BUDGET_ORIGIN: "https://chasep-budget.pages.dev";
 	RP_ID: "chasep-app.pages.dev";
 	RP_NAME: "CHASEP Reportes";
 }
